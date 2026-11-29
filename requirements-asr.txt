@@ -1,4 +1,9 @@
 # 本地 GPU 语音转文字补录可选依赖（仅本地补录机器安装，云端检索后端无需安装）
+# 1) 兼容保留 faster-whisper 引擎（同时为 Qwen3-ASR 提供高速 Silero VAD 长音频分段能力）：
 faster-whisper>=1.1.0
 nvidia-cublas-cu12
 nvidia-cudnn-cu12
+
+# 2) 推荐升级 Qwen3-ASR 高精度引擎请另执行（RTX 50 系先装 PyTorch cu128）：
+#    pip install torch --index-url https://download.pytorch.org/whl/cu128
+#    pip install -r requirements-asr-qwen3.txt

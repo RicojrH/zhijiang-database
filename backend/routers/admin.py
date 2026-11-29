@@ -136,10 +136,23 @@ class AnnouncementsSaveRequest(BaseModel):
 
 
 class AsrStartRequest(BaseModel):
-    mode: str = Field(default="new_only", pattern="^(new_only|retranscribe_legacy)$")
-    processes: int = Field(default=2, ge=1, le=4)
-    batch_size: int = Field(default=12, ge=1, le=32)
-    beam_size: int = Field(default=1, ge=1, le=5)
+    mode: str = Field(
+        default="new_only",
+        pattern="^(new_only|retranscribe_asr|retranscribe_whisper|retranscribe_legacy|retranscribe_all)$",
+    )
+    engine: str = Field(default="qwen3", pattern="^(qwen3|whisper|auto)$")
+    model: Optional[str] = None
+    processes: int = Field(default=1, ge=1, le=4)
+    batch_size: Optional[int] = Field(default=None, ge=1, le=32)
+    beam_size: int = Field(default=2, ge=1, le=5)
+    bvid: Optional[str] = None
+    up_name: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    source_lan: Optional[str] = None
+    include_asr_empty: bool = False
+    force: bool = False
+    hf_mirror: bool = False
     limit: int = Field(default=0, ge=0, le=5000)
 
 
@@ -697,10 +710,14 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
 
         env = os.environ.copy()
         hf_dir = PROJECT_ROOT / "data" / "cache" / "huggingface"
+        ms_dir = PROJECT_ROOT / "data" / "cache" / "modelscope"
         tmp_dir = PROJECT_ROOT / "data" / "tmp_asr"
         hf_dir.mkdir(parents=True, exist_ok=True)
+        ms_dir.mkdir(parents=True, exist_ok=True)
         tmp_dir.mkdir(parents=True, exist_ok=True)
         env["HF_HOME"] = str(hf_dir)
+        env["HUGGINGFACE_HUB_CACHE"] = str(hf_dir / "hub")
+        env["MODELSCOPE_CACHE"] = str(ms_dir)
         env["TMP"] = str(tmp_dir)
         env["TEMP"] = str(tmp_dir)
         env["PYTHONIOENCODING"] = "utf-8"
@@ -708,12 +725,21 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         py = sys.executable
         n_procs = max(1, min(4, int(body.processes)))
         beam_sz = max(1, min(5, int(body.beam_size)))
+        mode_to_retrans = {
+            "new_only": "none",
+            "retranscribe_legacy": "legacy",
+            "retranscribe_whisper": "whisper",
+            "retranscribe_asr": "asr_all",
+            "retranscribe_all": "all",
+        }
+        retrans_arg = mode_to_retrans.get(body.mode, "none")
 
         def _spawn_and_watch() -> None:
             try:
                 _asr_log(
-                    f"启动 GPU ASR 任务：mode={body.mode}，进程数={n_procs}，"
-                    f"batch_size={body.batch_size}，beam_size={beam_sz}"
+                    f"启动 GPU ASR 任务：engine={body.engine}，model={body.model or 'auto'}，"
+                    f"mode={body.mode}（retranscribe={retrans_arg}），进程数={n_procs}，"
+                    f"batch_size={body.batch_size or 'auto'}，force={body.force}"
                 )
                 local_procs: List[subprocess.Popen] = []
                 for idx in range(n_procs):
@@ -722,21 +748,39 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                         "-u",
                         "run.py",
                         "backfill-asr",
+                        "--engine",
+                        body.engine,
+                        "--retranscribe",
+                        retrans_arg,
                         "--limit",
                         str(body.limit),
-                        "--batch-size",
-                        str(body.batch_size),
                         "--beam-size",
                         str(beam_sz),
-                        "--chunk-length",
-                        "10",
                         "--workers",
                         "1",
                         "--prefetch",
                         "1",
                     ]
-                    if body.mode == "retranscribe_legacy":
-                        cmd.append("--retranscribe-legacy-asr")
+                    if body.model and body.model.strip():
+                        cmd.extend(["--model", body.model.strip()])
+                    if body.batch_size is not None:
+                        cmd.extend(["--batch-size", str(body.batch_size)])
+                    if body.bvid and body.bvid.strip():
+                        cmd.extend(["--bvid", body.bvid.strip()])
+                    if body.up_name and body.up_name.strip():
+                        cmd.extend(["--up", body.up_name.strip()])
+                    if body.date_from and body.date_from.strip():
+                        cmd.extend(["--date-from", body.date_from.strip()])
+                    if body.date_to and body.date_to.strip():
+                        cmd.extend(["--date-to", body.date_to.strip()])
+                    if body.source_lan and body.source_lan.strip():
+                        cmd.extend(["--source-lan", body.source_lan.strip()])
+                    if body.include_asr_empty:
+                        cmd.append("--include-asr-empty")
+                    if body.force:
+                        cmd.append("--force")
+                    if body.hf_mirror:
+                        cmd.append("--hf-mirror")
                     if n_procs > 1:
                         cmd.extend(["--shard-index", str(idx), "--shard-total", str(n_procs)])
                     proc = subprocess.Popen(

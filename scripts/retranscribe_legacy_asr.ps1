@@ -1,4 +1,6 @@
 ﻿param(
+    [ValidateSet("whisper", "qwen3")]
+    [string]$Engine = "whisper",
     [int]$Processes = 2,
     [int]$BatchSize = 8,
     [int]$Limit = 0
@@ -25,12 +27,13 @@ Write-Host "       重录完自动标为 asr-v2-large-v3-turbo，随时可 Ctrl+
 Write-Host "========================================================`n" -ForegroundColor Cyan
 
 if ($Processes -le 1) {
-    & $Py run.py backfill-asr --retranscribe-legacy-asr --limit $Limit --batch-size $BatchSize --beam-size 2 --chunk-length 10 --workers 1 --prefetch 1
+    & $Py run.py backfill-asr --engine $Engine --retranscribe-legacy-asr --limit $Limit --batch-size $BatchSize --beam-size 2 --chunk-length 10 --workers 1 --prefetch 1
 } else {
     $jobs = @()
     for ($i = 0; $i -lt $Processes; $i++) {
         $argList = @(
             "run.py", "backfill-asr",
+            "--engine", $Engine,
             "--retranscribe-legacy-asr",
             "--limit", "$Limit",
             "--batch-size", "$BatchSize",

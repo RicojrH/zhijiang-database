@@ -97,8 +97,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="声纹 -> ASR -> 标签复检 -> 增量多人声纹 -> 全量声纹编排脚本")
     parser.add_argument("--skip-initial-vp", action="store_true", help="跳过阶段 1 初始声纹，直接从阶段 2 ASR 开始")
     parser.add_argument("--vp-procs", type=int, default=3, help="声纹并行进程数（默认 3）")
-    parser.add_argument("--asr-procs", type=int, default=3, help="ASR 并行进程数（默认 3）")
-    parser.add_argument("--asr-prefetch", type=int, default=3, help="每 ASR 进程并发预取下载线程数（默认 3）")
+    parser.add_argument("--asr-engine", default="auto", choices=["auto", "qwen3", "whisper"], help="ASR 引擎（默认 auto：有 qwen-asr 时优先 Qwen3）")
+    parser.add_argument("--asr-model", default="", help="可选覆盖 ASR 模型名")
+    parser.add_argument("--asr-retranscribe", default="none", choices=["none", "legacy", "whisper", "asr_all", "all"], help="ASR 重推理模式（默认 none）")
+    parser.add_argument("--asr-procs", type=int, default=1, help="ASR 并行进程数（Qwen3-1.7B 建议 1，Whisper 可 2~3）")
+    parser.add_argument("--asr-prefetch", type=int, default=2, help="每 ASR 进程并发预取下载线程数（默认 2）")
     parser.add_argument("--vp-prefetch", type=int, default=3, help="每声纹进程并发预取下载线程数（默认 3）")
     args = parser.parse_args()
 
@@ -135,16 +138,17 @@ def main() -> int:
             _cleanup_vp_tmp()
         time.sleep(3)
 
-    # 阶段 2：多进程并行 GPU ASR 补录全部无字幕新分 P（含 1 次断流自动重试）
+    # 阶段 2：多进程并行 GPU ASR 补录/重录分 P（含 1 次断流自动重试）
     asr_base_cmd = [
         "run.py", "backfill-asr",
+        "--engine", args.asr_engine,
+        "--retranscribe", args.asr_retranscribe,
         "--limit", "0",
-        "--batch-size", "12",
-        "--beam-size", "1",
-        "--chunk-length", "10",
         "--workers", "1",
         "--prefetch", str(args.asr_prefetch),
     ]
+    if args.asr_model:
+        asr_base_cmd.extend(["--model", args.asr_model])
     try:
         rc_asr = _run_sharded("ASR", asr_base_cmd, n_procs=args.asr_procs, env=env)
     finally:

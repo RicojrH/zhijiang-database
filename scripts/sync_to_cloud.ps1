@@ -92,8 +92,8 @@ if (-not $SyncOnly -and -not $SkipIngest) {
     }
 
     if (-not $SkipAsr) {
-        Write-Host "`n==> [2/4] 检查无自带字幕的新分 P，调用本地 GPU faster-whisper 自动补录..." -ForegroundColor Cyan
-        & $Py run.py backfill-asr --limit 0 --batch-size 12 --workers 1 --prefetch 1
+        Write-Host "`n==> [2/4] 检查无自带字幕的新分 P，调用本地 GPU ASR（自动优先 Qwen3-ASR）补录..." -ForegroundColor Cyan
+        & $Py run.py backfill-asr --engine auto --limit 0 --workers 1 --prefetch 1
     } else {
         Write-Host "`n==> [2/4] 已按参数跳过本地 GPU 语音补录 (-SkipAsr)" -ForegroundColor DarkGray
     }

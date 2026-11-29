@@ -975,3 +975,321 @@ def test_delete_video_api_reingest_and_delta_sync(tmp_path: Path) -> None:
     assert cloud_db.get_video("BV1DEL000001", 2) is None
     assert cloud_db.get_video("BV1KEEP00001", 1) is not None
     assert SearchService(cloud_db).search(SearchQuery(q="待删除测试台词独一无二"))["pagination"]["total"] == 0
+
+
+def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+    import wave
+    import numpy as np
+
+    from zhijiang_corpus.asr_backfill import (
+        LocalQwen3AsrEngine,
+        _align_text_with_qwen_timestamps,
+        list_asr_targets,
+        resolve_asr_source,
+        resolve_asr_subtitle_lan,
+        resolve_model_name,
+        run_asr_backfill,
+        segment_audio_for_qwen3,
+    )
+    from zhijiang_corpus.cloud_ops import get_asr_progress
+    from zhijiang_corpus.config import load_config
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord
+
+    # 1. 模型别名、subtitle_lan 与 source 映射校验
+    assert resolve_model_name("qwen3", None) == "Qwen/Qwen3-ASR-1.7B"
+    assert resolve_model_name("qwen3", "0.6b") == "Qwen/Qwen3-ASR-0.6B"
+    assert resolve_asr_subtitle_lan("qwen3", "1.7b") == "asr-qwen3-1.7b"
+    assert resolve_asr_subtitle_lan("qwen3", "Qwen/Qwen3-ASR-0.6B") == "asr-qwen3-0.6b"
+    assert resolve_asr_subtitle_lan("whisper", "large-v3-turbo", word_timestamps=True) == "asr-v2-large-v3-turbo"
+    assert resolve_asr_source("qwen3") == "asr_qwen3"
+    assert resolve_asr_source("whisper") == "asr_whisper"
+
+    # 2. 长音频分段器（纯 NumPy 能量 VAD 兜底模式）
+    sr = 16000
+    t_speech = np.linspace(0, 12.0, int(12.0 * sr), endpoint=False, dtype=np.float32)
+    tone = 0.2 * np.sin(2 * np.pi * 440.0 * t_speech).astype(np.float32)
+    sil = np.zeros(int(2.0 * sr), dtype=np.float32)
+    wave_arr = np.concatenate([tone, sil, tone])
+    chunks = segment_audio_for_qwen3(
+        wave_arr, sample_rate=sr, max_chunk_sec=10.0, use_silero_vad=False
+    )
+    assert len(chunks) >= 2
+    assert all((ce - cs) <= 10.6 for cs, ce, _ in chunks)
+    assert chunks[0][0] >= 0.0
+    assert chunks[-1][1] <= len(wave_arr) / sr + 0.05
+
+    # 3. 带标点文本 + ForcedAlignResult 时间戳融合校验
+    fake_align = types.SimpleNamespace(
+        items=[
+            types.SimpleNamespace(text="今", start_time=0.10, end_time=0.25),
+            types.SimpleNamespace(text="天", start_time=0.25, end_time=0.40),
+            types.SimpleNamespace(text="晚", start_time=0.40, end_time=0.55),
+            types.SimpleNamespace(text="上", start_time=0.55, end_time=0.70),
+            types.SimpleNamespace(text="大", start_time=1.35, end_time=1.50),
+            types.SimpleNamespace(text="家", start_time=1.50, end_time=1.65),
+            types.SimpleNamespace(text="看", start_time=1.65, end_time=1.80),
+            types.SimpleNamespace(text="A", start_time=1.80, end_time=1.95),
+            types.SimpleNamespace(text="SOUL", start_time=1.95, end_time=2.35),
+            types.SimpleNamespace(text="直", start_time=2.35, end_time=2.55),
+            types.SimpleNamespace(text="播", start_time=2.55, end_time=2.75),
+            types.SimpleNamespace(text="吧", start_time=2.75, end_time=2.95),
+        ]
+    )
+    aligned_lines = _align_text_with_qwen_timestamps(
+        "今天晚上，大家看A-SOUL直播吧！",
+        fake_align,
+        chunk_start=100.0,
+        chunk_end=105.0,
+    )
+    assert len(aligned_lines) == 2
+    assert aligned_lines[0][2] == "今天晚上，"
+    assert aligned_lines[0][0] == pytest.approx(100.10, abs=0.05)
+    assert aligned_lines[0][1] == pytest.approx(100.70, abs=0.05)
+    assert aligned_lines[1][2] == "大家看A-SOUL直播吧！"
+    assert aligned_lines[1][0] == pytest.approx(101.35, abs=0.05)
+    assert aligned_lines[1][1] == pytest.approx(102.95, abs=0.05)
+
+    # 4. 构造真实 16kHz 单声道 WAV 测试 LocalQwen3AsrEngine 端到端转录与领域纠错
+    wav_file = tmp_path / "sample.wav"
+    pcm = (np.clip(tone[: int(3.0 * sr)], -1.0, 1.0) * 32767.0).astype(np.int16)
+    with wave.open(str(wav_file), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+    class _FakeQwenModel:
+        def __init__(self) -> None:
+            self.calls: list[dict] = []
+
+        def transcribe(self, **kwargs):
+            self.calls.append(kwargs)
+            n = len(kwargs["audio"])
+            return [
+                types.SimpleNamespace(
+                    language="Chinese",
+                    text="欢迎佳然和奶麒麟来到之江直播间！",
+                    time_stamps=None,
+                )
+                for _ in range(n)
+            ]
+
+    fake_qwen = _FakeQwenModel()
+    qwen_engine = LocalQwen3AsrEngine(
+        model_name="Qwen/Qwen3-ASR-1.7B",
+        device="cpu",
+        batch_size=2,
+        chunk_length=30,
+        _model_instance=fake_qwen,
+    )
+    items, elapsed = qwen_engine.transcribe_file(
+        wav_file,
+        initial_prompt=qwen_engine.build_prompt(up_name="嘉然", title="测试直播"),
+        language="zh",
+        up_name="嘉然",
+        pub_date="2026-05-01",
+    )
+    assert elapsed >= 0.0
+    assert len(items) == 1
+    assert items[0].content == "欢迎嘉然和奶淇琳来到之江直播间！" or "嘉然" in items[0].content
+    assert "奶淇琳" in items[0].content
+    assert fake_qwen.calls and fake_qwen.calls[0]["language"] == ["Chinese"]
+
+    # 5. 多模式重推理筛选 + 端到端重录覆盖与 voiceprint_status 自动重置校验
+    db_file = tmp_path / "retrans.db"
+    db = CorpusDB(db_file)
+    db.init_db()
+
+    def _seed_part(
+        bvid: str,
+        pub_date: str,
+        status: str,
+        lan: str,
+        text: str = "",
+        src: str = "asr_whisper",
+        vp_status: str = "",
+    ) -> None:
+        rows = (
+            [
+                SubtitleRow(
+                    up_name="嘉然",
+                    bvid=bvid,
+                    page=1,
+                    pub_date=pub_date,
+                    start_sec=0.0,
+                    end_sec=3.0,
+                    content=text,
+                    source=src,
+                )
+            ]
+            if text
+            else []
+        )
+        db.save_video_and_subtitles(
+            VideoRecord(
+                bvid=bvid,
+                page=1,
+                cid=100,
+                up_name="嘉然",
+                pub_date=pub_date,
+                duration_sec=180,
+                subtitle_status=status,
+                subtitle_lan=lan,
+                voiceprint_status=vp_status,
+            ),
+            rows,
+        )
+        if vp_status:
+            with db.session() as conn:
+                conn.execute(
+                    "UPDATE videos SET voiceprint_status = ? WHERE bvid = ? AND page = 1",
+                    (vp_status, bvid),
+                )
+
+    _seed_part("BV1NOSUB0001", "2026-01-01", "no_subtitle", "")
+    _seed_part("BV1EMPTY0001", "2026-01-02", "asr_empty", "asr-v2-large-v3-turbo")
+    _seed_part("BV1LEGAC0001", "2026-01-03", "ok", "asr-large-v3-turbo", "旧粗断句字幕", "asr_whisper", "ok")
+    _seed_part("BV1WHISP0001", "2026-02-01", "ok", "asr-v2-large-v3-turbo", "旧Whisper精断句字幕", "asr_whisper", "ok")
+    _seed_part("BV1QWEN30001", "2026-03-01", "ok", "asr-qwen3-1.7b", "已用Qwen3推理字幕", "asr_qwen3", "ok")
+    _seed_part("BV1OFFIC0001", "2026-04-01", "ok", "ai-zh", "官方字幕不要误改", "bilibili_ai", "ok")
+
+    target_lan = "asr-qwen3-1.7b"
+    assert [t["bvid"] for t in list_asr_targets(db, limit=20, retranscribe_mode="none")] == ["BV1NOSUB0001"]
+    assert [t["bvid"] for t in list_asr_targets(db, limit=20, retranscribe_mode="legacy")] == ["BV1LEGAC0001"]
+    assert sorted(
+        t["bvid"]
+        for t in list_asr_targets(db, limit=20, retranscribe_mode="whisper", target_subtitle_lan=target_lan)
+    ) == ["BV1LEGAC0001", "BV1WHISP0001"]
+    assert sorted(
+        t["bvid"]
+        for t in list_asr_targets(db, limit=20, retranscribe_mode="asr_all", target_subtitle_lan=target_lan)
+    ) == ["BV1LEGAC0001", "BV1WHISP0001"]
+    assert sorted(
+        t["bvid"]
+        for t in list_asr_targets(
+            db,
+            limit=20,
+            retranscribe_mode="asr_all",
+            target_subtitle_lan=target_lan,
+            include_asr_empty=True,
+        )
+    ) == ["BV1EMPTY0001", "BV1LEGAC0001", "BV1WHISP0001"]
+    assert sorted(
+        t["bvid"]
+        for t in list_asr_targets(
+            db,
+            limit=20,
+            retranscribe_mode="asr_all",
+            target_subtitle_lan=target_lan,
+            include_ok_force=True,
+        )
+    ) == ["BV1LEGAC0001", "BV1QWEN30001", "BV1WHISP0001"]
+    assert [
+        t["bvid"]
+        for t in list_asr_targets(
+            db,
+            limit=20,
+            retranscribe_mode="whisper",
+            target_subtitle_lan=target_lan,
+            date_from="2026-02-01",
+        )
+    ] == ["BV1WHISP0001"]
+    assert [
+        t["bvid"]
+        for t in list_asr_targets(
+            db,
+            limit=20,
+            source_lan="asr-v2-*",
+            target_subtitle_lan=target_lan,
+        )
+    ] == ["BV1WHISP0001"]
+
+    # 校验 get_asr_progress 返回 Qwen3 与 Whisper 细粒度统计
+    prog = get_asr_progress(db)
+    assert prog["no_subtitle_parts"] == 1
+    assert prog["asr_empty_parts"] == 1
+    assert prog["qwen3_asr_done"] == 1
+    assert prog["whisper_asr_remaining"] == 2
+    assert prog["asr_all_parts"] == 3
+    assert len(prog["by_lan"]) == 3
+
+    # 端到端重推理执行：Mock B 站下载与转码，把 BV1WHISP0001 从 Whisper 升级为 Qwen3
+    import zhijiang_corpus.asr_backfill as asr_mod
+
+    class _FakeBiliClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+        def get_audio_stream_urls(self, bvid: str, cid: int):
+            return ["https://example.invalid/audio.m4a"]
+
+        def download_stream_file(self, urls, out_path: Path, bvid: str = ""):
+            out_path.write_bytes(b"fake-m4a")
+            return out_path
+
+    def _fake_convert(inp: Path, out_wav: Path) -> Path:
+        out_wav.write_bytes(wav_file.read_bytes())
+        return out_wav
+
+    monkeypatch.setattr(asr_mod, "BilibiliClient", _FakeBiliClient)
+    monkeypatch.setattr(asr_mod, "convert_to_16k_wav", _fake_convert)
+
+    cfg = load_config(db_path=db_file)
+    summary = run_asr_backfill(
+        db,
+        cfg,
+        bvid="BV1WHISP0001",
+        retranscribe_mode="asr_all",
+        engine="qwen3",
+        model_name="1.7b",
+        limit=10,
+        workers=1,
+        prefetch=1,
+        engine_factory=lambda: LocalQwen3AsrEngine(
+            model_name="Qwen/Qwen3-ASR-1.7B",
+            device="cpu",
+            _model_instance=_FakeQwenModel(),
+        ),
+    )
+    assert summary.engine == "qwen3"
+    assert summary.subtitle_lan == "asr-qwen3-1.7b"
+    assert summary.parts_ok == 1
+    assert summary.parts_failed == 0
+
+    upgraded = db.get_video("BV1WHISP0001", 1)
+    assert upgraded is not None
+    assert upgraded["subtitle_lan"] == "asr-qwen3-1.7b"
+    # 重推理覆盖新字幕后，voiceprint_status 必须自动清零以便重跑声纹标注
+    assert upgraded["voiceprint_status"] == ""
+    with db.session() as conn:
+        sub_rows = conn.execute(
+            "SELECT content, source FROM subtitles WHERE bvid='BV1WHISP0001' AND page=1"
+        ).fetchall()
+    assert len(sub_rows) == 1
+    assert "奶淇琳" in sub_rows[0]["content"]
+    assert sub_rows[0]["source"] == "asr_qwen3"
+
+    # 断点续跑校验：不加 force 再次执行同一命令时应自动跳过已升级的 BV1WHISP0001
+    summary_resume = run_asr_backfill(
+        db,
+        cfg,
+        bvid="BV1WHISP0001",
+        retranscribe_mode="asr_all",
+        engine="qwen3",
+        model_name="1.7b",
+        limit=10,
+        engine_factory=lambda: LocalQwen3AsrEngine(
+            model_name="Qwen/Qwen3-ASR-1.7B",
+            device="cpu",
+            _model_instance=_FakeQwenModel(),
+        ),
+    )
+    assert summary_resume.candidates == 0
+

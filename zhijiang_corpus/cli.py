@@ -243,19 +243,27 @@ def cmd_backfill_asr(args: argparse.Namespace) -> int:
             bvid=args.bvid,
             page=args.page,
             up_name=args.up,
+            date_from=args.date_from,
+            date_to=args.date_to,
             limit=eff_limit,
             min_duration=args.min_duration,
             max_duration=args.max_duration,
             shortest_first=args.shortest_first,
             force=args.force,
             retranscribe_legacy_asr=args.retranscribe_legacy_asr,
+            retranscribe_mode=args.retranscribe,
+            source_lan=args.source_lan,
+            include_asr_empty=args.include_asr_empty,
+            engine=args.engine,
             model_name=args.model,
+            aligner_model_name=args.aligner,
             device=args.device,
             compute_type=args.compute_type,
             batch_size=args.batch_size,
             beam_size=args.beam_size,
             word_timestamps=not args.no_word_timestamps,
             chunk_length=args.chunk_length,
+            max_new_tokens=args.max_new_tokens,
             workers=args.workers,
             prefetch=args.prefetch,
             shard_index=args.shard_index,
@@ -674,29 +682,67 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_asr = sub.add_parser(
         "backfill-asr",
-        help="针对无自带字幕的分 P 提取纯音频并运行本地 GPU faster-whisper 转录补录",
+        help="本地 GPU 语音转录补录与已推理场次重录（支持 Qwen3-ASR / faster-whisper）",
     )
-    p_asr.add_argument("--bvid", default=None, help="仅补录指定 BV 号")
-    p_asr.add_argument("--page", type=int, default=None, help="仅补录指定分 P（配合 --bvid）")
-    p_asr.add_argument("--up", default=None, help="仅补录指定 UP 主（如 嘉然）")
-    p_asr.add_argument("--limit", type=int, default=5, help="本次最多处理分 P 数（默认 5，0=全部无字幕分 P）")
+    p_asr.add_argument(
+        "--engine",
+        default="qwen3",
+        choices=["qwen3", "whisper", "auto"],
+        help="ASR 推理引擎（默认 qwen3；auto=已安装 qwen-asr 时优先 Qwen3，否则回退 Whisper）",
+    )
+    p_asr.add_argument(
+        "--model",
+        default=None,
+        help="模型名或简写（qwen3 默认 Qwen/Qwen3-ASR-1.7B，支持 1.7b/0.6b；whisper 默认 large-v3-turbo）",
+    )
+    p_asr.add_argument(
+        "--aligner",
+        default="Qwen/Qwen3-ForcedAligner-0.6B",
+        help="Qwen3 强制时间戳对齐模型（默认 Qwen/Qwen3-ForcedAligner-0.6B，传 none 关闭）",
+    )
+    p_asr.add_argument(
+        "--retranscribe",
+        default="none",
+        choices=["none", "legacy", "whisper", "asr_all", "all"],
+        help=(
+            "已推理场次重录模式：none=仅补录无字幕分P；legacy=仅重录旧粗断句Whisper；"
+            "whisper=重录全部Whisper场次；asr_all=重录全部已ASR推理场次（不动B站官方字幕，自动跳过已是目标模型分P）；"
+            "all=重录全部已入库分P（含官方字幕）"
+        ),
+    )
+    p_asr.add_argument(
+        "--source-lan",
+        default=None,
+        help="按源 subtitle_lan 精准/通配筛选重录（例如 asr-v2-large-v3-turbo、asr-*、ai-zh）",
+    )
+    p_asr.add_argument(
+        "--include-asr-empty",
+        action="store_true",
+        help="同时将此前识别为空（subtitle_status=asr_empty）的分 P 纳入补录/重推理",
+    )
+    p_asr.add_argument("--bvid", default=None, help="仅补录/重录指定 BV 号")
+    p_asr.add_argument("--page", type=int, default=None, help="仅补录/重录指定分 P（配合 --bvid）")
+    p_asr.add_argument("--up", default=None, help="仅补录/重录指定 UP 主（如 嘉然）")
+    p_asr.add_argument("--date-from", default=None, help="起始发布日期过滤 YYYY-MM-DD")
+    p_asr.add_argument("--date-to", default=None, help="截止发布日期过滤 YYYY-MM-DD")
+    p_asr.add_argument("--limit", type=int, default=5, help="本次最多处理分 P 数（默认 5，0=全部符合条件分 P）")
     p_asr.add_argument("--min-duration", type=int, default=15, help="跳过小于此秒数的碎片分 P（默认 15s）")
     p_asr.add_argument("--max-duration", type=int, default=None, help="仅处理不超过此秒数的分 P")
     p_asr.add_argument("--shortest-first", action="store_true", help="优先处理时长较短的分 P（适合试跑）")
-    p_asr.add_argument("--force", action="store_true", help="强制覆盖已有字幕（慎用）")
+    p_asr.add_argument("--force", action="store_true", help="强制覆盖已有字幕（连已是当前目标模型的分 P 也重新推理）")
     p_asr.add_argument(
         "--retranscribe-legacy-asr",
         action="store_true",
-        help="仅重录旧版粗断句 asr-large-v3-turbo 分 P 并升级为词级时间戳 asr-v2-large-v3-turbo（支持断点续跑）",
+        help="兼容旧参数：等同于 --retranscribe legacy（仅重录 asr-large-v3-turbo）",
     )
-    p_asr.add_argument("--model", default="large-v3-turbo", help="Whisper 模型名（默认 large-v3-turbo）")
     p_asr.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"], help="推理设备")
-    p_asr.add_argument("--compute-type", default="int8_float16", help="计算精度（推荐 int8_float16）")
-    p_asr.add_argument("--batch-size", type=int, default=12, help="GPU 批处理大小（默认 12）")
-    p_asr.add_argument("--beam-size", type=int, default=2, help="解码束宽（默认 2，减少漏标点与乱码）")
-    p_asr.add_argument("--chunk-length", type=int, default=10, help="VAD 切片上限秒数（默认 10s，防止合并超长句）")
+    p_asr.add_argument("--compute-type", default="auto", help="计算精度（auto: qwen3 用 bfloat16，whisper 用 int8_float16）")
+    p_asr.add_argument("--batch-size", type=int, default=None, help="GPU 批处理大小（默认 qwen3=4，whisper=12）")
+    p_asr.add_argument("--beam-size", type=int, default=2, help="Whisper 解码束宽（默认 2，仅 whisper 生效）")
+    p_asr.add_argument("--chunk-length", type=int, default=None, help="分段上限秒数（默认 qwen3=30s，whisper=10s）")
+    p_asr.add_argument("--max-new-tokens", type=int, default=512, help="Qwen3 单语音块最大生成 token 数（默认 512）")
     p_asr.add_argument("--word-timestamps", action="store_true", help="开启词级时间戳对齐（现已默认开启，保留参数兼容）")
-    p_asr.add_argument("--no-word-timestamps", action="store_true", help="关闭词级时间戳（仅极速测试用）")
+    p_asr.add_argument("--no-word-timestamps", action="store_true", help="关闭字/词级时间戳对齐（qwen3 下不加载 ForcedAligner）")
     p_asr.add_argument("--workers", type=int, default=1, help="单进程内 GPU 推理线程数（默认 1，多并行请用分片多进程）")
     p_asr.add_argument("--prefetch", type=int, default=2, help="后台预取下载+FFmpeg 转码线程数（推荐 1~2）")
     p_asr.add_argument("--shard-index", type=int, default=0, help="多进程分片序号（0 开始）")

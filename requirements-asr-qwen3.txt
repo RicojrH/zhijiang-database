@@ -1,0 +1,9 @@
+# Qwen3-ASR 本地 GPU 高精度中文语音识别依赖（仅本地补录机器安装，云端检索后端无需安装）
+# RTX 5070 Ti / RTX 50 系显卡（Blackwell, sm_120）在 Windows 下请先安装 CUDA 12.8 版 PyTorch：
+#   pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+# 再安装本文件：
+#   pip install -r requirements-asr-qwen3.txt
+qwen-asr>=0.0.6
+transformers>=4.56.0
+accelerate>=1.0.0
+soundfile>=0.12.1

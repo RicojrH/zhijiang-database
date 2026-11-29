@@ -300,6 +300,11 @@ class CorpusDB:
                     "DELETE FROM subtitles WHERE bvid = ? AND page = ?",
                     (video.bvid, video.page),
                 )
+                if not video.voiceprint_status:
+                    conn.execute(
+                        "UPDATE videos SET voiceprint_status = '' WHERE bvid = ? AND page = ?",
+                        (video.bvid, video.page),
+                    )
 
             before_count = int(
                 conn.execute(

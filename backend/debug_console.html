@@ -508,25 +508,44 @@
         <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollAsrStatus()">刷新实时进度</button>
       </div>
       <div id="asrProgressBox" style="font-size:13px;margin-bottom:10px;padding:10px 12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">正在读取本地数据库 ASR 进度...</div>
-      <div class="filters-row" style="margin-top:0;margin-bottom:10px;">
+      <div class="filters-row" style="margin-top:0;margin-bottom:8px;">
+        <label>推理模型：
+          <select id="asrPreset" onchange="onAsrPresetChange()">
+            <option value="qwen3|Qwen/Qwen3-ASR-1.7B" selected>Qwen3-ASR-1.7B + ForcedAligner（推荐，高精度）</option>
+            <option value="qwen3|Qwen/Qwen3-ASR-0.6B">Qwen3-ASR-0.6B + ForcedAligner（轻量高速）</option>
+            <option value="whisper|large-v3-turbo">Whisper large-v3-turbo（兼容旧引擎）</option>
+          </select>
+        </label>
         <label>并行 GPU 进程数：
           <select id="asrProcs">
-            <option value="1">1 进程（省显存）</option>
-            <option value="2" selected>2 进程（12G 显存最佳，防 OOM）</option>
+            <option value="1" selected>1 进程（Qwen3-1.7B 12G 显存推荐）</option>
+            <option value="2">2 进程（0.6B / Whisper 推荐）</option>
             <option value="3">3 进程（仅 16G+ 显存适用）</option>
           </select>
         </label>
         <label>Batch Size：
-          <input id="asrBatch" type="number" value="12" min="1" max="32" style="width:68px;" />
+          <input id="asrBatch" type="number" value="4" min="1" max="32" style="width:68px;" />
         </label>
-        <label>Beam Size：
-          <select id="asrBeam">
-            <option value="1" selected>1（极速高精度，推荐）</option>
-            <option value="2">2（标准精度，较慢）</option>
-          </select>
+        <label>限定 BV 号（可选）：
+          <input id="asrBvid" type="text" placeholder="如 BV1xxxx" style="width:128px;" />
+        </label>
+        <label>限定主播（可选）：
+          <input id="asrUp" type="text" placeholder="如 嘉然" style="width:88px;" />
+        </label>
+        <label>起始日期（可选）：
+          <input id="asrDateFrom" type="text" placeholder="YYYY-MM-DD" style="width:108px;" />
+        </label>
+      </div>
+      <div class="filters-row" style="margin-top:0;margin-bottom:10px;">
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="asrIncludeEmpty" type="checkbox" /> 含此前空语音(asr_empty)
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="asrForce" type="checkbox" /> 强制重录同模型分P
         </label>
         <button class="btn sec" id="btnAsrNew" onclick="startAsrJob('new_only')">补录无字幕新分P</button>
-        <button class="btn" id="btnAsrRetrans" onclick="startAsrJob('retranscribe_legacy')">启动旧ASR高精度重录（断点续跑）</button>
+        <button class="btn" id="btnAsrRetransAll" onclick="startAsrJob('retranscribe_asr')">重录已推理ASR场次（断点续跑）</button>
+        <button class="btn sec" id="btnAsrRetransWhisper" onclick="startAsrJob('retranscribe_whisper')">仅重录旧Whisper场次</button>
         <button class="btn sec" style="color:#dc2626;border-color:#fca5a5;" onclick="stopAsrJob()">安全停止后台托管任务</button>
       </div>
       <div id="asrLog" class="log-box" style="max-height:220px;">暂无由本后台启动的 ASR 任务日志（若你在外部命令行启动了重录，上方进度条仍会实时同步数据库进度）。</div>
@@ -1517,29 +1536,45 @@ async function saveAnnouncements(publishNow) {
   }
 }
 
+function onAsrPresetChange() {
+  const val = (document.getElementById('asrPreset').value || 'qwen3|Qwen/Qwen3-ASR-1.7B').split('|');
+  const eng = val[0];
+  const model = val[1] || '';
+  if (eng === 'whisper') {
+    document.getElementById('asrBatch').value = '12';
+    document.getElementById('asrProcs').value = '2';
+  } else if (model.toLowerCase().includes('0.6b')) {
+    document.getElementById('asrBatch').value = '8';
+    document.getElementById('asrProcs').value = '1';
+  } else {
+    document.getElementById('asrBatch').value = '4';
+    document.getElementById('asrProcs').value = '1';
+  }
+}
+
 async function pollAsrStatus() {
   const r = await fetch('/api/v1/admin/asr/status');
   const data = await r.json();
   const p = data.progress || {};
   const j = data.job || {};
   const noSubParts = Number(p.no_subtitle_parts || 0);
-  const v2Done = Number(p.v2_asr_done || 0);
-  const legRem = Number(p.legacy_asr_remaining || 0);
-  let barPct = Number(p.retrans_pct_hours || 0);
-  let barLabel = `旧ASR高精度重录：<b>${v2Done} / ${p.retrans_total || 0}</b> 个分P（按时长 <b>${p.retrans_pct_hours || 0}%</b>，剩 ${p.legacy_hours_remaining || 0} 小时）`;
-  if (legRem === 0 && noSubParts > 0) {
-    const totNew = v2Done + noSubParts;
-    barPct = totNew > 0 ? Math.round((v2Done / totNew) * 1000) / 10 : 0;
-    barLabel = `新分P ASR 补录总进度：<b>${v2Done} / ${totNew}</b> 个分P（<b>${barPct}%</b>，剩 ${noSubParts} 个 / ${p.no_subtitle_hours || 0} 小时）`;
-  }
+  const qwenDone = Number(p.qwen3_asr_done || 0);
+  const whisperRem = Number(p.whisper_asr_remaining || 0);
+  const asrAll = Number(p.asr_all_parts || 0);
+  const qwenPct = Number(p.qwen3_upgrade_pct_hours || 0);
+  const qwenReadyTag = p.qwen3_ready
+    ? '<span style="color:var(--ok);font-weight:600;">Qwen3-ASR 已就绪</span>'
+    : '<span style="color:var(--warn);font-weight:600;">Qwen3-ASR 未安装</span>';
+  const barLabel = `Qwen3-ASR 升级进度：<b>${qwenDone} / ${asrAll}</b> 个 ASR 分P（按时长 <b>${qwenPct}%</b>，旧 Whisper 剩 ${whisperRem} 个 / ${p.whisper_hours_remaining || 0} 小时）`;
   document.getElementById('asrProgressBox').innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
+      <span>引擎状态：${qwenReadyTag}</span>
       <span>无字幕待补录：<b>${noSubParts}</b> 个分P（${p.no_subtitle_hours || 0} 小时）</span>
       <span>${barLabel}</span>
       <span>后台托管状态：<b>${j.running ? '运行中 (' + esc(j.mode) + ')' : '空闲'}</b></span>
     </div>
     <div style="margin-top:8px;height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;">
-      <div style="height:100%;width:${Math.min(100, barPct)}%;background:var(--primary);transition:width 0.3s;"></div>
+      <div style="height:100%;width:${Math.min(100, qwenPct)}%;background:var(--primary);transition:width 0.3s;"></div>
     </div>
   `;
   if (j.logs && j.logs.length) {
@@ -1553,11 +1588,24 @@ async function pollAsrStatus() {
 }
 
 async function startAsrJob(mode) {
+  const preset = (document.getElementById('asrPreset').value || 'qwen3|Qwen/Qwen3-ASR-1.7B').split('|');
+  const engine = preset[0] || 'qwen3';
+  const model = preset[1] || null;
+  const bvid = (document.getElementById('asrBvid').value || '').trim() || null;
+  const upName = (document.getElementById('asrUp').value || '').trim() || null;
+  const dateFrom = (document.getElementById('asrDateFrom').value || '').trim() || null;
   const body = {
     mode,
-    processes: parseInt(document.getElementById('asrProcs').value || '2', 10),
-    batch_size: parseInt(document.getElementById('asrBatch').value || '12', 10),
-    beam_size: parseInt(document.getElementById('asrBeam').value || '1', 10),
+    engine,
+    model,
+    processes: parseInt(document.getElementById('asrProcs').value || '1', 10),
+    batch_size: parseInt(document.getElementById('asrBatch').value || '4', 10),
+    beam_size: 2,
+    bvid,
+    up_name: upName,
+    date_from: dateFrom,
+    include_asr_empty: !!document.getElementById('asrIncludeEmpty').checked,
+    force: !!document.getElementById('asrForce').checked,
     limit: 0
   };
   const r = await fetch('/api/v1/admin/asr/start', {

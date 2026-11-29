@@ -1,16 +1,21 @@
-"""无自带字幕场次的音频提取 + 本地 GPU faster-whisper 多线程流水线补录模块.
+"""无自带字幕补录 + 已推理场次重录 + 多引擎本地 GPU ASR 流水线模块（支持 Qwen3-ASR / faster-whisper）.
 
-核心加速架构（Producer-Consumer 流水线 + 多 GPU Worker）：
-  1. 预取线程池（--prefetch N）：后台并发拉取纯音频 DASH 流 + FFmpeg 转 16kHz WAV，放入有界队列；
-  2. 多 GPU 推理线程（--workers M）：多个独立 faster-whisper 推理线程并行消费 WAV，
-     让 CPU 端的 Silero VAD / 词级时间戳切分 与 GPU 端的 Tensor Core 推理高度重叠，
-     充分吃满 RTX 5070 Ti 12GB 显存与算力（实测较单线程提速 2.5x~3.5x）；
-  3. 同一套 cleaner（自动繁转简）+ tokenizer + SQLite WAL 写入管道，每完成 1 个分 P 立刻落库并删临时音频。
+核心架构（Producer-Consumer 流水线 + 可插拔本地 GPU ASR 引擎）：
+  1. 预取线程池（--prefetch N）：后台并发拉取纯音频 DASH 流 + FFmpeg 转 16kHz 单声道 WAV，放入有界队列；
+  2. 可插拔本地 GPU 推理引擎（--engine qwen3|whisper|auto）：
+     - qwen3（推荐）：Qwen3-ASR-1.7B / 0.6B + Silero/能量长音频智能分段 + Qwen3-ForcedAligner-0.6B 精准时间戳融合，
+       支持枝江专有名词 Context 注入，中文口语/中英混说/带 BGM 直播精度显著优于 Whisper；
+     - whisper（兼容保留）：faster-whisper + BatchedInferencePipeline 词级时间戳推理；
+  3. 灵活重推理筛选（--retranscribe none|legacy|whisper|asr_all|all + --source-lan/--date-from/--date-to/--bvid）：
+     - 支持对已用旧 ASR（或指定场次）推理过的分 P 一键升级重录，自动跳过已用当前目标模型完成的分 P（断点续跑），
+       并在覆盖写入新字幕时自动重置 voiceprint_status 以便后续重跑声纹标注；
+  4. 同一套 cleaner（自动繁转简 + 枝江词表纠错）+ tokenizer + SQLite WAL 写入管道，每完成 1 个分 P 立刻落库并删临时音频。
 """
 
 from __future__ import annotations
 
 import gc
+import importlib.util
 import os
 import queue
 import re
@@ -22,9 +27,10 @@ import threading
 import time
 import uuid
 import wave
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .bilibili_client import BilibiliClient
 from .cleaner import CleanedSubtitleItem, clean_subtitle_text, is_noise_line, normalize_timestamp
@@ -33,9 +39,47 @@ from .db import CorpusDB, SubtitleRow, VideoRecord
 
 ProgressCallback = Callable[[str], None]
 
+SUPPORTED_ASR_ENGINES = ("auto", "qwen3", "whisper")
+VALID_RETRANSCRIBE_MODES = ("none", "legacy", "whisper", "asr_all", "all")
+
+DEFAULT_WHISPER_MODEL = "large-v3-turbo"
+DEFAULT_QWEN3_MODEL = "Qwen/Qwen3-ASR-1.7B"
+DEFAULT_QWEN3_ALIGNER = "Qwen/Qwen3-ForcedAligner-0.6B"
+
+QWEN3_MODEL_ALIASES: Dict[str, str] = {
+    "1.7b": "Qwen/Qwen3-ASR-1.7B",
+    "qwen3-1.7b": "Qwen/Qwen3-ASR-1.7B",
+    "qwen3-asr-1.7b": "Qwen/Qwen3-ASR-1.7B",
+    "0.6b": "Qwen/Qwen3-ASR-0.6B",
+    "qwen3-0.6b": "Qwen/Qwen3-ASR-0.6B",
+    "qwen3-asr-0.6b": "Qwen/Qwen3-ASR-0.6B",
+}
+
+_QWEN3_LANGUAGE_MAP: Dict[str, Optional[str]] = {
+    "zh": "Chinese",
+    "zh-cn": "Chinese",
+    "zh-tw": "Chinese",
+    "chinese": "Chinese",
+    "en": "English",
+    "english": "English",
+    "ja": "Japanese",
+    "japanese": "Japanese",
+    "ko": "Korean",
+    "korean": "Korean",
+    "yue": "Cantonese",
+    "cantonese": "Cantonese",
+    "auto": None,
+    "": None,
+}
+
 DEFAULT_ZHIJIANG_PROMPT = (
     "以下是B站虚拟偶像嘉然、贝拉、乃琳、向晚、心宜、思诺"
     "（A-SOUL、枝江、嘉心糖、顶碗人、贝极星、奶淇琳、小心思、小作文）的中文直播回放字幕。"
+)
+
+DEFAULT_ZHIJIANG_QWEN3_CONTEXT = (
+    "嘉然、贝拉、乃琳、向晚、心宜、思诺、珈乐、A-SOUL、枝江、枝江娱乐、枝江大学、"
+    "小心思、嘉心糖、顶碗人、贝极星、奶淇琳、小海诺、心球仪、小作文、二创计画"
 )
 
 _HALLUCINATION_SUBSTRINGS = (
@@ -51,9 +95,77 @@ _REPEAT_CHAR_RE = re.compile(r"(.)\1{5,}")
 _REPEAT_PHRASE_RE = re.compile(r"(.{2,6}?)\1{4,}")
 _HARD_PUNCT_END = ("。", "！", "？", "!", "?")
 _SOFT_PUNCT_END = ("，", ",", "、", "；", ";")
+_PUNCT_OR_SPACE_RE = re.compile(
+    r"^[\s\.,!?;:'\"`~@#$%^&*()_\-+=\[\]{}<>/\\|，。！？、；：（）【】《》“”‘’…—·♪♫～]+$"
+)
 
 _CUDA_DLLS_REGISTERED = False
 _CUDA_REG_LOCK = threading.Lock()
+
+
+def is_qwen3_asr_available() -> bool:
+    """检测当前 Python 环境是否已安装 qwen-asr 与 torch."""
+    return (
+        importlib.util.find_spec("qwen_asr") is not None
+        and importlib.util.find_spec("torch") is not None
+    )
+
+
+def is_whisper_asr_available() -> bool:
+    """检测当前 Python 环境是否已安装 faster-whisper."""
+    return importlib.util.find_spec("faster_whisper") is not None
+
+
+def normalize_asr_engine(engine: str) -> str:
+    """将用户输入或配置中的引擎名规范化为 'qwen3' 或 'whisper'."""
+    raw = str(engine or "auto").strip().lower()
+    if raw in ("qwen3", "qwen3-asr", "qwen3_asr", "qwen"):
+        return "qwen3"
+    if raw in ("whisper", "faster-whisper", "faster_whisper"):
+        return "whisper"
+    if raw == "auto":
+        return "qwen3" if is_qwen3_asr_available() else "whisper"
+    raise ValueError(f"不支持的 ASR 引擎: {engine!r}，可选值：{SUPPORTED_ASR_ENGINES}")
+
+
+def resolve_model_name(engine: str, model_name: Optional[str] = None) -> str:
+    """按引擎类型解析最终模型名（支持留空/auto 与 Qwen3 简写别名如 1.7b / 0.6b）."""
+    eff_engine = normalize_asr_engine(engine)
+    raw = str(model_name or "").strip()
+    if eff_engine == "qwen3":
+        if not raw or raw.lower() == "auto":
+            return DEFAULT_QWEN3_MODEL
+        return QWEN3_MODEL_ALIASES.get(raw.lower(), raw)
+    if not raw or raw.lower() == "auto":
+        return DEFAULT_WHISPER_MODEL
+    return raw
+
+
+def resolve_asr_subtitle_lan(
+    engine: str,
+    model_name: Optional[str] = None,
+    *,
+    word_timestamps: bool = True,
+) -> str:
+    """生成写入 videos.subtitle_lan 的标准化标识（始终以 'asr-' 开头以兼容统计与增量同步）."""
+    eff_engine = normalize_asr_engine(engine)
+    resolved_model = resolve_model_name(eff_engine, model_name)
+    if eff_engine == "whisper":
+        return f"asr-v2-{resolved_model}" if word_timestamps else f"asr-{resolved_model}"
+
+    tail = resolved_model.rstrip("/\\").split("/")[-1].split("\\")[-1].lower()
+    for prefix in ("qwen3-asr-", "qwen3_asr_", "qwen3-"):
+        if tail.startswith(prefix):
+            tail = tail[len(prefix) :]
+            break
+    slug = re.sub(r"[^a-z0-9._-]+", "-", tail).strip("-") or "model"
+    return f"asr-qwen3-{slug}"
+
+
+def resolve_asr_source(engine: str) -> str:
+    """生成写入 subtitles.source 的来源标识."""
+    eff_engine = normalize_asr_engine(engine)
+    return "asr_qwen3" if eff_engine == "qwen3" else "asr_whisper"
 
 
 def register_windows_cuda_dlls() -> List[str]:
@@ -188,7 +300,14 @@ def _split_long_unpunctuated(piece: str, max_chars: int = 22) -> List[str]:
         # 3) 兜底：在目标长度附近切分，避免截断连续英文/数字
         if cut < 0:
             cut = min(len(s), max(14, max_chars - 3))
-            while cut < len(s) and cut < max_chars + 4 and s[cut - 1].isascii() and s[cut - 1].isalnum() and s[cut].isascii() and s[cut].isalnum():
+            while (
+                cut < len(s)
+                and cut < max_chars + 4
+                and s[cut - 1].isascii()
+                and s[cut - 1].isalnum()
+                and s[cut].isascii()
+                and s[cut].isalnum()
+            ):
                 cut += 1
         head = s[:cut].strip()
         if head:
@@ -283,40 +402,54 @@ def _split_text_proportionally(
     return out
 
 
-def _split_segment_into_lines(seg: Any) -> List[Tuple[float, float, str]]:
-    """将 Whisper 语音段切分为 2~6 秒的句级字幕（有 word_timestamps 用词级，再由多级断句兜底）."""
-    words = getattr(seg, "words", None) or []
-    if not words:
-        return _split_text_proportionally(float(seg.start), float(seg.end), str(seg.text or ""))
+def _group_timed_tokens_into_lines(
+    tokens: Sequence[Tuple[float, float, str]],
+    *,
+    fallback_start: float,
+    fallback_end: float,
+    fallback_text: str,
+    max_chars: int = 22,
+    max_dur_sec: float = 5.5,
+    pause_gap_sec: float = 0.45,
+) -> List[Tuple[float, float, str]]:
+    """将带字/词级时间戳的 token 序列聚合成 2~6 秒的自然句级字幕."""
+    if not tokens:
+        return _split_text_proportionally(fallback_start, fallback_end, fallback_text, max_chars=max_chars)
 
     lines: List[Tuple[float, float, str]] = []
     buf_text: List[str] = []
     cur_start: Optional[float] = None
-    cur_end: float = float(seg.start)
+    cur_end: float = fallback_start
 
     def flush() -> None:
         nonlocal buf_text, cur_start
         if buf_text and cur_start is not None:
             joined = _sanitize_asr_text("".join(buf_text))
             if joined:
-                if len(joined) > 26:
-                    lines.extend(_split_text_proportionally(cur_start, cur_end, joined, max_chars=22))
+                if len(joined) > max_chars + 4:
+                    lines.extend(_split_text_proportionally(cur_start, cur_end, joined, max_chars=max_chars))
                 else:
                     lines.append((cur_start, cur_end, joined))
         buf_text = []
         cur_start = None
 
-    for w in words:
-        w_text = _sanitize_asr_text(str(getattr(w, "word", "") or ""))
+    for w_start, w_end, raw_tok in tokens:
+        w_text = str(raw_tok or "")
         if not w_text:
             continue
-        w_start = float(getattr(w, "start", cur_end))
-        w_end = float(getattr(w, "end", w_start))
+        is_punct_only = bool(_PUNCT_OR_SPACE_RE.match(w_text))
 
-        if cur_start is not None and (w_start - cur_end) >= 0.45 and len("".join(buf_text)) >= 4:
+        if (
+            not is_punct_only
+            and cur_start is not None
+            and (w_start - cur_end) >= pause_gap_sec
+            and len("".join(buf_text).strip()) >= 4
+        ):
             flush()
 
         if cur_start is None:
+            if is_punct_only and not w_text.strip():
+                continue
             cur_start = w_start
         buf_text.append(w_text)
         cur_end = max(cur_end, w_end)
@@ -329,11 +462,350 @@ def _split_segment_into_lines(seg: Any) -> List[Tuple[float, float, str]]:
             flush()
         elif cur_joined.endswith(_SOFT_PUNCT_END) and (cur_len >= 10 or cur_dur >= 2.8):
             flush()
-        elif cur_len >= 22 or cur_dur >= 5.5:
+        elif (not is_punct_only) and (cur_len >= max_chars or cur_dur >= max_dur_sec):
             flush()
 
     flush()
-    return lines or _split_text_proportionally(float(seg.start), float(seg.end), str(seg.text or ""))
+    return lines or _split_text_proportionally(fallback_start, fallback_end, fallback_text, max_chars=max_chars)
+
+
+def _split_segment_into_lines(seg: Any) -> List[Tuple[float, float, str]]:
+    """将 Whisper 语音段切分为 2~6 秒的句级字幕（有 word_timestamps 用词级，再由多级断句兜底）."""
+    words = getattr(seg, "words", None) or []
+    seg_start = float(seg.start)
+    seg_end = float(seg.end)
+    seg_text = str(seg.text or "")
+    if not words:
+        return _split_text_proportionally(seg_start, seg_end, seg_text)
+
+    tokens: List[Tuple[float, float, str]] = []
+    cur_end = seg_start
+    for w in words:
+        w_text = _sanitize_asr_text(str(getattr(w, "word", "") or ""))
+        if not w_text:
+            continue
+        w_start = float(getattr(w, "start", cur_end))
+        w_end = float(getattr(w, "end", w_start))
+        tokens.append((w_start, max(w_start, w_end), w_text))
+        cur_end = max(cur_end, w_end)
+
+    return _group_timed_tokens_into_lines(
+        tokens,
+        fallback_start=seg_start,
+        fallback_end=seg_end,
+        fallback_text=seg_text,
+    )
+
+
+def _extract_qwen_align_items(
+    raw_timestamps: Any,
+    *,
+    chunk_start: float,
+    chunk_end: float,
+) -> List[Tuple[str, float, float]]:
+    """兼容不同版本 qwen-asr 的 ForcedAlignResult / 列表结构，提取绝对时间戳条目."""
+    if raw_timestamps is None:
+        return []
+
+    raw_items: Any = getattr(raw_timestamps, "items", raw_timestamps)
+    if callable(raw_items):
+        raw_items = raw_timestamps
+
+    if not isinstance(raw_items, (list, tuple)):
+        try:
+            raw_items = list(raw_items)
+        except TypeError:
+            return []
+
+    # 某些版本会返回单元素嵌套列表 [[ForcedAlignItem, ...]]
+    if len(raw_items) == 1 and isinstance(raw_items[0], (list, tuple)):
+        raw_items = raw_items[0]
+
+    extracted: List[Tuple[str, float, float]] = []
+    for it in raw_items:
+        if isinstance(it, dict):
+            tok = str(it.get("text", "") or "")
+            s_val = it.get("start_time", it.get("start", 0.0))
+            e_val = it.get("end_time", it.get("end", s_val))
+        else:
+            tok = str(getattr(it, "text", "") or "")
+            s_val = getattr(it, "start_time", getattr(it, "start", 0.0))
+            e_val = getattr(it, "end_time", getattr(it, "end", s_val))
+        tok = tok.strip()
+        if not tok:
+            continue
+        try:
+            s_abs = max(chunk_start, min(chunk_end, chunk_start + float(s_val)))
+            e_abs = max(s_abs, min(chunk_end, chunk_start + float(e_val)))
+        except (TypeError, ValueError):
+            continue
+        extracted.append((tok, s_abs, e_abs))
+    return extracted
+
+
+def _is_punct_or_space_char(ch: str) -> bool:
+    return bool(_PUNCT_OR_SPACE_RE.match(ch))
+
+
+def _align_text_with_qwen_timestamps(
+    raw_text: str,
+    raw_timestamps: Any,
+    *,
+    chunk_start: float,
+    chunk_end: float,
+    max_chars: int = 22,
+) -> List[Tuple[float, float, str]]:
+    """将 Qwen3-ASR 带标点输出文本与 ForcedAligner 字/词级时间戳融合，生成自然断句字幕."""
+    cleaned = _sanitize_asr_text(raw_text)
+    if not cleaned:
+        return []
+
+    aligned_items = _extract_qwen_align_items(
+        raw_timestamps,
+        chunk_start=chunk_start,
+        chunk_end=chunk_end,
+    )
+    if not aligned_items:
+        return _split_text_proportionally(chunk_start, chunk_end, cleaned, max_chars=max_chars)
+
+    # 展开 ForcedAligner 的非标点字符流及其起止时间，用于把标点无损挂回精准时间轴
+    align_chars: List[Tuple[str, float, float]] = []
+    for tok, s_abs, e_abs in aligned_items:
+        norm_chars = [c.lower() for c in tok if not _is_punct_or_space_char(c)]
+        if not norm_chars:
+            continue
+        n = len(norm_chars)
+        dur = max(0.0, e_abs - s_abs)
+        for i, ch in enumerate(norm_chars):
+            cs = s_abs + dur * (i / n)
+            ce = s_abs + dur * ((i + 1) / n)
+            align_chars.append((ch, cs, ce))
+
+    if not align_chars:
+        return _split_text_proportionally(chunk_start, chunk_end, cleaned, max_chars=max_chars)
+
+    # 扫描带标点原文，按字/连续英文单词生成 timed tokens
+    tokens: List[Tuple[float, float, str]] = []
+    a_idx = 0
+    a_len = len(align_chars)
+    last_time = align_chars[0][1]
+    matched_chars = 0
+    total_content_chars = 0
+
+    # 将原文切分成：连续 ASCII 字母数字单词 | 单个中文字符 | 单个标点/空格
+    units = re.findall(r"[A-Za-z0-9]+|.", cleaned)
+    for unit in units:
+        if all(_is_punct_or_space_char(c) for c in unit):
+            if tokens:
+                ps, pe, pt = tokens[-1]
+                tokens[-1] = (ps, pe, pt + unit)
+            else:
+                tokens.append((last_time, last_time, unit))
+            continue
+
+        unit_norm = [c.lower() for c in unit if not _is_punct_or_space_char(c)]
+        total_content_chars += len(unit_norm)
+        u_start: Optional[float] = None
+        u_end: Optional[float] = None
+
+        for ch in unit_norm:
+            found = -1
+            look_end = min(a_len, a_idx + 10)
+            for j in range(a_idx, look_end):
+                if align_chars[j][0] == ch:
+                    found = j
+                    break
+            if found >= 0:
+                _, cs, ce = align_chars[found]
+                if u_start is None:
+                    u_start = cs
+                u_end = ce
+                last_time = ce
+                a_idx = found + 1
+                matched_chars += 1
+
+        if u_start is None:
+            # 偶发数字/同音规整差异（如 "2" vs "二"），用当前游标时间线性插值
+            if a_idx < a_len:
+                u_start = align_chars[a_idx][1]
+                u_end = align_chars[a_idx][2]
+                last_time = u_end
+            else:
+                u_start = last_time
+                u_end = min(chunk_end, last_time + 0.12)
+                last_time = u_end
+        assert u_end is not None
+        tokens.append((u_start, max(u_start, u_end), unit))
+
+    # 若文本与对齐项匹配率过低（<40%），安全退回按字符占比分配，绝不产出错乱时间轴
+    if total_content_chars > 0 and (matched_chars / total_content_chars) < 0.40:
+        return _split_text_proportionally(chunk_start, chunk_end, cleaned, max_chars=max_chars)
+
+    return _group_timed_tokens_into_lines(
+        tokens,
+        fallback_start=chunk_start,
+        fallback_end=chunk_end,
+        fallback_text=cleaned,
+        max_chars=max_chars,
+    )
+
+
+def _split_span_by_energy_valley(
+    audio: Any,
+    start_sample: int,
+    end_sample: int,
+    sample_rate: int,
+    max_chunk_sec: float,
+) -> List[Tuple[int, int]]:
+    """对超出 max_chunk_sec 的连续音频片段，在目标长度附近寻找能量最低谷处切分，避免截断字词."""
+    import numpy as np
+
+    max_samples = int(max_chunk_sec * sample_rate)
+    if (end_sample - start_sample) <= max_samples:
+        return [(start_sample, end_sample)]
+
+    spans: List[Tuple[int, int]] = []
+    cur = start_sample
+    win = max(160, int(0.05 * sample_rate))  # 50ms 能量窗
+    search_back = int(min(8.0, max_chunk_sec * 0.35) * sample_rate)
+
+    while (end_sample - cur) > max_samples:
+        ideal = cur + max_samples
+        lo = max(cur + int(max_samples * 0.55), ideal - search_back)
+        hi = min(end_sample - win, ideal)
+        if hi <= lo:
+            cut = ideal
+        else:
+            seg = audio[lo:hi]
+            n_frames = len(seg) // win
+            if n_frames <= 1:
+                cut = ideal
+            else:
+                frames = seg[: n_frames * win].reshape(n_frames, win)
+                rms = np.sqrt(np.mean(frames * frames, axis=1))
+                best_frame = int(np.argmin(rms))
+                cut = lo + best_frame * win + win // 2
+        spans.append((cur, cut))
+        cur = cut
+
+    if end_sample > cur:
+        spans.append((cur, end_sample))
+    return spans
+
+
+def segment_audio_for_qwen3(
+    audio: Any,
+    *,
+    sample_rate: int = 16000,
+    max_chunk_sec: float = 30.0,
+    max_gap_merge_sec: float = 1.2,
+    pad_sec: float = 0.25,
+    use_silero_vad: bool = True,
+) -> List[Tuple[float, float, Any]]:
+    """将长直播音频按自然停顿切分为 <= max_chunk_sec 的语音块（优先 Silero VAD，缺省退化为能量 VAD）.
+
+    说明：Qwen3-ForcedAligner-0.6B 单次对齐上限为 300s，控制在 20~45s 兼顾上下文语境与 12GB 显存安全。
+    """
+    import numpy as np
+
+    total_samples = int(len(audio))
+    if total_samples <= 0:
+        return []
+
+    eff_max_sec = max(8.0, min(240.0, float(max_chunk_sec)))
+    pad_samples = int(pad_sec * sample_rate)
+    raw_spans: List[Tuple[int, int]] = []
+
+    if use_silero_vad:
+        try:
+            from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+            vad_opts = VadOptions(
+                min_silence_duration_ms=350,
+                speech_pad_ms=int(pad_sec * 1000),
+                max_speech_duration_s=eff_max_sec,
+            )
+            ts_list = get_speech_timestamps(audio, vad_options=vad_opts, sampling_rate=sample_rate)
+            for t in ts_list:
+                s = max(0, int(t["start"]))
+                e = min(total_samples, int(t["end"]))
+                if e > s:
+                    raw_spans.append((s, e))
+        except Exception:
+            raw_spans = []
+
+    # 兜底：无 faster-whisper 时使用纯 NumPy 自适应能量 VAD 检测语音区间
+    if not raw_spans:
+        frame_len = int(0.05 * sample_rate)  # 50ms
+        n_frames = total_samples // frame_len
+        if n_frames <= 0:
+            return [(0.0, total_samples / sample_rate, audio)]
+        frames = audio[: n_frames * frame_len].reshape(n_frames, frame_len)
+        rms = np.sqrt(np.mean(frames * frames, axis=1))
+        noise_floor = float(np.percentile(rms, 10))
+        peak = float(np.percentile(rms, 95))
+        if peak < 1e-4:
+            return []
+        if noise_floor >= peak * 0.5:
+            # 持续高能量音频（连续说话或强 BGM 无大片静默）：整段送入能量谷值切分
+            raw_spans.append((0, total_samples))
+        else:
+            threshold = min(peak * 0.35, max(noise_floor * 2.0, peak * 0.06, 0.003))
+            active = rms >= threshold
+
+            in_seg = False
+            seg_s = 0
+            min_sil_frames = max(1, int(0.45 / 0.05))
+            sil_run = 0
+            for idx, is_act in enumerate(active):
+                if is_act:
+                    if not in_seg:
+                        seg_s = idx
+                        in_seg = True
+                    sil_run = 0
+                elif in_seg:
+                    sil_run += 1
+                    if sil_run >= min_sil_frames:
+                        seg_e = idx - sil_run + 1
+                        s_smp = max(0, seg_s * frame_len - pad_samples)
+                        e_smp = min(total_samples, seg_e * frame_len + pad_samples)
+                        if e_smp > s_smp:
+                            raw_spans.append((s_smp, e_smp))
+                        in_seg = False
+                        sil_run = 0
+            if in_seg:
+                s_smp = max(0, seg_s * frame_len - pad_samples)
+                e_smp = min(total_samples, n_frames * frame_len + pad_samples)
+                if e_smp > s_smp:
+                    raw_spans.append((s_smp, e_smp))
+
+    if not raw_spans:
+        return []
+
+    # 合并间隔 <= max_gap_merge_sec 且总长 <= eff_max_sec 的相邻语音段，保持对话上下文连贯
+    max_samples = int(eff_max_sec * sample_rate)
+    max_gap_samples = int(max_gap_merge_sec * sample_rate)
+    merged: List[Tuple[int, int]] = []
+    for s, e in raw_spans:
+        if not merged:
+            merged.append((s, e))
+            continue
+        ps, pe = merged[-1]
+        if (s - pe) <= max_gap_samples and (e - ps) <= max_samples:
+            merged[-1] = (ps, max(pe, e))
+        else:
+            merged.append((s, e))
+
+    # 对仍超过 eff_max_sec 的超长连续段按能量谷值切分
+    final_chunks: List[Tuple[float, float, Any]] = []
+    min_samples = int(0.18 * sample_rate)
+    for s, e in merged:
+        for cs, ce in _split_span_by_energy_valley(audio, s, e, sample_rate, eff_max_sec):
+            if (ce - cs) < min_samples and len(merged) > 1:
+                continue
+            final_chunks.append((cs / sample_rate, ce / sample_rate, audio[cs:ce]))
+
+    return final_chunks
 
 
 def load_16k_wav_as_float32(wav_path: Path) -> Any:
@@ -354,21 +826,113 @@ DEFAULT_ASR_TMP_DIR = PROJECT_ROOT / "data" / "tmp_asr"
 
 
 def configure_local_cache_dirs() -> Path:
-    """强制将 HuggingFace 模型缓存与临时目录固定到项目 data/ 所在盘（如 E 盘），绝不占用 C 盘."""
+    """强制将 HuggingFace / ModelScope 模型缓存与临时目录固定到项目 data/ 所在盘（如 E 盘），绝不占用 C 盘."""
     DEFAULT_HF_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     DEFAULT_ASR_TMP_DIR.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("HF_HOME", str(DEFAULT_HF_CACHE_DIR))
     os.environ.setdefault("HUGGINGFACE_HUB_CACHE", str(DEFAULT_HF_CACHE_DIR / "hub"))
+    os.environ.setdefault("MODELSCOPE_CACHE", str(PROJECT_ROOT / "data" / "cache" / "modelscope"))
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     return DEFAULT_ASR_TMP_DIR
 
 
-class LocalWhisperEngine:
+def _resolve_local_hf_snapshot(repo_id: str) -> Optional[Path]:
+    """若 HuggingFace 模型已完整缓存在本地目录，直接返回本地快照路径，彻底跳过联网检查."""
+    raw = str(repo_id or "").strip()
+    if not raw:
+        return None
+    direct = Path(raw)
+    if direct.is_dir() and (direct / "config.json").is_file():
+        return direct
+
+    if "/" not in raw:
+        return None
+    cache_folder_name = "models--" + raw.replace("/", "--")
+
+    hub_roots: List[Path] = []
+    for env_key in ("HUGGINGFACE_HUB_CACHE",):
+        v = os.environ.get(env_key, "").strip()
+        if v:
+            hub_roots.append(Path(v))
+    hf_home = os.environ.get("HF_HOME", "").strip()
+    if hf_home:
+        hub_roots.append(Path(hf_home) / "hub")
+    hub_roots.append(DEFAULT_HF_CACHE_DIR / "hub")
+
+    def _is_valid_snapshot(snap: Path) -> bool:
+        if not snap.is_dir() or not (snap / "config.json").is_file():
+            return False
+        has_weights = (
+            any(snap.glob("*.safetensors"))
+            or any(snap.glob("*.bin"))
+            or (snap / "model.safetensors.index.json").is_file()
+        )
+        return has_weights
+
+    seen: set[str] = set()
+    for hub in hub_roots:
+        key = str(hub.resolve()) if hub.exists() else str(hub)
+        if key in seen or not hub.is_dir():
+            continue
+        seen.add(key)
+        repo_dir = hub / cache_folder_name
+        if not repo_dir.is_dir():
+            continue
+        ref_main = repo_dir / "refs" / "main"
+        if ref_main.is_file():
+            rev = ref_main.read_text(encoding="utf-8", errors="ignore").strip()
+            if rev:
+                cand = repo_dir / "snapshots" / rev
+                if _is_valid_snapshot(cand):
+                    return cand
+        snaps_dir = repo_dir / "snapshots"
+        if snaps_dir.is_dir():
+            cands = sorted(
+                (p for p in snaps_dir.iterdir() if p.is_dir()),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for cand in cands:
+                if _is_valid_snapshot(cand):
+                    return cand
+    return None
+
+
+class BaseAsrEngine(ABC):
+    """本地 GPU ASR 引擎统一抽象基类."""
+
+    engine_name: str
+    model_name: str
+    device: str
+    compute_type: str
+    subtitle_lan: str
+    subtitle_source: str
+
+    def build_prompt(self, up_name: str = "", title: str = "") -> str:
+        return f"{DEFAULT_ZHIJIANG_PROMPT} 当前场次主播：{up_name}，标题：{title[:40]}。"
+
+    @abstractmethod
+    def transcribe_file(
+        self,
+        audio_path: Path,
+        *,
+        initial_prompt: str = DEFAULT_ZHIJIANG_PROMPT,
+        language: str = "zh",
+        up_name: Optional[str] = None,
+        pub_date: Optional[str] = None,
+    ) -> Tuple[List[CleanedSubtitleItem], float]:
+        """转录音频文件并返回清洗（含繁转简与专有名词纠错）后的句级字幕列表与实际推理耗时（秒）."""
+
+
+class LocalWhisperEngine(BaseAsrEngine):
     """封装 faster-whisper GPU 推理，支持 BatchedInferencePipeline 批量加速."""
+
+    engine_name = "whisper"
+    subtitle_source = "asr_whisper"
 
     def __init__(
         self,
-        model_name: str = "large-v3-turbo",
+        model_name: str = DEFAULT_WHISPER_MODEL,
         *,
         device: str = "auto",
         compute_type: str = "int8_float16",
@@ -393,25 +957,28 @@ class LocalWhisperEngine:
             ) from exc
 
         resolved_device = device
-        resolved_compute = compute_type
+        resolved_compute = "int8_float16" if compute_type in ("auto", "") else compute_type
         if device == "auto":
             if ctranslate2.get_cuda_device_count() > 0:
                 resolved_device = "cuda"
             else:
                 resolved_device = "cpu"
-                if resolved_compute in ("float16", "int8_float16"):
+                if resolved_compute in ("float16", "int8_float16", "bfloat16"):
                     resolved_compute = "int8"
 
-        self.model_name = model_name
+        self.model_name = resolve_model_name("whisper", model_name)
         self.device = resolved_device
         self.compute_type = resolved_compute
         self.batch_size = max(1, int(batch_size))
         self.beam_size = max(1, int(beam_size))
         self.word_timestamps = bool(word_timestamps)
         self.chunk_length = max(5, min(30, int(chunk_length)))
+        self.subtitle_lan = resolve_asr_subtitle_lan(
+            "whisper", self.model_name, word_timestamps=self.word_timestamps
+        )
 
         self._model = WhisperModel(
-            model_name,
+            self.model_name,
             device=self.device,
             compute_type=self.compute_type,
         )
@@ -492,11 +1059,269 @@ class LocalWhisperEngine:
         return items, elapsed
 
 
+class LocalQwen3AsrEngine(BaseAsrEngine):
+    """封装 Qwen3-ASR（1.7B / 0.6B）+ Qwen3-ForcedAligner-0.6B 长音频批量 GPU 推理."""
+
+    engine_name = "qwen3"
+    subtitle_source = "asr_qwen3"
+
+    def __init__(
+        self,
+        model_name: str = DEFAULT_QWEN3_MODEL,
+        *,
+        aligner_model_name: Optional[str] = DEFAULT_QWEN3_ALIGNER,
+        device: str = "auto",
+        compute_type: str = "auto",
+        batch_size: int = 4,
+        word_timestamps: bool = True,
+        chunk_length: int = 30,
+        max_new_tokens: int = 512,
+        use_hf_mirror: bool = False,
+        _model_instance: Any = None,
+    ):
+        configure_local_cache_dirs()
+        if use_hf_mirror and not os.environ.get("HF_ENDPOINT"):
+            os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
+
+        register_windows_cuda_dlls()
+
+        self.model_name = resolve_model_name("qwen3", model_name)
+        self.batch_size = max(1, int(batch_size))
+        self.chunk_length = max(10, min(240, int(chunk_length)))
+        self.max_new_tokens = max(128, int(max_new_tokens))
+        self.word_timestamps = bool(word_timestamps)
+        eff_aligner = (aligner_model_name or "").strip()
+        self.aligner_model_name = (
+            eff_aligner
+            if (self.word_timestamps and eff_aligner and eff_aligner.lower() != "none")
+            else None
+        )
+        self.subtitle_lan = resolve_asr_subtitle_lan(
+            "qwen3", self.model_name, word_timestamps=self.word_timestamps
+        )
+        self._torch: Any = None
+
+        if _model_instance is not None:
+            # 测试注入桩模式：跳过真实模型加载
+            self.device = "cuda" if device == "auto" else device
+            self.compute_type = "bfloat16" if compute_type in ("auto", "") else compute_type
+            self._model = _model_instance
+            return
+
+        try:
+            import torch
+            from qwen_asr import Qwen3ASRModel
+        except ImportError as exc:
+            raise RuntimeError(
+                "尚未安装 Qwen3-ASR 依赖（torch / qwen-asr）。\n"
+                "RTX 50 系显卡（Windows CUDA 12.8）请执行：\n"
+                "  pip install torch --index-url https://download.pytorch.org/whl/cu128\n"
+                "  pip install -r requirements-asr-qwen3.txt"
+            ) from exc
+
+        self._torch = torch
+        cuda_ok = bool(torch.cuda.is_available())
+        if device == "auto":
+            resolved_device = "cuda" if cuda_ok else "cpu"
+        else:
+            resolved_device = device
+
+        if resolved_device == "cuda":
+            device_map = "cuda:0"
+            req_dtype = str(compute_type or "auto").strip().lower()
+            if req_dtype in ("auto", "", "int8_float16", "bfloat16", "bf16"):
+                bf16_ok = bool(getattr(torch.cuda, "is_bf16_supported", lambda: False)())
+                torch_dtype = torch.bfloat16 if bf16_ok else torch.float16
+                resolved_compute = "bfloat16" if bf16_ok else "float16"
+            elif req_dtype in ("float16", "fp16"):
+                torch_dtype = torch.float16
+                resolved_compute = "float16"
+            else:
+                torch_dtype = torch.float32
+                resolved_compute = "float32"
+        else:
+            device_map = "cpu"
+            torch_dtype = torch.float32
+            resolved_compute = "float32"
+
+        self.device = resolved_device
+        self.compute_type = resolved_compute
+
+        asr_local = _resolve_local_hf_snapshot(self.model_name)
+        model_source = str(asr_local) if asr_local is not None else self.model_name
+
+        load_kwargs: Dict[str, Any] = {
+            "dtype": torch_dtype,
+            "device_map": device_map,
+            "max_inference_batch_size": self.batch_size,
+            "max_new_tokens": self.max_new_tokens,
+        }
+        if asr_local is not None:
+            load_kwargs["local_files_only"] = True
+
+        if self.aligner_model_name:
+            aligner_local = _resolve_local_hf_snapshot(self.aligner_model_name)
+            aligner_source = str(aligner_local) if aligner_local is not None else self.aligner_model_name
+            load_kwargs["forced_aligner"] = aligner_source
+            aligner_kwargs: Dict[str, Any] = {
+                "dtype": torch_dtype,
+                "device_map": device_map,
+            }
+            if aligner_local is not None:
+                aligner_kwargs["local_files_only"] = True
+            load_kwargs["forced_aligner_kwargs"] = aligner_kwargs
+
+        self._model = Qwen3ASRModel.from_pretrained(model_source, **load_kwargs)
+
+    def build_prompt(self, up_name: str = "", title: str = "") -> str:
+        parts = [DEFAULT_ZHIJIANG_QWEN3_CONTEXT]
+        if up_name:
+            parts.append(f"当前主播：{up_name}")
+        if title:
+            parts.append(f"标题：{title[:40]}")
+        return "；".join(parts)
+
+    @staticmethod
+    def _resolve_language(language: Optional[str]) -> Optional[str]:
+        if language is None:
+            return None
+        key = str(language).strip().lower()
+        if key in _QWEN3_LANGUAGE_MAP:
+            return _QWEN3_LANGUAGE_MAP[key]
+        return str(language).strip() or None
+
+    def transcribe_file(
+        self,
+        audio_path: Path,
+        *,
+        initial_prompt: str = DEFAULT_ZHIJIANG_QWEN3_CONTEXT,
+        language: str = "zh",
+        up_name: Optional[str] = None,
+        pub_date: Optional[str] = None,
+    ) -> Tuple[List[CleanedSubtitleItem], float]:
+        """对长 WAV 执行智能 VAD 分段 -> Qwen3-ASR 批量推理 -> ForcedAligner 时间戳融合 -> 清洗输出."""
+        t0 = time.perf_counter()
+        audio = load_16k_wav_as_float32(audio_path)
+        chunks = segment_audio_for_qwen3(
+            audio,
+            sample_rate=16000,
+            max_chunk_sec=float(self.chunk_length),
+        )
+        if not chunks:
+            del audio
+            gc.collect()
+            return [], round(time.perf_counter() - t0, 2)
+
+        qwen_lang = self._resolve_language(language)
+        use_ts = bool(self.aligner_model_name)
+        ctx_str = str(initial_prompt or "").strip()
+
+        items: List[CleanedSubtitleItem] = []
+        seen: set[Tuple[float, float, str]] = set()
+
+        for offset in range(0, len(chunks), self.batch_size):
+            batch = chunks[offset : offset + self.batch_size]
+            audio_batch = [(c_audio, 16000) for _, _, c_audio in batch]
+            call_kwargs: Dict[str, Any] = {
+                "audio": audio_batch,
+                "context": [ctx_str] * len(batch) if ctx_str else "",
+                "language": [qwen_lang] * len(batch) if qwen_lang else None,
+                "return_time_stamps": use_ts,
+            }
+            results = self._model.transcribe(**call_kwargs)
+            if not isinstance(results, (list, tuple)):
+                results = [results]
+
+            for (c_start, c_end, _), res in zip(batch, results):
+                raw_text = str(getattr(res, "text", "") or "")
+                raw_ts = getattr(res, "time_stamps", None) if use_ts else None
+                for raw_start, raw_end, seg_text in _align_text_with_qwen_timestamps(
+                    raw_text,
+                    raw_ts,
+                    chunk_start=c_start,
+                    chunk_end=c_end,
+                ):
+                    text = clean_subtitle_text(seg_text, up_name=up_name, pub_date=pub_date)
+                    if is_noise_line(text, drop_music_tags=True) or _is_whisper_hallucination(text):
+                        continue
+                    start_sec, end_sec = normalize_timestamp(raw_start, raw_end)
+                    key = (start_sec, end_sec, text)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    items.append(
+                        CleanedSubtitleItem(start_sec=start_sec, end_sec=end_sec, content=text)
+                    )
+
+        items.sort(key=lambda x: (x.start_sec, x.end_sec))
+        del chunks
+        del audio
+        gc.collect()
+        if self._torch is not None and self.device == "cuda":
+            try:
+                self._torch.cuda.empty_cache()
+            except Exception:
+                pass
+        elapsed = round(time.perf_counter() - t0, 2)
+        return items, elapsed
+
+
+def create_asr_engine(
+    engine: str = "qwen3",
+    *,
+    model_name: Optional[str] = None,
+    aligner_model_name: Optional[str] = DEFAULT_QWEN3_ALIGNER,
+    device: str = "auto",
+    compute_type: str = "auto",
+    batch_size: Optional[int] = None,
+    beam_size: int = 2,
+    word_timestamps: bool = True,
+    chunk_length: Optional[int] = None,
+    max_new_tokens: int = 512,
+    use_hf_mirror: bool = False,
+) -> BaseAsrEngine:
+    """ASR 引擎工厂：按 engine='qwen3'|'whisper'|'auto' 创建对应本地 GPU 推理实例."""
+    eff_engine = normalize_asr_engine(engine)
+    resolved_model = resolve_model_name(eff_engine, model_name)
+
+    if eff_engine == "qwen3":
+        eff_batch = 4 if batch_size is None else max(1, int(batch_size))
+        eff_chunk = 30 if chunk_length is None else int(chunk_length)
+        return LocalQwen3AsrEngine(
+            model_name=resolved_model,
+            aligner_model_name=aligner_model_name,
+            device=device,
+            compute_type=compute_type,
+            batch_size=eff_batch,
+            word_timestamps=word_timestamps,
+            chunk_length=eff_chunk,
+            max_new_tokens=max_new_tokens,
+            use_hf_mirror=use_hf_mirror,
+        )
+
+    eff_batch = 12 if batch_size is None else max(1, int(batch_size))
+    eff_chunk = 10 if chunk_length is None else int(chunk_length)
+    eff_compute = "int8_float16" if compute_type in ("auto", "") else compute_type
+    return LocalWhisperEngine(
+        model_name=resolved_model,
+        device=device,
+        compute_type=eff_compute,
+        batch_size=eff_batch,
+        beam_size=beam_size,
+        word_timestamps=word_timestamps,
+        chunk_length=eff_chunk,
+        use_hf_mirror=use_hf_mirror,
+    )
+
+
 @dataclass
 class AsrBackfillSummary:
     run_id: str
     model: str
     device: str
+    engine: str = "whisper"
+    subtitle_lan: str = ""
+    retranscribe_mode: str = "none"
     workers: int = 1
     prefetch: int = 1
     candidates: int = 0
@@ -510,27 +1335,107 @@ class AsrBackfillSummary:
     errors: List[str] = field(default_factory=list)
 
 
-def list_no_subtitle_targets(
+def list_asr_targets(
     db: CorpusDB,
     *,
     bvid: Optional[str] = None,
     page: Optional[int] = None,
     up_name: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
     min_duration: int = 15,
     max_duration: Optional[int] = None,
     shortest_first: bool = False,
     limit: Optional[int] = 5,
     include_ok_force: bool = False,
     retranscribe_legacy_asr: bool = False,
+    retranscribe_mode: str = "none",
+    source_lan: Optional[str] = None,
+    target_subtitle_lan: Optional[str] = None,
+    include_asr_empty: bool = False,
 ) -> List[Dict[str, Any]]:
-    """查询待 ASR 补录的回放分 P 列表（支持只重录旧版粗断句 asr-large-v3-turbo 分 P）."""
+    """查询待 ASR 补录或重推理的回放分 P 列表.
+
+    retranscribe_mode 说明：
+      - 'none'    : 默认仅补录无字幕分 P（subtitle_status='no_subtitle'）；若配合 source_lan 则按源语言筛选重录；
+      - 'legacy'  : 仅重录旧版粗断句 Whisper（subtitle_lan='asr-large-v3-turbo'）；
+      - 'whisper' : 重录全部 Whisper 推理过的分 P（legacy + v2 + 其他 Whisper 模型），自动跳过已是 target_subtitle_lan 的分 P；
+      - 'asr_all' : 重录全部历史上由本地 ASR 推理过的分 P（subtitle_lan LIKE 'asr%'），绝不触碰 B 站官方 ai-zh 字幕，
+                    自动跳过已是 target_subtitle_lan 的分 P（支持断点续跑）；
+      - 'all'     : 重录所有已入库分 P（含 B 站自带字幕与无字幕），同样默认跳过已是 target_subtitle_lan 的分 P；
+      若传入 include_ok_force=True，则连已是 target_subtitle_lan 的分 P 也会强制重录覆盖。
+    """
+    eff_mode = str(retranscribe_mode or "none").strip().lower()
+    if eff_mode not in VALID_RETRANSCRIBE_MODES:
+        raise ValueError(
+            f"不支持的 retranscribe_mode={retranscribe_mode!r}，可选值：{VALID_RETRANSCRIBE_MODES}"
+        )
+    if retranscribe_legacy_asr and eff_mode == "none":
+        eff_mode = "legacy"
+
     clauses = ["1=1"]
     params: List[Any] = []
-    if retranscribe_legacy_asr:
+    clean_source_lan = str(source_lan or "").strip()
+
+    if clean_source_lan:
+        # 显式指定源 subtitle_lan（支持 * 或 % 通配符）
+        if "*" in clean_source_lan or "%" in clean_source_lan:
+            like_pat = clean_source_lan.replace("*", "%")
+            clauses.append("subtitle_lan LIKE ?")
+            params.append(like_pat)
+        else:
+            clauses.append("subtitle_lan = ?")
+            params.append(clean_source_lan)
+        if include_asr_empty:
+            clauses.append("subtitle_status IN ('ok', 'asr_empty')")
+        else:
+            clauses.append("subtitle_status = 'ok'")
+        if target_subtitle_lan and not include_ok_force:
+            clauses.append("subtitle_lan != ?")
+            params.append(target_subtitle_lan)
+    elif eff_mode == "legacy":
         clauses.append("subtitle_status = 'ok'")
         clauses.append("subtitle_lan = 'asr-large-v3-turbo'")
+    elif eff_mode == "whisper":
+        whisper_match = (
+            "(subtitle_status = 'ok' AND ("
+            "subtitle_lan LIKE 'asr-large-%' "
+            "OR subtitle_lan LIKE 'asr-v2-%' "
+            "OR subtitle_lan LIKE 'asr-whisper-%' "
+            "OR subtitle_lan IN ('asr-medium', 'asr-small', 'asr-base', 'asr-tiny') "
+            "OR EXISTS (SELECT 1 FROM subtitles s WHERE s.bvid = videos.bvid AND s.page = videos.page AND s.source = 'asr_whisper')"
+            "))"
+        )
+        if include_asr_empty:
+            clauses.append(f"({whisper_match} OR subtitle_status = 'asr_empty')")
+        else:
+            clauses.append(whisper_match)
+        if target_subtitle_lan and not include_ok_force:
+            clauses.append("NOT (subtitle_status = 'ok' AND subtitle_lan = ?)")
+            params.append(target_subtitle_lan)
+    elif eff_mode == "asr_all":
+        if include_asr_empty:
+            clauses.append("((subtitle_status = 'ok' AND subtitle_lan LIKE 'asr%') OR subtitle_status = 'asr_empty')")
+        else:
+            clauses.append("subtitle_status = 'ok'")
+            clauses.append("subtitle_lan LIKE 'asr%'")
+        if target_subtitle_lan and not include_ok_force:
+            clauses.append("NOT (subtitle_status = 'ok' AND subtitle_lan = ?)")
+            params.append(target_subtitle_lan)
+    elif eff_mode == "all":
+        if include_asr_empty:
+            clauses.append("subtitle_status IN ('ok', 'no_subtitle', 'asr_empty')")
+        else:
+            clauses.append("subtitle_status IN ('ok', 'no_subtitle')")
+        if target_subtitle_lan and not include_ok_force:
+            clauses.append("NOT (subtitle_status = 'ok' AND subtitle_lan = ?)")
+            params.append(target_subtitle_lan)
     elif not include_ok_force:
-        clauses.append("subtitle_status = 'no_subtitle'")
+        if include_asr_empty:
+            clauses.append("subtitle_status IN ('no_subtitle', 'asr_empty')")
+        else:
+            clauses.append("subtitle_status = 'no_subtitle'")
+
     if bvid:
         clauses.append("bvid = ?")
         params.append(bvid.strip())
@@ -540,6 +1445,12 @@ def list_no_subtitle_targets(
     if up_name:
         clauses.append("up_name = ?")
         params.append(up_name.strip())
+    if date_from:
+        clauses.append("pub_date >= ?")
+        params.append(date_from.strip())
+    if date_to:
+        clauses.append("pub_date <= ?")
+        params.append(date_to.strip())
     if min_duration > 0:
         clauses.append("(duration_sec = 0 OR duration_sec >= ?)")
         params.append(int(min_duration))
@@ -561,6 +1472,46 @@ def list_no_subtitle_targets(
         return [dict(r) for r in conn.execute(sql, params).fetchall()]
 
 
+def list_no_subtitle_targets(
+    db: CorpusDB,
+    *,
+    bvid: Optional[str] = None,
+    page: Optional[int] = None,
+    up_name: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    min_duration: int = 15,
+    max_duration: Optional[int] = None,
+    shortest_first: bool = False,
+    limit: Optional[int] = 5,
+    include_ok_force: bool = False,
+    retranscribe_legacy_asr: bool = False,
+    retranscribe_mode: str = "none",
+    source_lan: Optional[str] = None,
+    target_subtitle_lan: Optional[str] = None,
+    include_asr_empty: bool = False,
+) -> List[Dict[str, Any]]:
+    """向后兼容别名，委托至 list_asr_targets."""
+    return list_asr_targets(
+        db,
+        bvid=bvid,
+        page=page,
+        up_name=up_name,
+        date_from=date_from,
+        date_to=date_to,
+        min_duration=min_duration,
+        max_duration=max_duration,
+        shortest_first=shortest_first,
+        limit=limit,
+        include_ok_force=include_ok_force,
+        retranscribe_legacy_asr=retranscribe_legacy_asr,
+        retranscribe_mode=retranscribe_mode,
+        source_lan=source_lan,
+        target_subtitle_lan=target_subtitle_lan,
+        include_asr_empty=include_asr_empty,
+    )
+
+
 @dataclass
 class _PreparedAudioJob:
     idx: int
@@ -580,19 +1531,27 @@ def run_asr_backfill(
     bvid: Optional[str] = None,
     page: Optional[int] = None,
     up_name: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
     limit: Optional[int] = 5,
     min_duration: int = 15,
     max_duration: Optional[int] = None,
     shortest_first: bool = False,
     force: bool = False,
     retranscribe_legacy_asr: bool = False,
-    model_name: str = "large-v3-turbo",
+    retranscribe_mode: str = "none",
+    source_lan: Optional[str] = None,
+    include_asr_empty: bool = False,
+    engine: str = "qwen3",
+    model_name: Optional[str] = None,
+    aligner_model_name: Optional[str] = DEFAULT_QWEN3_ALIGNER,
     device: str = "auto",
-    compute_type: str = "int8_float16",
-    batch_size: int = 12,
+    compute_type: str = "auto",
+    batch_size: Optional[int] = None,
     beam_size: int = 2,
     word_timestamps: bool = True,
-    chunk_length: int = 10,
+    chunk_length: Optional[int] = None,
+    max_new_tokens: int = 512,
     workers: int = 1,
     prefetch: int = 2,
     shard_index: int = 0,
@@ -600,8 +1559,9 @@ def run_asr_backfill(
     use_hf_mirror: bool = False,
     keep_audio: bool = False,
     progress_cb: Optional[ProgressCallback] = None,
+    engine_factory: Optional[Callable[[], BaseAsrEngine]] = None,
 ) -> AsrBackfillSummary:
-    """多线程流水线执行音频提取 + 本地 GPU Whisper 转录并入库（支持多进程分片隔离 CUDA 上下文）."""
+    """多线程流水线执行音频提取 + 本地 GPU ASR（Qwen3-ASR / Whisper）补录或重推理并入库."""
     db.init_db()
     run_id = uuid.uuid4().hex[:12]
     wall_t0 = time.perf_counter()
@@ -613,17 +1573,35 @@ def run_asr_backfill(
             with emit_lock:
                 progress_cb(msg)
 
-    targets = list_no_subtitle_targets(
+    eff_engine = normalize_asr_engine(engine)
+    resolved_model = resolve_model_name(eff_engine, model_name)
+    target_subtitle_lan = resolve_asr_subtitle_lan(
+        eff_engine, resolved_model, word_timestamps=word_timestamps
+    )
+    eff_retrans_mode = str(retranscribe_mode or "none").strip().lower()
+    if retranscribe_legacy_asr and eff_retrans_mode == "none":
+        eff_retrans_mode = "legacy"
+    should_replace = bool(
+        force or retranscribe_legacy_asr or eff_retrans_mode != "none" or (source_lan and source_lan.strip())
+    )
+
+    targets = list_asr_targets(
         db,
         bvid=bvid,
         page=page,
         up_name=up_name,
+        date_from=date_from,
+        date_to=date_to,
         min_duration=min_duration,
         max_duration=max_duration,
         shortest_first=shortest_first,
         limit=limit,
         include_ok_force=force,
         retranscribe_legacy_asr=retranscribe_legacy_asr,
+        retranscribe_mode=eff_retrans_mode,
+        source_lan=source_lan,
+        target_subtitle_lan=target_subtitle_lan,
+        include_asr_empty=include_asr_empty,
     )
     eff_shard_total = max(1, int(shard_total))
     eff_shard_index = int(shard_index) % eff_shard_total
@@ -631,12 +1609,16 @@ def run_asr_backfill(
         targets = [t for i, t in enumerate(targets) if i % eff_shard_total == eff_shard_index]
 
     if not targets:
+        mode_desc = f"mode={eff_retrans_mode}" if eff_retrans_mode != "none" else "无字幕待补录"
         emit(
-            f"[分片 {eff_shard_index + 1}/{eff_shard_total}] 当前没有符合条件的无字幕分 P 需要补录。"
+            f"[分片 {eff_shard_index + 1}/{eff_shard_total}] 当前没有符合条件（{mode_desc}, target={target_subtitle_lan}）的分 P 需要处理。"
         )
         return AsrBackfillSummary(
             run_id=run_id,
-            model=model_name,
+            engine=eff_engine,
+            model=resolved_model,
+            subtitle_lan=target_subtitle_lan,
+            retranscribe_mode=eff_retrans_mode,
             device=device,
             workers=workers,
             prefetch=prefetch,
@@ -648,33 +1630,45 @@ def run_asr_backfill(
     shard_tag = (
         f"[分片 {eff_shard_index + 1}/{eff_shard_total}] " if eff_shard_total > 1 else ""
     )
+    action_label = "重推理升级" if should_replace else "无字幕补录"
 
     emit(
-        f"{shard_tag}共选中 {len(targets)} 个无字幕分 P | 正在加载 {eff_workers} 个 GPU 推理 Worker "
-        f"(model={model_name}, compute={compute_type}, batch={batch_size}, beam={beam_size}, prefetch={eff_prefetch})..."
+        f"{shard_tag}共选中 {len(targets)} 个待{action_label}分 P | "
+        f"加载 {eff_workers} 个 GPU Worker (engine={eff_engine}, model={resolved_model}, "
+        f"target_lan={target_subtitle_lan}, mode={eff_retrans_mode}, prefetch={eff_prefetch})..."
     )
-    engines: List[LocalWhisperEngine] = []
-    for w_idx in range(eff_workers):
-        eng = LocalWhisperEngine(
-            model_name=model_name,
-            device=device,
-            compute_type=compute_type,
-            batch_size=batch_size,
-            beam_size=beam_size,
-            word_timestamps=word_timestamps,
-            chunk_length=chunk_length,
-            use_hf_mirror=use_hf_mirror,
-        )
+    engines: List[BaseAsrEngine] = []
+    for _ in range(eff_workers):
+        if engine_factory is not None:
+            eng = engine_factory()
+        else:
+            eng = create_asr_engine(
+                engine=eff_engine,
+                model_name=resolved_model,
+                aligner_model_name=aligner_model_name,
+                device=device,
+                compute_type=compute_type,
+                batch_size=batch_size,
+                beam_size=beam_size,
+                word_timestamps=word_timestamps,
+                chunk_length=chunk_length,
+                max_new_tokens=max_new_tokens,
+                use_hf_mirror=use_hf_mirror,
+            )
         engines.append(eng)
     actual_device = engines[0].device
+    actual_lan = engines[0].subtitle_lan
     emit(
-        f"全部 {eff_workers} 个 Worker 就绪！运行设备: {actual_device} ({engines[0].compute_type})，"
-        f"开启 {eff_prefetch} 路音频预取流水线..."
+        f"全部 {eff_workers} 个 Worker 就绪！引擎: {engines[0].engine_name} ({engines[0].model_name}) | "
+        f"设备: {actual_device} ({engines[0].compute_type}) | 标记: {actual_lan} | 开启 {eff_prefetch} 路预取流水线..."
     )
 
     summary = AsrBackfillSummary(
         run_id=run_id,
-        model=model_name,
+        engine=engines[0].engine_name,
+        model=engines[0].model_name,
+        subtitle_lan=actual_lan,
+        retranscribe_mode=eff_retrans_mode,
         device=actual_device,
         workers=eff_workers,
         prefetch=eff_prefetch,
@@ -691,7 +1685,6 @@ def run_asr_backfill(
                 shutil.rmtree(stale, ignore_errors=True)
     tmp_root = Path(tempfile.mkdtemp(prefix=f"zj_asr_p{os.getpid()}_", dir=str(tmp_base)))
     input_q: queue.Queue[Optional[Tuple[int, Dict[str, Any]]]] = queue.Queue()
-    # 有界预取队列，确保临时磁盘最多同时只存 workers + prefetch 个 WAV 文件
     ready_q: queue.Queue[Optional[_PreparedAudioJob]] = queue.Queue(
         maxsize=eff_workers + eff_prefetch + 1
     )
@@ -776,7 +1769,7 @@ def run_asr_backfill(
                         )
                     )
 
-    def _gpu_worker(w_id: int, engine: LocalWhisperEngine) -> None:
+    def _gpu_worker(w_id: int, eng: BaseAsrEngine) -> None:
         while not stop_event.is_set():
             job = ready_q.get()
             if job is None:
@@ -787,6 +1780,7 @@ def run_asr_backfill(
             cur_up = str(v["up_name"])
             cur_title = str(v.get("title") or "")
             cur_dur = int(v.get("duration_sec") or 0)
+            prev_lan = str(v.get("subtitle_lan") or "")
 
             if job.error or job.wav_path is None:
                 msg = f"[W{w_id} {job.idx}/{job.total}] {cur_bvid} P{cur_page} 音频预取失败: {job.error}"
@@ -798,8 +1792,8 @@ def run_asr_backfill(
                 continue
 
             try:
-                prompt = f"{DEFAULT_ZHIJIANG_PROMPT} 当前场次主播：{cur_up}，标题：{cur_title[:40]}。"
-                cleaned_items, asr_sec = engine.transcribe_file(
+                prompt = eng.build_prompt(up_name=cur_up, title=cur_title)
+                cleaned_items, asr_sec = eng.transcribe_file(
                     job.wav_path,
                     initial_prompt=prompt,
                     language="zh",
@@ -817,7 +1811,7 @@ def run_asr_backfill(
                         content=it.content,
                         scene_type=str(v.get("scene_type") or "unknown"),
                         is_visible=int(v.get("is_visible", 1)),
-                        source="asr_whisper",
+                        source=eng.subtitle_source,
                     )
                     for it in cleaned_items
                 ]
@@ -834,19 +1828,20 @@ def run_asr_backfill(
                     pub_date=str(v["pub_date"]),
                     pub_ts=int(v.get("pub_ts") or 0),
                     duration_sec=cur_dur,
-                    subtitle_lan=f"asr-v2-{model_name}" if word_timestamps else f"asr-{model_name}",
+                    subtitle_lan=eng.subtitle_lan,
                     subtitle_status="ok" if rows else "asr_empty",
                     line_count=len(rows),
                     scene_type=str(v.get("scene_type") or "unknown"),
                     scene_confidence=float(v.get("scene_confidence") or 0.0),
                     scene_reason=str(v.get("scene_reason") or ""),
                     scene_locked=int(v.get("scene_locked") or 0),
+                    voiceprint_status="",
                     is_visible=int(v.get("is_visible", 1)),
                     extra_meta=str(v.get("extra_meta") or "{}"),
                 )
 
                 inserted, _dup = db.save_video_and_subtitles(
-                    vid_rec, rows, replace_existing=(force or retranscribe_legacy_asr)
+                    vid_rec, rows, replace_existing=should_replace
                 )
                 rtf = (cur_dur / asr_sec) if (cur_dur > 0 and asr_sec > 0) else 0.0
                 with summary_lock:
@@ -859,25 +1854,30 @@ def run_asr_backfill(
                         summary.parts_empty += 1
                     done_cnt = summary.parts_ok + summary.parts_empty + summary.parts_failed
 
+                upgrade_hint = f" [{prev_lan} -> {eng.subtitle_lan}]" if (should_replace and prev_lan) else f" [{eng.subtitle_lan}]"
                 if rows:
                     emit(
                         f"[W{w_id} 完成 {done_cnt}/{job.total}] {cur_up} {cur_bvid} P{cur_page} "
-                        f"({cur_dur/60:.1f}m) -> +{inserted}条 | 推理 {asr_sec:.1f}s ({rtf:.1f}x)"
+                        f"({cur_dur/60:.1f}m){upgrade_hint} -> +{inserted}条 | 推理 {asr_sec:.1f}s ({rtf:.1f}x)"
                     )
                     db.log_ingest(
                         run_id,
                         cur_bvid,
                         cur_page,
                         "ok",
-                        f"asr={model_name} inserted={inserted} sec={asr_sec:.1f}",
+                        f"engine={eng.engine_name} lan={eng.subtitle_lan} prev={prev_lan} inserted={inserted} sec={asr_sec:.1f}",
                     )
                 else:
                     emit(
                         f"[W{w_id} 空语音 {done_cnt}/{job.total}] {cur_up} {cur_bvid} P{cur_page} "
-                        f"({cur_dur/60:.1f}m) -> 标记 asr_empty (耗时 {asr_sec:.1f}s)"
+                        f"({cur_dur/60:.1f}m){upgrade_hint} -> 标记 asr_empty (耗时 {asr_sec:.1f}s)"
                     )
                     db.log_ingest(
-                        run_id, cur_bvid, cur_page, "asr_empty", f"asr={model_name} empty"
+                        run_id,
+                        cur_bvid,
+                        cur_page,
+                        "asr_empty",
+                        f"engine={eng.engine_name} lan={eng.subtitle_lan} empty",
                     )
             except Exception as exc:
                 msg = f"[W{w_id} {job.idx}/{job.total}] {cur_bvid} P{cur_page} GPU 推理失败: {exc}"

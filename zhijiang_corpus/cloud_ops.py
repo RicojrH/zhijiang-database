@@ -203,13 +203,20 @@ def get_scene_edit_summary(db: CorpusDB) -> Dict[str, Any]:
 
 
 def get_asr_progress(db: CorpusDB) -> Dict[str, Any]:
-    """统计本地无字幕待补录与旧版 ASR 高精度重录进度."""
+    """统计本地无字幕待补录、Whisper 存量与 Qwen3-ASR 升级重录进度."""
     with db.session() as conn:
         nosub = conn.execute(
             """
             SELECT COUNT(*) AS parts, COALESCE(SUM(duration_sec), 0) AS dur
               FROM videos
              WHERE subtitle_status = 'no_subtitle' AND duration_sec >= 15
+            """
+        ).fetchone()
+        asr_empty = conn.execute(
+            """
+            SELECT COUNT(*) AS parts, COALESCE(SUM(duration_sec), 0) AS dur
+              FROM videos
+             WHERE subtitle_status = 'asr_empty' AND duration_sec >= 15
             """
         ).fetchone()
         legacy = conn.execute(
@@ -227,25 +234,88 @@ def get_asr_progress(db: CorpusDB) -> Dict[str, Any]:
              WHERE subtitle_status = 'ok' AND subtitle_lan = 'asr-v2-large-v3-turbo'
             """
         ).fetchone()
+        qwen3 = conn.execute(
+            """
+            SELECT COUNT(*) AS parts, COALESCE(SUM(duration_sec), 0) AS dur,
+                   COALESCE(SUM(line_count), 0) AS lines
+              FROM videos
+             WHERE subtitle_status = 'ok' AND subtitle_lan LIKE 'asr-qwen3-%'
+            """
+        ).fetchone()
+        asr_all = conn.execute(
+            """
+            SELECT COUNT(*) AS parts, COALESCE(SUM(duration_sec), 0) AS dur,
+                   COALESCE(SUM(line_count), 0) AS lines
+              FROM videos
+             WHERE subtitle_status = 'ok' AND subtitle_lan LIKE 'asr%'
+            """
+        ).fetchone()
+        by_lan_rows = conn.execute(
+            """
+            SELECT subtitle_lan, COUNT(*) AS parts,
+                   COALESCE(SUM(duration_sec), 0) AS dur,
+                   COALESCE(SUM(line_count), 0) AS lines
+              FROM videos
+             WHERE subtitle_status = 'ok' AND subtitle_lan LIKE 'asr%'
+             GROUP BY subtitle_lan
+             ORDER BY parts DESC
+            """
+        ).fetchall()
+
     legacy_parts = int(legacy["parts"] or 0)
     v2_parts = int(v2["parts"] or 0)
-    total_retrans = legacy_parts + v2_parts
+    qwen3_parts = int(qwen3["parts"] or 0)
+    asr_all_parts = int(asr_all["parts"] or 0)
+    whisper_parts = max(0, asr_all_parts - qwen3_parts)
+
     legacy_dur = int(legacy["dur"] or 0)
     v2_dur = int(v2["dur"] or 0)
+    qwen3_dur = int(qwen3["dur"] or 0)
+    asr_all_dur = int(asr_all["dur"] or 0)
+    whisper_dur = max(0, asr_all_dur - qwen3_dur)
+
+    total_retrans = legacy_parts + v2_parts
     total_dur = legacy_dur + v2_dur
     pct_parts = round((v2_parts / total_retrans) * 100, 1) if total_retrans > 0 else 100.0
     pct_dur = round((v2_dur / total_dur) * 100, 1) if total_dur > 0 else 100.0
+    qwen3_pct_parts = round((qwen3_parts / asr_all_parts) * 100, 1) if asr_all_parts > 0 else 0.0
+    qwen3_pct_hours = round((qwen3_dur / asr_all_dur) * 100, 1) if asr_all_dur > 0 else 0.0
+
+    from .asr_backfill import is_qwen3_asr_available, is_whisper_asr_available
+
     return {
+        "qwen3_ready": is_qwen3_asr_available(),
+        "whisper_ready": is_whisper_asr_available(),
         "no_subtitle_parts": int(nosub["parts"] or 0),
         "no_subtitle_hours": round(int(nosub["dur"] or 0) / 3600.0, 1),
+        "asr_empty_parts": int(asr_empty["parts"] or 0),
+        "asr_empty_hours": round(int(asr_empty["dur"] or 0) / 3600.0, 1),
         "legacy_asr_remaining": legacy_parts,
         "legacy_hours_remaining": round(legacy_dur / 3600.0, 1),
         "v2_asr_done": v2_parts,
         "v2_hours_done": round(v2_dur / 3600.0, 1),
         "v2_lines_total": int(v2["lines"] or 0),
+        "qwen3_asr_done": qwen3_parts,
+        "qwen3_hours_done": round(qwen3_dur / 3600.0, 1),
+        "qwen3_lines_total": int(qwen3["lines"] or 0),
+        "whisper_asr_remaining": whisper_parts,
+        "whisper_hours_remaining": round(whisper_dur / 3600.0, 1),
+        "asr_all_parts": asr_all_parts,
+        "asr_all_hours": round(asr_all_dur / 3600.0, 1),
+        "qwen3_upgrade_pct_parts": qwen3_pct_parts,
+        "qwen3_upgrade_pct_hours": qwen3_pct_hours,
         "retrans_total": total_retrans,
         "retrans_pct_parts": pct_parts,
         "retrans_pct_hours": pct_dur,
+        "by_lan": [
+            {
+                "subtitle_lan": str(r["subtitle_lan"]),
+                "parts": int(r["parts"] or 0),
+                "hours": round(int(r["dur"] or 0) / 3600.0, 1),
+                "lines": int(r["lines"] or 0),
+            }
+            for r in by_lan_rows
+        ],
     }
 
 
@@ -565,9 +635,10 @@ def sync_database_to_cloud(
                 log_cb(f"  [{m.up_name}] 新增 {s.parts_ok} 个分P / {s.lines_inserted:,} 条字幕")
 
         if run_asr:
-            from .asr_backfill import run_asr_backfill
+            from .asr_backfill import normalize_asr_engine, run_asr_backfill
 
-            log_cb("==> [2/5] 检查无字幕新分P，调用本地 GPU faster-whisper 自动补录...")
+            eff_eng = normalize_asr_engine("auto")
+            log_cb(f"==> [2/5] 检查无字幕新分P，调用本地 GPU ASR（{eff_eng}）自动补录...")
             os.environ["HF_HOME"] = str(PROJECT_ROOT / "data" / "cache" / "huggingface")
             os.environ["TMP"] = str(TMP_SYNC_DIR)
             os.environ["TEMP"] = str(TMP_SYNC_DIR)
@@ -575,9 +646,7 @@ def sync_database_to_cloud(
                 db,
                 cfg,
                 limit=0,
-                batch_size=12,
-                beam_size=2,
-                chunk_length=10,
+                engine=eff_eng,
                 word_timestamps=True,
                 workers=1,
                 prefetch=1,
