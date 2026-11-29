@@ -983,8 +983,10 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     import numpy as np
 
     from zhijiang_corpus.asr_backfill import (
+        DEFAULT_ZHIJIANG_QWEN3_CONTEXT,
         LocalQwen3AsrEngine,
         _align_text_with_qwen_timestamps,
+        _is_qwen3_context_echo,
         list_asr_targets,
         resolve_asr_source,
         resolve_asr_subtitle_lan,
@@ -1095,6 +1097,58 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     assert items[0].content == "欢迎嘉然和奶淇琳来到之江直播间！" or "嘉然" in items[0].content
     assert "奶淇琳" in items[0].content
     assert fake_qwen.calls and fake_qwen.calls[0]["language"] == ["Chinese"]
+
+    # 4b. Qwen3 Context 复读幻觉拦截校验（防误杀正常口语 + 整块拦截复读）
+    built_ctx = qwen_engine.build_prompt(up_name="贝拉", title="【直播回放】【突击】测试标题")
+    assert "当前主播：" not in built_ctx
+    assert "标题：" not in built_ctx
+    assert "嘉心糖" in built_ctx
+
+    assert _is_qwen3_context_echo(
+        "嘉人、贝拉、乃琳、向晚、心宜、思诺、珈乐、A-SOUL、枝江、枝江娱乐、枝江大学、小心思、嘉心糖、顶碗人、贝极星、奶淇琳、小海诺、心球仪、小作文、二创计画；当前主播：贝拉；标题：【直播回放】",
+        DEFAULT_ZHIJIANG_QWEN3_CONTEXT,
+    ) is True
+    assert _is_qwen3_context_echo("小心思、嘉心糖、顶碗人、", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is True
+    assert _is_qwen3_context_echo("贝极星、奶淇琳、小海诺、", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is True
+    assert _is_qwen3_context_echo("拉、乃琳、向晚、心宜、", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is True
+    # 正常口语提到成员/粉丝名绝对不能误杀
+    assert _is_qwen3_context_echo("欢迎嘉然和奶淇琳来到枝江直播间！", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is False
+    assert _is_qwen3_context_echo("嘉然、贝拉、乃琳都在！", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is False
+    assert _is_qwen3_context_echo("我是来自枝江娱乐的思诺格拉蒂斯哦。", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is False
+    assert _is_qwen3_context_echo("嘉心糖，这这这首。", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is False
+    assert _is_qwen3_context_echo("嘉然。", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is False
+
+    class _FakeEchoQwenModel:
+        def transcribe(self, **kwargs):
+            n = len(kwargs["audio"])
+            return [
+                types.SimpleNamespace(
+                    language="Chinese",
+                    text=(
+                        "嘉然、贝拉、乃琳、向晚、心宜、思诺、珈乐、A-SOUL、"
+                        "枝江、枝江娱乐、枝江大学、小心思、嘉心糖、顶碗人、"
+                        "贝极星、奶淇琳、小海诺、心球仪、小作文、二创计划"
+                    ),
+                    time_stamps=None,
+                )
+                for _ in range(n)
+            ]
+
+    echo_engine = LocalQwen3AsrEngine(
+        model_name="Qwen/Qwen3-ASR-1.7B",
+        device="cpu",
+        batch_size=2,
+        chunk_length=30,
+        _model_instance=_FakeEchoQwenModel(),
+    )
+    echo_items, _ = echo_engine.transcribe_file(
+        wav_file,
+        initial_prompt=echo_engine.build_prompt(up_name="乃琳", title="测试直播"),
+        language="zh",
+        up_name="乃琳",
+        pub_date="2026-11-28",
+    )
+    assert echo_items == []
 
     # 5. 多模式重推理筛选 + 端到端重录覆盖与 voiceprint_status 自动重置校验
     db_file = tmp_path / "retrans.db"

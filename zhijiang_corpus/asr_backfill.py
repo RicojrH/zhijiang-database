@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import difflib
 import gc
 import importlib.util
 import logging
@@ -80,7 +81,7 @@ DEFAULT_ZHIJIANG_PROMPT = (
 
 DEFAULT_ZHIJIANG_QWEN3_CONTEXT = (
     "嘉然、贝拉、乃琳、向晚、心宜、思诺、珈乐、A-SOUL、枝江、枝江娱乐、枝江大学、"
-    "小心思、嘉心糖、顶碗人、贝极星、奶淇琳、小海诺、心球仪、小作文、二创计画"
+    "小心思、嘉心糖、顶碗人、贝极星、奶淇琳、小海诺、心球仪、小作文、二创计划"
 )
 
 _HALLUCINATION_SUBSTRINGS = (
@@ -90,7 +91,15 @@ _HALLUCINATION_SUBSTRINGS = (
     "感谢收看本期视频",
     "字幕由",
     "Amara.org",
+    "当前主播：",
+    "枝江、枝江娱乐",
+    "小心思、嘉心糖、顶碗人",
+    "贝极星、奶淇琳、小海诺",
+    "心球仪、小作文、二创",
 )
+
+_NON_ALNUM_CJK_RE = re.compile(r"[^0-9a-z\u4e00-\u9fff]+")
+_CONTEXT_TERM_SPLIT_RE = re.compile(r"[、，,;；:：\s]+")
 
 _REPEAT_CHAR_RE = re.compile(r"(.)\1{5,}")
 _REPEAT_PHRASE_RE = re.compile(r"(.{2,6}?)\1{4,}")
@@ -241,6 +250,67 @@ def _is_whisper_hallucination(text: str) -> bool:
             return True
     if _REPEAT_CHAR_RE.search(text) or _REPEAT_PHRASE_RE.search(text):
         return True
+    return False
+
+
+def _normalize_echo_text(text: str) -> str:
+    return _NON_ALNUM_CJK_RE.sub("", str(text or "").lower())
+
+
+def _is_qwen3_context_echo(text: str, context: str = "") -> bool:
+    """检测 Qwen3-ASR 在静音/BGM/非中文片段下把 system context 热词或标题复读出来的幻觉."""
+    raw = str(text or "").strip()
+    if not raw:
+        return True
+    if _is_whisper_hallucination(raw):
+        return True
+
+    norm_t = _normalize_echo_text(raw)
+    if len(norm_t) < 4:
+        return False
+
+    ctx_sources = [c for c in (str(context or "").strip(), DEFAULT_ZHIJIANG_QWEN3_CONTEXT) if c]
+    for ctx in ctx_sources:
+        norm_c = _normalize_echo_text(ctx)
+        if not norm_c:
+            continue
+
+        # 1) 整段输出本身就是 context 的连续子串（>=8 有效字符，如 "小心思、嘉心糖、顶碗人、" 或标题复读）
+        if len(norm_t) >= 8 and norm_t in norm_c:
+            return True
+
+        # 2) 最长连续公共子串命中（兼容首尾 1~2 字同音错字，如 "嘉人、贝拉、乃琳、向晚、心宜..."）
+        match = difflib.SequenceMatcher(None, norm_t, norm_c, autojunk=False).find_longest_match(
+            0, len(norm_t), 0, len(norm_c)
+        )
+        if match.size >= 12:
+            return True
+        if match.size >= 8 and (match.size / len(norm_t)) >= 0.70:
+            return True
+
+        # 3) 热词表词项密度与字符覆盖率检测（避免误伤正常口语提到多个成员/粉丝名）
+        raw_terms = [t.strip() for t in _CONTEXT_TERM_SPLIT_RE.split(ctx) if t.strip()]
+        seen_terms: set[str] = set()
+        covered = [False] * len(norm_t)
+        hit_count = 0
+        for term in raw_terms:
+            nt = _normalize_echo_text(term)
+            if len(nt) < 2 or nt in seen_terms:
+                continue
+            seen_terms.add(nt)
+            pos = norm_t.find(nt)
+            if pos >= 0:
+                hit_count += 1
+                while pos >= 0:
+                    for idx in range(pos, pos + len(nt)):
+                        covered[idx] = True
+                    pos = norm_t.find(nt, pos + 1)
+
+        if hit_count >= 3:
+            coverage = sum(covered) / len(norm_t)
+            if (hit_count >= 4 and coverage >= 0.65) or coverage >= 0.80:
+                return True
+
     return False
 
 
@@ -1210,12 +1280,10 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
             pass
 
     def build_prompt(self, up_name: str = "", title: str = "") -> str:
-        parts = [DEFAULT_ZHIJIANG_QWEN3_CONTEXT]
-        if up_name:
-            parts.append(f"当前主播：{up_name}")
-        if title:
-            parts.append(f"标题：{title[:40]}")
-        return "；".join(parts)
+        # 仅提供简洁领域专有名词，避免把「当前主播：/标题：【直播回放】...」整句元数据塞进 system context，
+        # 防止模型在静音/BGM/外语原声片段里把标题与提示词模板复读为字幕。
+        _ = (up_name, title)
+        return DEFAULT_ZHIJIANG_QWEN3_CONTEXT
 
     @staticmethod
     def _resolve_language(language: Optional[str]) -> Optional[str]:
@@ -1275,6 +1343,9 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
             for (c_start, c_end, _), res in zip(batch, results):
                 raw_text = str(getattr(res, "text", "") or "")
                 raw_ts = getattr(res, "time_stamps", None) if use_ts else None
+                # 断句前整块拦截 Qwen3 Context 复读幻觉，避免整段热词/标题被切碎后漏网
+                if not raw_text.strip() or _is_qwen3_context_echo(raw_text, ctx_str):
+                    continue
                 for raw_start, raw_end, seg_text in _align_text_with_qwen_timestamps(
                     raw_text,
                     raw_ts,
@@ -1282,7 +1353,11 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                     chunk_end=c_end,
                 ):
                     text = clean_subtitle_text(seg_text, up_name=up_name, pub_date=pub_date)
-                    if is_noise_line(text, drop_music_tags=True) or _is_whisper_hallucination(text):
+                    if (
+                        is_noise_line(text, drop_music_tags=True)
+                        or _is_whisper_hallucination(text)
+                        or _is_qwen3_context_echo(text, ctx_str)
+                    ):
                         continue
                     start_sec, end_sec = normalize_timestamp(raw_start, raw_end)
                     key = (start_sec, end_sec, text)
