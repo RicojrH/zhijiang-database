@@ -982,7 +982,7 @@
       }
     });
 
-    // 关于 / 作者弹窗
+    // 关于 / 作者弹窗 & 精简 Q&A 弹窗
     const openModal = () => $("aboutModal").classList.remove("hidden");
     const closeModal = () => $("aboutModal").classList.add("hidden");
     $("aboutBtn").addEventListener("click", openModal);
@@ -990,6 +990,33 @@
     $("closeModalBtn").addEventListener("click", closeModal);
     $("aboutModal").addEventListener("click", (e) => {
       if (e.target === $("aboutModal")) closeModal();
+    });
+
+    const qaModal = $("qaModal");
+    const openQaModal = () => {
+      if (qaModal) qaModal.classList.remove("hidden");
+    };
+    const closeQaModal = () => {
+      if (qaModal) qaModal.classList.add("hidden");
+    };
+    if ($("qaBtn")) $("qaBtn").addEventListener("click", openQaModal);
+    if ($("closeQaModalBtn")) $("closeQaModalBtn").addEventListener("click", closeQaModal);
+    if (qaModal) {
+      qaModal.addEventListener("click", (e) => {
+        if (e.target === qaModal) closeQaModal();
+      });
+    }
+    if ($("qaToAboutBtn")) {
+      $("qaToAboutBtn").addEventListener("click", () => {
+        closeQaModal();
+        openModal();
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (qaModal && !qaModal.classList.contains("hidden")) closeQaModal();
+      if ($("aboutModal") && !$("aboutModal").classList.contains("hidden")) closeModal();
     });
 
     try {

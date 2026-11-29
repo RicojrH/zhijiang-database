@@ -17,7 +17,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261129c" />
+  <link rel="stylesheet" href="./styles.css?v=20261129d" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -43,6 +43,16 @@
         <button type="button" class="nav-btn theme-btn" id="themeToggleBtn" title="切换显示主题（跟随系统 / 浅色 / 深色）">
           <span class="theme-icon" id="themeIcon" aria-hidden="true"></span>
           <span id="themeLabel">跟随系统</span>
+        </button>
+        <button type="button" class="nav-btn qa-btn" id="qaBtn" title="查看网站实现逻辑与使用注意事项">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+          </span>
+          <span>Q&amp;A</span>
         </button>
         <button type="button" class="nav-btn" id="aboutBtn">关于与作者</button>
       </nav>
@@ -220,6 +230,70 @@
     </div>
   </footer>
 
+  <!-- 精简 Q&A 弹窗 -->
+  <div class="modal-backdrop hidden" id="qaModal" role="dialog" aria-modal="true" aria-labelledby="qaModalTitle">
+    <div class="modal-card qa-modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="qaModalTitle">使用说明与常见 Q&amp;A</h3>
+          <p class="qa-modal-sub">简明了解字幕来源、检索实现逻辑与使用注意事项</p>
+        </div>
+        <button type="button" class="nav-btn" id="closeQaModalBtn">关闭</button>
+      </div>
+      <div class="qa-list">
+        <details class="qa-item" open>
+          <summary class="qa-q">
+            <span class="qa-tag">Q1</span>
+            <span>字幕数据从哪来？为什么有不同的来源标签？</span>
+          </summary>
+          <div class="qa-a">
+            优先采集 B 站直播回放自带的<strong>官方 AI 字幕</strong>；缺失官方字幕的场次使用本地 <strong>ASR（自动语音识别）</strong>补录。目前正逐步用更高精度的 <strong>Qwen3-ASR</strong> 替换早期旧版 ASR，命中卡片上的来源标签可点击/悬停查看详情，遇到旧版 ASR 建议结合原片核对。
+          </div>
+        </details>
+
+        <details class="qa-item" open>
+          <summary class="qa-q">
+            <span class="qa-tag">Q2</span>
+            <span>毫秒级检索和「同音/别称模糊扩展」怎么工作？</span>
+          </summary>
+          <div class="qa-a">
+            底层基于 <strong>SQLite FTS5</strong> 全文检索与字符级切分，由服务端直接完成索引查询，区别于以往字幕库/数据库使用大量 JSON 或依靠前端下载 SRT 再做本地筛选的模式，大大提高了检索速度，也不再对客户端的性能有所要求。支持单字、短语及<strong>空格分隔多词同时命中</strong>；勾选「同音/别称模糊扩展」后，搜索梗词或昵称会自动联查常见同音字与别名（如搜「小海诺」同步命中「小海螺」），需要严格匹配字面时取消勾选即可。
+          </div>
+        </details>
+
+        <details class="qa-item" open>
+          <summary class="qa-q">
+            <span class="qa-tag">Q3</span>
+            <span>「直播间」「发言人」「场景」筛选有什么注意事项？</span>
+          </summary>
+          <div class="qa-a">
+            <strong>直播间</strong>按录播归属账号筛选（未区分直播间的第三方补全团播在任意直播间下都会一并展示）；<strong>发言人</strong>由声纹模型自动识别（单播默认本人），多人插话、合唱或电影/电台回 BGM 人声可能引起误判；<strong>场景标签</strong>由标题与规则自动初筛，可能存在偏差，请酌情配合使用。
+          </div>
+        </details>
+
+        <details class="qa-item" open>
+          <summary class="qa-q">
+            <span class="qa-tag">Q4</span>
+            <span>跳转 B 站原片时间不准，或搜不到某句台词怎么办？</span>
+          </summary>
+          <div class="qa-a">
+            若 B 站播放器自动恢复了历史观看进度，可能会覆盖跳转时间戳，手动拖至卡片显示的 <code>时:分:秒</code> 即可。搜不到常见于口误/同音被识别为别字、语速过快漏识或场次暂未同步，建议缩短关键词、放宽发言人/场景条件，并用「前后上下文」辅助核对。
+          </div>
+        </details>
+
+        <details class="qa-item" open>
+          <summary class="qa-q">
+            <span class="qa-tag">Q5</span>
+            <span>数据多久更新一次？遇到错词或 Bug 在哪反馈？</span>
+          </summary>
+          <div class="qa-a">
+            新回放与高精度 ASR 字幕会定期增量同步（通常不超过三天）。如发现识别错词、场景误差或功能问题，欢迎点此查看 <button type="button" class="qa-inline-link" id="qaToAboutBtn">关于与作者</button>，通过 B 站私信或 GitHub Issue 反馈。
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+
   <!-- 作者与开源项目弹窗 -->
   <div class="modal-backdrop hidden" id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
@@ -250,6 +324,6 @@
   </div>
 
   <script src="./config.js?v=20261128a"></script>
-  <script src="./app.js?v=20261129b"></script>
+  <script src="./app.js?v=20261129c"></script>
 </body>
 </html>
