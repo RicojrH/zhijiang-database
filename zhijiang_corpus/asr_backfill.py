@@ -1152,8 +1152,111 @@ class LocalWhisperEngine(BaseAsrEngine):
         return items, elapsed
 
 
+def _estimate_qwen3_max_new_tokens(max_chunk_dur_sec: float, *, ceiling: int = 512) -> int:
+    """按当前 batch 最长音频时长动态计算 max_new_tokens，防止单条静音/BGM 幻觉拖死整批跑满 512 步."""
+    cap = max(64, int(ceiling))
+    dur = max(0.0, float(max_chunk_dur_sec))
+    # 中文高速口语约 6~8 token/s，按 9 token/s + 40 冗余留足余量，30s 块约 310 tokens
+    est = int(dur * 9.0) + 40
+    return min(cap, max(64, est))
+
+
+def _build_qwen3_dynamic_batches(
+    chunks: Sequence[Tuple[float, float, Any]],
+    *,
+    max_batch_items: int,
+    max_padded_audio_sec: float,
+    max_len_ratio: float = 2.0,
+) -> List[List[Tuple[float, float, Any]]]:
+    """按音频时长降序分桶并按 padded 音频总时长预算动态组批.
+
+    优势：
+      1. 降序优先跑最长 batch，一次性预热 PyTorch CUDA 显存缓存池，减少碎片化；
+      2. 同批音频时长高度接近，消除短句陪跑 30s 长句的 padding 与自回归解码浪费；
+      3. 严格限制 batch_len * max_dur <= max_padded_audio_sec，30s 长块自动缩 batch 防 12GB 显存溢出换页，
+         短块（2~8s）自动放大 batch 吃满 GPU 算力。
+    """
+    if not chunks:
+        return []
+    eff_max_items = max(1, int(max_batch_items))
+    eff_budget = max(10.0, float(max_padded_audio_sec))
+    eff_ratio = max(1.1, float(max_len_ratio))
+
+    sorted_chunks = sorted(
+        chunks,
+        key=lambda c: (-(c[1] - c[0]), c[0]),
+    )
+
+    batches: List[List[Tuple[float, float, Any]]] = []
+    cur: List[Tuple[float, float, Any]] = []
+    cur_max_dur = 0.0
+
+    for item in sorted_chunks:
+        dur = max(0.1, float(item[1] - item[0]))
+        if not cur:
+            cur = [item]
+            cur_max_dur = dur
+            continue
+
+        next_len = len(cur) + 1
+        # 由于降序排列，cur_max_dur >= dur，整批 pad 后的显存开销与 cur_max_dur * next_len 成正比
+        within_items = next_len <= eff_max_items
+        within_budget = (cur_max_dur * next_len) <= eff_budget
+        within_ratio = (cur_max_dur / max(0.25, dur)) <= eff_ratio
+
+        if within_items and within_budget and within_ratio:
+            cur.append(item)
+        else:
+            batches.append(cur)
+            cur = [item]
+            cur_max_dur = dur
+
+    if cur:
+        batches.append(cur)
+    return batches
+
+
+def _resolve_qwen3_batch_budget(
+    *,
+    model_name: str,
+    base_batch_size: int,
+    vram_gb: Optional[float],
+    device: str,
+) -> Tuple[int, float]:
+    """根据显卡物理显存与模型规格计算 (动态最大 batch 条数, 单批 padded 音频时长安全预算秒数)."""
+    base = max(1, int(base_batch_size))
+    if base == 1:
+        return 1, 240.0
+
+    is_small_model = "0.6b" in str(model_name or "").lower()
+    if device != "cuda" or vram_gb is None or vram_gb <= 0:
+        max_items = max(base, min(12, base * 3))
+        budget = max(96.0, base * 30.0)
+        return max_items, budget
+
+    if vram_gb <= 9.0:
+        max_items, budget = 8, 64.0
+    elif vram_gb <= 13.5:
+        # 12GB 显卡（如 RTX 5070 Ti Laptop 11.9GB）：桌面常驻约 1.5~2.5GB，
+        # 1.7B + ForcedAligner-0.6B 静态约 5.5GB，96s 预算保证 30s 块自动 batch=3 绝不触发 Windows 共享内存换页，
+        # 同时 15s 块 batch=6、<=8s 短块 batch=12 吃满 GPU。
+        max_items, budget = 12, 96.0
+    elif vram_gb <= 18.0:
+        max_items, budget = 16, 144.0
+    else:
+        max_items, budget = 20, 210.0
+
+    if is_small_model:
+        max_items = min(24, max_items + 6)
+        budget = round(budget * 1.6, 1)
+
+    # 若用户显式传了极小 batch_size（如 2），不过度放大短块上限
+    max_items = max(min(base, max_items), min(max_items, base * 3))
+    return max_items, budget
+
+
 class LocalQwen3AsrEngine(BaseAsrEngine):
-    """封装 Qwen3-ASR（1.7B / 0.6B）+ Qwen3-ForcedAligner-0.6B 长音频批量 GPU 推理."""
+    """封装 Qwen3-ASR（1.7B / 0.6B）+ Qwen3-ForcedAligner-0.6B 长音频动态分桶 GPU 推理."""
 
     engine_name = "qwen3"
     subtitle_source = "asr_qwen3"
@@ -1193,6 +1296,13 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
             "qwen3", self.model_name, word_timestamps=self.word_timestamps
         )
         self._torch: Any = None
+        self.vram_gb: Optional[float] = None
+        self.max_dynamic_batch_size, self.padded_audio_budget_sec = _resolve_qwen3_batch_budget(
+            model_name=self.model_name,
+            base_batch_size=self.batch_size,
+            vram_gb=None,
+            device="cpu" if device == "cpu" else "auto",
+        )
 
         if _model_instance is not None:
             # 测试注入桩模式：跳过真实模型加载
@@ -1221,6 +1331,15 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
 
         if resolved_device == "cuda":
             device_map = "cuda:0"
+            try:
+                torch.backends.cuda.matmul.allow_tf32 = True
+                torch.backends.cudnn.allow_tf32 = True
+                torch.set_float32_matmul_precision("high")
+                self.vram_gb = round(
+                    torch.cuda.get_device_properties(0).total_memory / (1024**3), 2
+                )
+            except Exception:
+                pass
             req_dtype = str(compute_type or "auto").strip().lower()
             if req_dtype in ("auto", "", "int8_float16", "bfloat16", "bf16"):
                 bf16_ok = bool(getattr(torch.cuda, "is_bf16_supported", lambda: False)())
@@ -1239,16 +1358,32 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
 
         self.device = resolved_device
         self.compute_type = resolved_compute
+        self.max_dynamic_batch_size, self.padded_audio_budget_sec = _resolve_qwen3_batch_budget(
+            model_name=self.model_name,
+            base_batch_size=self.batch_size,
+            vram_gb=self.vram_gb,
+            device=self.device,
+        )
 
         asr_local = _resolve_local_hf_snapshot(self.model_name)
         model_source = str(asr_local) if asr_local is not None else self.model_name
 
+        attn_impl: Optional[str] = None
+        if resolved_device == "cuda":
+            attn_impl = (
+                "flash_attention_2"
+                if importlib.util.find_spec("flash_attn") is not None
+                else "sdpa"
+            )
+
         load_kwargs: Dict[str, Any] = {
             "dtype": torch_dtype,
             "device_map": device_map,
-            "max_inference_batch_size": self.batch_size,
+            "max_inference_batch_size": self.max_dynamic_batch_size,
             "max_new_tokens": self.max_new_tokens,
         }
+        if attn_impl:
+            load_kwargs["attn_implementation"] = attn_impl
         if asr_local is not None:
             load_kwargs["local_files_only"] = True
 
@@ -1260,12 +1395,21 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                 "dtype": torch_dtype,
                 "device_map": device_map,
             }
+            if attn_impl:
+                aligner_kwargs["attn_implementation"] = attn_impl
             if aligner_local is not None:
                 aligner_kwargs["local_files_only"] = True
             load_kwargs["forced_aligner_kwargs"] = aligner_kwargs
 
         _silence_third_party_asr_loggers()
-        self._model = Qwen3ASRModel.from_pretrained(model_source, **load_kwargs)
+        try:
+            self._model = Qwen3ASRModel.from_pretrained(model_source, **load_kwargs)
+        except Exception:
+            # 若个别版本不支持显式 attn_implementation，安全回退默认加载
+            load_kwargs.pop("attn_implementation", None)
+            if isinstance(load_kwargs.get("forced_aligner_kwargs"), dict):
+                load_kwargs["forced_aligner_kwargs"].pop("attn_implementation", None)
+            self._model = Qwen3ASRModel.from_pretrained(model_source, **load_kwargs)
         _silence_third_party_asr_loggers()
         # 补齐 pad_token_id，避免每次 generate() 重复打印提示
         try:
@@ -1305,7 +1449,7 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
         progress_cb: Optional[ProgressCallback] = None,
         progress_label: str = "",
     ) -> Tuple[List[CleanedSubtitleItem], float]:
-        """对长 WAV 执行智能 VAD 分段 -> Qwen3-ASR 批量推理 -> ForcedAligner 时间戳融合 -> 清洗输出."""
+        """对长 WAV 执行智能 VAD 分段 -> 长度排序动态分桶 -> Qwen3-ASR 批量推理 -> ForcedAligner 对齐清洗."""
         t0 = time.perf_counter()
         audio = load_16k_wav_as_float32(audio_path)
         chunks = segment_audio_for_qwen3(
@@ -1322,21 +1466,45 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
         use_ts = bool(self.aligner_model_name)
         ctx_str = str(initial_prompt or "").strip()
 
+        batches = _build_qwen3_dynamic_batches(
+            chunks,
+            max_batch_items=self.max_dynamic_batch_size,
+            max_padded_audio_sec=self.padded_audio_budget_sec,
+        )
+
         items: List[CleanedSubtitleItem] = []
         seen: set[Tuple[float, float, str]] = set()
         total_chunks = len(chunks)
+        total_audio_sec = sum(max(0.0, float(ce - cs)) for cs, ce, _ in chunks)
+        done_chunks = 0
+        done_audio_sec = 0.0
         last_report_t = t0
 
-        for offset in range(0, total_chunks, self.batch_size):
-            batch = chunks[offset : offset + self.batch_size]
+        for batch in batches:
             audio_batch = [(c_audio, 16000) for _, _, c_audio in batch]
+            batch_max_dur = max(max(0.1, float(ce - cs)) for cs, ce, _ in batch)
+            batch_max_tokens = _estimate_qwen3_max_new_tokens(
+                batch_max_dur, ceiling=self.max_new_tokens
+            )
             call_kwargs: Dict[str, Any] = {
                 "audio": audio_batch,
                 "context": [ctx_str] * len(batch) if ctx_str else "",
                 "language": [qwen_lang] * len(batch) if qwen_lang else None,
                 "return_time_stamps": use_ts,
             }
-            results = self._model.transcribe(**call_kwargs)
+            has_max_tokens_attr = hasattr(self._model, "max_new_tokens")
+            prev_max_tokens = getattr(self._model, "max_new_tokens", None) if has_max_tokens_attr else None
+            try:
+                if has_max_tokens_attr:
+                    self._model.max_new_tokens = batch_max_tokens
+                if self._torch is not None:
+                    with self._torch.inference_mode():
+                        results = self._model.transcribe(**call_kwargs)
+                else:
+                    results = self._model.transcribe(**call_kwargs)
+            finally:
+                if has_max_tokens_attr:
+                    self._model.max_new_tokens = prev_max_tokens
             if not isinstance(results, (list, tuple)):
                 results = [results]
 
@@ -1368,20 +1536,29 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                         CleanedSubtitleItem(start_sec=start_sec, end_sec=end_sec, content=text)
                     )
 
-            done_chunks = min(total_chunks, offset + len(batch))
+            done_chunks += len(batch)
+            done_audio_sec += sum(max(0.0, float(ce - cs)) for cs, ce, _ in batch)
             now_t = time.perf_counter()
             if progress_cb and done_chunks < total_chunks and (now_t - last_report_t) >= 15.0:
-                elapsed_so_far = now_t - t0
-                pct = (done_chunks / total_chunks) * 100.0
-                eta_sec = (elapsed_so_far / done_chunks) * (total_chunks - done_chunks)
+                elapsed_so_far = max(0.01, now_t - t0)
+                if total_audio_sec > 0 and done_audio_sec > 0:
+                    pct = min(99.0, (done_audio_sec / total_audio_sec) * 100.0)
+                    eta_sec = (elapsed_so_far / done_audio_sec) * max(0.0, total_audio_sec - done_audio_sec)
+                    cur_rtf = done_audio_sec / elapsed_so_far
+                    speed_tag = f" ({cur_rtf:.1f}x)"
+                else:
+                    pct = (done_chunks / total_chunks) * 100.0
+                    eta_sec = (elapsed_so_far / max(1, done_chunks)) * (total_chunks - done_chunks)
+                    speed_tag = ""
                 prefix = f"{progress_label} " if progress_label else ""
                 progress_cb(
-                    f"[处理进度] {prefix}{done_chunks}/{total_chunks} 块 ({pct:.0f}%) | "
-                    f"已耗时 {elapsed_so_far:.0f}s | 预计剩余 {eta_sec:.0f}s"
+                    f"[处理进度] {prefix}{done_chunks}/{total_chunks} 块 (音频 {pct:.0f}%) | "
+                    f"已耗时 {elapsed_so_far:.0f}s{speed_tag} | 预计剩余 {eta_sec:.0f}s"
                 )
                 last_report_t = now_t
 
         items.sort(key=lambda x: (x.start_sec, x.end_sec))
+        del batches
         del chunks
         del audio
         gc.collect()
@@ -1787,9 +1964,15 @@ def run_asr_backfill(
         engines.append(eng)
     actual_device = engines[0].device
     actual_lan = engines[0].subtitle_lan
+    dyn_hint = ""
+    if isinstance(engines[0], LocalQwen3AsrEngine):
+        dyn_hint = (
+            f" | 动态分桶: max_batch={engines[0].max_dynamic_batch_size}, "
+            f"budget={engines[0].padded_audio_budget_sec:.0f}s"
+        )
     emit(
         f"全部 {eff_workers} 个 Worker 就绪！引擎: {engines[0].engine_name} ({engines[0].model_name}) | "
-        f"设备: {actual_device} ({engines[0].compute_type}) | 标记: {actual_lan} | 开启 {eff_prefetch} 路预取流水线..."
+        f"设备: {actual_device} ({engines[0].compute_type}) | 标记: {actual_lan}{dyn_hint} | 开启 {eff_prefetch} 路预取流水线..."
     )
 
     summary = AsrBackfillSummary(

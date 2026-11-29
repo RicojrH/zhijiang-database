@@ -43,7 +43,7 @@ $CommonArgs = @(
     "--limit", "$Limit",
     "--batch-size", "$BatchSize",
     "--workers", "1",
-    "--prefetch", "1"
+    "--prefetch", "2"
 )
 if ($Bvid) { $CommonArgs += @("--bvid", $Bvid) }
 if ($Up) { $CommonArgs += @("--up", $Up) }

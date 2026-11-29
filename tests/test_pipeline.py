@@ -986,7 +986,10 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
         DEFAULT_ZHIJIANG_QWEN3_CONTEXT,
         LocalQwen3AsrEngine,
         _align_text_with_qwen_timestamps,
+        _build_qwen3_dynamic_batches,
+        _estimate_qwen3_max_new_tokens,
         _is_qwen3_context_echo,
+        _resolve_qwen3_batch_budget,
         list_asr_targets,
         resolve_asr_source,
         resolve_asr_subtitle_lan,
@@ -1149,6 +1152,68 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
         pub_date="2026-11-28",
     )
     assert echo_items == []
+
+    # 4c. 长度排序动态分桶 + 显存安全预算 + 动态 max_new_tokens 校验
+    max_items_12g, budget_12g = _resolve_qwen3_batch_budget(
+        model_name="Qwen/Qwen3-ASR-1.7B", base_batch_size=6, vram_gb=11.9, device="cuda"
+    )
+    assert max_items_12g == 12
+    assert budget_12g == 96.0
+    # 0.6B 在 12GB 卡上可获得更宽松预算
+    max_items_06b, budget_06b = _resolve_qwen3_batch_budget(
+        model_name="Qwen/Qwen3-ASR-0.6B", base_batch_size=6, vram_gb=11.9, device="cuda"
+    )
+    assert max_items_06b > max_items_12g
+    assert budget_06b > budget_12g
+    # 显式 batch_size=1 严格保持单条
+    assert _resolve_qwen3_batch_budget(
+        model_name="Qwen/Qwen3-ASR-1.7B", base_batch_size=1, vram_gb=11.9, device="cuda"
+    )[0] == 1
+
+    # 混合 5 个 30s 长块 + 10 个 4s 短块：30s 块必须按 <=3 条拆批（<=90s<=96s），短块合并至多 10 条一批且不与长块混排
+    mixed_chunks = (
+        [(float(i * 40), float(i * 40 + 30), None) for i in range(5)]
+        + [(float(300 + i * 6), float(300 + i * 6 + 4), None) for i in range(10)]
+    )
+    dyn_batches = _build_qwen3_dynamic_batches(
+        mixed_chunks, max_batch_items=max_items_12g, max_padded_audio_sec=budget_12g
+    )
+    assert sum(len(b) for b in dyn_batches) == 15
+    assert [len(b) for b in dyn_batches] == [3, 2, 10]
+    # 每批 padded 音频总时长严格不超过安全预算
+    for b in dyn_batches:
+        max_d = max(ce - cs for cs, ce, _ in b)
+        assert max_d * len(b) <= budget_12g
+
+    # 动态 max_new_tokens：短块大幅收缩防幻觉拖死整批，长块保留足够余量且不超过上限
+    assert _estimate_qwen3_max_new_tokens(3.0, ceiling=512) == 67
+    assert _estimate_qwen3_max_new_tokens(10.0, ceiling=512) == 130
+    assert _estimate_qwen3_max_new_tokens(30.0, ceiling=512) == 310
+    assert _estimate_qwen3_max_new_tokens(30.0, ceiling=256) == 256
+
+    class _RecordingTokensQwenModel:
+        def __init__(self) -> None:
+            self.max_new_tokens = 512
+            self.seen_max_tokens: list[int] = []
+
+        def transcribe(self, **kwargs):
+            self.seen_max_tokens.append(self.max_new_tokens)
+            return [
+                types.SimpleNamespace(language="Chinese", text="短音频测试", time_stamps=None)
+                for _ in kwargs["audio"]
+            ]
+
+    rec_model = _RecordingTokensQwenModel()
+    rec_engine = LocalQwen3AsrEngine(
+        model_name="Qwen/Qwen3-ASR-1.7B",
+        device="cpu",
+        batch_size=4,
+        max_new_tokens=512,
+        _model_instance=rec_model,
+    )
+    rec_engine.transcribe_file(wav_file, language="zh")
+    assert rec_model.seen_max_tokens and rec_model.seen_max_tokens[0] < 100
+    assert rec_model.max_new_tokens == 512  # 推理结束后恢复原值
 
     # 5. 多模式重推理筛选 + 端到端重录覆盖与 voiceprint_status 自动重置校验
     db_file = tmp_path / "retrans.db"
