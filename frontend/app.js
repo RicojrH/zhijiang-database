@@ -699,21 +699,38 @@
         const roomTitle = isUnattributedRoom
           ? "第三方归档录播，未区分具体所属直播间（任意直播间筛选下均可搜到）"
           : "录播所属直播间";
-        let asrBadge = "";
+        let sourceBadge = "";
         let asrNoticeHtml = "";
-        if (it.is_asr) {
-          const isNewAsr = it.asr_tier === "new";
-          const asrTip = it.asr_notice || (isNewAsr
-            ? "本场次字幕由新 ASR（自动语音识别）技术提供"
-            : "本场次字幕由旧 ASR（自动语音识别）技术提供，识别误差较大，正在逐步由新 ASR 技术重新识别覆盖");
-          const asrBadgeText = isNewAsr ? "新 ASR · 语音识别" : "旧 ASR · 语音识别";
-          asrBadge = `<span class="badge ${isNewAsr ? "badge-asr-new" : "badge-asr-legacy"}" title="${esc(asrTip)}">${esc(asrBadgeText)}</span>`;
+        if (it.is_asr && it.asr_tier === "new") {
+          const tip = it.source_tip || it.asr_notice || "本场次字幕由新 ASR（自动语音识别 · Qwen3）技术提供";
+          const label = it.source_label || "源：新ASR语音识别（Qwen3）";
+          sourceBadge = `
+            <span class="badge badge-source badge-asr-new" tabindex="0" role="button" aria-label="${esc(label)}">
+              ${esc(label)}
+              <span class="source-popover" role="tooltip">${esc(tip)}</span>
+            </span>`;
+        } else if (it.is_asr) {
+          const tip = it.source_tip || it.asr_notice || "本场次字幕由旧 ASR（自动语音识别）技术提供，识别误差较大，正在逐步由新 ASR 技术重新识别覆盖，建议结合原片核对";
+          const label = it.source_label || "源：旧ASR语音识别（正逐步由新技术覆盖）";
+          sourceBadge = `
+            <span class="badge badge-source badge-asr-legacy" tabindex="0" role="button" aria-label="${esc(label)}">
+              ${esc(label)}
+              <span class="source-popover" role="tooltip">${esc(tip)}</span>
+            </span>`;
           asrNoticeHtml = `
-            <div class="hit-asr-notice ${isNewAsr ? "is-new" : "is-legacy"}">
-              <span class="hit-asr-icon" aria-hidden="true">${isNewAsr ? "✦" : "⚠"}</span>
-              <span>${esc(asrTip)}</span>
+            <div class="hit-asr-notice is-legacy">
+              <span class="hit-asr-icon" aria-hidden="true">⚠</span>
+              <span>${esc(tip)}</span>
             </div>
           `;
+        } else {
+          const tip = it.source_tip || "本场次字幕来源于 B 站官方自带 AI 字幕";
+          const label = it.source_label || "源：B站官方AI字幕";
+          sourceBadge = `
+            <span class="badge badge-source badge-source-official" tabindex="0" role="button" aria-label="${esc(label)}">
+              ${esc(label)}
+              <span class="source-popover" role="tooltip">${esc(tip)}</span>
+            </span>`;
         }
         return `
           <article class="hit-card" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};">
@@ -724,7 +741,7 @@
               </span>
               <span class="badge badge-scene">${esc(sceneName)}</span>
               ${speakerBadge}
-              ${asrBadge}
+              ${sourceBadge}
               <span class="badge badge-time">${esc(it.start_hms)} ~ ${esc(it.end_hms)}</span>
               <span>${esc(it.pub_date)}</span>
               <span>${esc(it.bvid)} · P${it.page}</span>
@@ -770,6 +787,17 @@
             btn.textContent = "已复制";
             setTimeout(() => { btn.textContent = orig; }, 1200);
           });
+        });
+      });
+
+      $("hitList").querySelectorAll(".badge-source").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const wasOpen = el.classList.contains("tip-open");
+          document.querySelectorAll(".badge-source.tip-open").forEach((other) => {
+            other.classList.remove("tip-open");
+          });
+          if (!wasOpen) el.classList.add("tip-open");
         });
       });
 
@@ -983,6 +1011,12 @@
     } catch (err) {
       // 后端不可达时保留默认成员卡片
     }
+
+    document.addEventListener("click", () => {
+      document.querySelectorAll(".badge-source.tip-open").forEach((el) => {
+        el.classList.remove("tip-open");
+      });
+    });
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && !state.hasSearched) {

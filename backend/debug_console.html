@@ -94,13 +94,24 @@
     .badge.up { background: var(--primary-soft); color: var(--primary); }
     .badge.scene { background: var(--purple-soft); color: var(--purple); }
     .badge.time { background: #f3f4f6; color: #111827; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .badge.src-badge { position: relative; cursor: pointer; font-weight: 500; user-select: none; }
+    .badge.src-official { background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; }
     .badge.asr-new { background: var(--ok-soft); color: var(--ok); border: 1px solid #a7f3d0; }
     .badge.asr-legacy { background: var(--warn-soft); color: var(--warn); border: 1px solid #fcd34d; }
+    .src-popover {
+      position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30;
+      width: max-content; max-width: min(310px, 78vw); padding: 6px 10px; border-radius: 6px;
+      background: #fff; color: #111827; border: 1px solid #d1d5db; box-shadow: 0 6px 18px rgba(0,0,0,0.12);
+      font-size: 12px; font-weight: 400; line-height: 1.5; white-space: normal; pointer-events: none;
+      opacity: 0; transform: translateY(3px); transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+    .badge.src-badge:hover .src-popover,
+    .badge.src-badge:focus-visible .src-popover,
+    .badge.src-badge.tip-open .src-popover { opacity: 1; transform: translateY(0); }
     .asr-notice {
-      margin-top: 8px; padding: 6px 10px; border-radius: 6px; font-size: 12px; line-height: 1.5;
+      margin-top: 8px; padding: 5px 10px; border-radius: 6px; font-size: 12px; line-height: 1.5;
       display: flex; align-items: flex-start; gap: 6px;
     }
-    .asr-notice.is-new { background: var(--ok-soft); color: var(--ok); border: 1px solid #a7f3d0; }
     .asr-notice.is-legacy { background: var(--warn-soft); color: var(--warn); border: 1px solid #fcd34d; }
     .sub-text { font-size: 16px; line-height: 1.65; color: #0f172a; }
     mark { background: #fef08a; color: #111827; padding: 0 2px; border-radius: 3px; }
@@ -897,22 +908,28 @@ async function runSearch(page) {
   };
 
   box.innerHTML = data.items.map(it => {
-    let asrBadge = '';
+    let sourceBadge = '';
     let asrNotice = '';
-    if (it.is_asr) {
-      const isNew = it.asr_tier === 'new';
-      const tip = it.asr_notice || (isNew
-        ? '本场次字幕由新 ASR（自动语音识别 · Qwen3）技术提供'
-        : '本场次字幕由旧 ASR（自动语音识别）技术提供，识别误差较大，正在逐步由新 ASR 技术重新识别覆盖，建议结合原片核对');
-      asrBadge = `<span class="badge ${isNew ? 'asr-new' : 'asr-legacy'}" title="${esc(tip)}">${esc(isNew ? '新 ASR · 语音识别' : '旧 ASR · 语音识别')}</span>`;
-      asrNotice = `<div class="asr-notice ${isNew ? 'is-new' : 'is-legacy'}"><span>${isNew ? '✦' : '⚠'}</span><span>${esc(tip)}</span></div>`;
+    if (it.is_asr && it.asr_tier === 'new') {
+      const tip = it.source_tip || it.asr_notice || '本场次字幕由新 ASR（自动语音识别 · Qwen3）技术提供';
+      const label = it.source_label || '源：新ASR语音识别（Qwen3）';
+      sourceBadge = `<span class="badge src-badge asr-new" tabindex="0" onclick="event.stopPropagation();this.classList.toggle('tip-open')">${esc(label)}<span class="src-popover">${esc(tip)}</span></span>`;
+    } else if (it.is_asr) {
+      const tip = it.source_tip || it.asr_notice || '本场次字幕由旧 ASR（自动语音识别）技术提供，识别误差较大，正在逐步由新 ASR 技术重新识别覆盖，建议结合原片核对';
+      const label = it.source_label || '源：旧ASR语音识别（正逐步由新技术覆盖）';
+      sourceBadge = `<span class="badge src-badge asr-legacy" tabindex="0" onclick="event.stopPropagation();this.classList.toggle('tip-open')">${esc(label)}<span class="src-popover">${esc(tip)}</span></span>`;
+      asrNotice = `<div class="asr-notice is-legacy"><span>⚠</span><span>${esc(tip)}</span></div>`;
+    } else {
+      const tip = it.source_tip || '本场次字幕来源于 B 站官方自带 AI 字幕';
+      const label = it.source_label || '源：B站官方AI字幕';
+      sourceBadge = `<span class="badge src-badge src-official" tabindex="0" onclick="event.stopPropagation();this.classList.toggle('tip-open')">${esc(label)}<span class="src-popover">${esc(tip)}</span></span>`;
     }
     return `
     <div class="card" id="card-${it.id}">
       <div class="card-meta">
         <span class="badge up">${esc((!it.up_name || it.up_name === 'A-SOUL' || it.up_name === 'unknown' || it.up_name === '未知') ? '未区分直播间' : it.up_name)}</span>
         <span class="badge scene">${esc(it.scene_type)}</span>
-        ${asrBadge}
+        ${sourceBadge}
         <span style="display:inline-flex;align-items:center;gap:4px;">发言人：${window._renderSpeakerSelect(it.id, it.speaker_name)}</span>
         <span class="badge time">${esc(it.start_hms)} ~ ${esc(it.end_hms)}</span>
         <span>(${it.start_sec.toFixed(2)}s - ${it.end_sec.toFixed(2)}s)</span>

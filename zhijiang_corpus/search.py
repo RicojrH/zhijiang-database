@@ -65,25 +65,31 @@ def format_sec_hms(sec: float) -> str:
 
 
 def classify_subtitle_asr(source: str, subtitle_lan: str) -> Dict[str, Any]:
-    """判定字幕是否来自本地 ASR（自动语音识别）以及属于新 ASR（Qwen3）还是旧 ASR（Whisper）."""
+    """判定字幕数据来源（B站官方AI字幕 / 新ASR / 旧ASR）及对应展示文案."""
     src = str(source or "").strip().lower()
     lan = str(subtitle_lan or "").strip().lower()
 
     if lan.startswith("asr-qwen3") or src == "asr_qwen3":
+        notice = "本场次字幕由新 ASR（自动语音识别 · Qwen3）技术提供"
         return {
             "is_asr": True,
             "asr_tier": "new",
             "asr_label": "新 ASR（Qwen3）",
             "asr_engine": "Qwen3-ASR",
-            "asr_notice": "本场次字幕由新 ASR（自动语音识别 · Qwen3）技术提供",
+            "asr_notice": notice,
+            "source_label": "源：新ASR语音识别（Qwen3）",
+            "source_tip": notice,
         }
     if lan.startswith("asr") or src.startswith("asr"):
+        notice = "本场次字幕由旧 ASR（自动语音识别）技术提供，识别误差较大，正在逐步由新 ASR 技术重新识别覆盖，建议结合原片核对"
         return {
             "is_asr": True,
             "asr_tier": "legacy",
             "asr_label": "旧 ASR（Whisper）",
             "asr_engine": "Whisper",
-            "asr_notice": "本场次字幕由旧 ASR（自动语音识别）技术提供，识别误差较大，正在逐步由新 ASR 技术重新识别覆盖，建议结合原片核对",
+            "asr_notice": notice,
+            "source_label": "源：旧ASR语音识别（正逐步由新技术覆盖）",
+            "source_tip": notice,
         }
     return {
         "is_asr": False,
@@ -91,6 +97,8 @@ def classify_subtitle_asr(source: str, subtitle_lan: str) -> Dict[str, Any]:
         "asr_label": "",
         "asr_engine": "",
         "asr_notice": "",
+        "source_label": "源：B站官方AI字幕",
+        "source_tip": "本场次字幕来源于 B 站官方自带 AI 字幕",
     }
 
 
@@ -274,6 +282,8 @@ class SearchService:
                     "asr_label": asr_info["asr_label"],
                     "asr_engine": asr_info["asr_engine"],
                     "asr_notice": asr_info["asr_notice"],
+                    "source_label": asr_info["source_label"],
+                    "source_tip": asr_info["source_tip"],
                     "title": r["title"],
                     "part_title": r["part_title"],
                     "video_url": build_bilibili_video_url(r["bvid"], int(r["page"])),

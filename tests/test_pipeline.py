@@ -1300,16 +1300,17 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     assert by_bv["BV1OFFIC0001"]["is_asr"] is False
     assert by_bv["BV1OFFIC0001"]["asr_tier"] == ""
     assert by_bv["BV1OFFIC0001"]["asr_notice"] == ""
+    assert by_bv["BV1OFFIC0001"]["source_label"] == "源：B站官方AI字幕"
 
     assert by_bv["BV1LEGAC0001"]["is_asr"] is True
     assert by_bv["BV1LEGAC0001"]["asr_tier"] == "legacy"
-    assert "旧 ASR" in by_bv["BV1LEGAC0001"]["asr_label"]
+    assert by_bv["BV1LEGAC0001"]["source_label"] == "源：旧ASR语音识别（正逐步由新技术覆盖）"
     assert "误差较大" in by_bv["BV1LEGAC0001"]["asr_notice"]
     assert "逐步" in by_bv["BV1LEGAC0001"]["asr_notice"]
 
     assert by_bv["BV1WHISP0001"]["is_asr"] is True
     assert by_bv["BV1WHISP0001"]["asr_tier"] == "new"
-    assert "新 ASR" in by_bv["BV1WHISP0001"]["asr_label"]
+    assert by_bv["BV1WHISP0001"]["source_label"] == "源：新ASR语音识别（Qwen3）"
     assert "误差较大" not in by_bv["BV1WHISP0001"]["asr_notice"]
     assert "自动语音识别" in by_bv["BV1WHISP0001"]["asr_notice"]
 

@@ -1183,23 +1183,64 @@ body {
   font-weight: 500;
 }
 
+.badge-source {
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 500;
+}
+
+.badge-source-official {
+  background: var(--control-bg);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border);
+}
+
 .badge-asr-new {
   background: var(--tag-change-bg);
   color: var(--tag-change-ink);
   border: 1px solid var(--tag-change-border);
-  font-weight: 600;
 }
 
 .badge-asr-legacy {
   background: var(--tag-warn-bg);
   color: var(--tag-warn-ink);
   border: 1px solid var(--tag-warn-border);
-  font-weight: 600;
+}
+
+.source-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px);
+  z-index: 25;
+  width: max-content;
+  max-width: min(310px, 78vw);
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.badge-source:hover .source-popover,
+.badge-source:focus-visible .source-popover,
+.badge-source.tip-open .source-popover {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .hit-asr-notice {
   margin-top: 8px;
-  padding: 6px 10px;
+  padding: 5px 10px;
   border-radius: var(--radius-sm);
   font-size: 12px;
   line-height: 1.5;
@@ -1212,12 +1253,6 @@ body {
   background: var(--tag-warn-bg);
   color: var(--tag-warn-ink);
   border: 1px solid var(--tag-warn-border);
-}
-
-.hit-asr-notice.is-new {
-  background: var(--tag-change-bg);
-  color: var(--tag-change-ink);
-  border: 1px solid var(--tag-change-border);
 }
 
 .hit-asr-icon {
