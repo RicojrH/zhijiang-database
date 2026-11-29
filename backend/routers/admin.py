@@ -797,14 +797,27 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                     with asr_lock:
                         asr_procs.append(proc)
 
+                _NOISY_LOG_SUBSTRINGS = (
+                    "HTTP Request: GET ",
+                    "HTTP Request: POST ",
+                    "HTTP Request: HEAD ",
+                    "Setting `pad_token_id` to `eos_token_id`",
+                    "The following generation flags are not valid",
+                    "Loading checkpoint shards:",
+                    "Fetching ",
+                )
+
                 def _pump(p: subprocess.Popen, shard: int) -> None:
                     if not p.stdout:
                         return
                     for line in p.stdout:
                         txt = line.rstrip()
-                        if txt:
-                            prefix = f"[GPU#{shard + 1}] " if n_procs > 1 else ""
-                            _asr_log(f"{prefix}{txt}")
+                        if not txt:
+                            continue
+                        if any(noise in txt for noise in _NOISY_LOG_SUBSTRINGS):
+                            continue
+                        prefix = f"[GPU#{shard + 1}] " if n_procs > 1 else ""
+                        _asr_log(f"{prefix}{txt}")
 
                 threads = [
                     threading.Thread(target=_pump, args=(p, i), daemon=True)

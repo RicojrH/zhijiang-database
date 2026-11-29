@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import gc
 import importlib.util
+import logging
 import os
 import queue
 import re
@@ -825,6 +826,28 @@ DEFAULT_HF_CACHE_DIR = PROJECT_ROOT / "data" / "cache" / "huggingface"
 DEFAULT_ASR_TMP_DIR = PROJECT_ROOT / "data" / "tmp_asr"
 
 
+def _silence_third_party_asr_loggers() -> None:
+    """屏蔽 httpx / transformers / qwen_asr 的冗余 INFO/进度条日志，只保留预取/推理进度与报错."""
+    for name, level in (
+        ("httpx", logging.WARNING),
+        ("httpcore", logging.WARNING),
+        ("urllib3", logging.WARNING),
+        ("huggingface_hub", logging.ERROR),
+        ("transformers", logging.ERROR),
+        ("transformers.generation.utils", logging.ERROR),
+        ("transformers.generation.configuration_utils", logging.ERROR),
+        ("qwen_asr", logging.WARNING),
+    ):
+        logging.getLogger(name).setLevel(level)
+    try:
+        from transformers.utils import logging as hf_logging
+
+        hf_logging.set_verbosity_error()
+        hf_logging.disable_progress_bar()
+    except Exception:
+        pass
+
+
 def configure_local_cache_dirs() -> Path:
     """强制将 HuggingFace / ModelScope 模型缓存与临时目录固定到项目 data/ 所在盘（如 E 盘），绝不占用 C 盘."""
     DEFAULT_HF_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -1171,7 +1194,20 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                 aligner_kwargs["local_files_only"] = True
             load_kwargs["forced_aligner_kwargs"] = aligner_kwargs
 
+        _silence_third_party_asr_loggers()
         self._model = Qwen3ASRModel.from_pretrained(model_source, **load_kwargs)
+        _silence_third_party_asr_loggers()
+        # 补齐 pad_token_id，避免每次 generate() 重复打印提示
+        try:
+            gen_cfg = getattr(getattr(self._model, "model", None), "generation_config", None)
+            if gen_cfg is not None and getattr(gen_cfg, "pad_token_id", None) is None:
+                eos_id = getattr(gen_cfg, "eos_token_id", None)
+                if isinstance(eos_id, (list, tuple)) and eos_id:
+                    eos_id = eos_id[0]
+                if eos_id is not None:
+                    gen_cfg.pad_token_id = eos_id
+        except Exception:
+            pass
 
     def build_prompt(self, up_name: str = "", title: str = "") -> str:
         parts = [DEFAULT_ZHIJIANG_QWEN3_CONTEXT]
@@ -1198,6 +1234,8 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
         language: str = "zh",
         up_name: Optional[str] = None,
         pub_date: Optional[str] = None,
+        progress_cb: Optional[ProgressCallback] = None,
+        progress_label: str = "",
     ) -> Tuple[List[CleanedSubtitleItem], float]:
         """对长 WAV 执行智能 VAD 分段 -> Qwen3-ASR 批量推理 -> ForcedAligner 时间戳融合 -> 清洗输出."""
         t0 = time.perf_counter()
@@ -1218,8 +1256,10 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
 
         items: List[CleanedSubtitleItem] = []
         seen: set[Tuple[float, float, str]] = set()
+        total_chunks = len(chunks)
+        last_report_t = t0
 
-        for offset in range(0, len(chunks), self.batch_size):
+        for offset in range(0, total_chunks, self.batch_size):
             batch = chunks[offset : offset + self.batch_size]
             audio_batch = [(c_audio, 16000) for _, _, c_audio in batch]
             call_kwargs: Dict[str, Any] = {
@@ -1252,6 +1292,19 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                     items.append(
                         CleanedSubtitleItem(start_sec=start_sec, end_sec=end_sec, content=text)
                     )
+
+            done_chunks = min(total_chunks, offset + len(batch))
+            now_t = time.perf_counter()
+            if progress_cb and done_chunks < total_chunks and (now_t - last_report_t) >= 15.0:
+                elapsed_so_far = now_t - t0
+                pct = (done_chunks / total_chunks) * 100.0
+                eta_sec = (elapsed_so_far / done_chunks) * (total_chunks - done_chunks)
+                prefix = f"{progress_label} " if progress_label else ""
+                progress_cb(
+                    f"[处理进度] {prefix}{done_chunks}/{total_chunks} 块 ({pct:.0f}%) | "
+                    f"已耗时 {elapsed_so_far:.0f}s | 预计剩余 {eta_sec:.0f}s"
+                )
+                last_report_t = now_t
 
         items.sort(key=lambda x: (x.start_sec, x.end_sec))
         del chunks
@@ -1562,6 +1615,7 @@ def run_asr_backfill(
     engine_factory: Optional[Callable[[], BaseAsrEngine]] = None,
 ) -> AsrBackfillSummary:
     """多线程流水线执行音频提取 + 本地 GPU ASR（Qwen3-ASR / Whisper）补录或重推理并入库."""
+    _silence_third_party_asr_loggers()
     db.init_db()
     run_id = uuid.uuid4().hex[:12]
     wall_t0 = time.perf_counter()
@@ -1793,12 +1847,18 @@ def run_asr_backfill(
 
             try:
                 prompt = eng.build_prompt(up_name=cur_up, title=cur_title)
+                transcribe_kwargs: Dict[str, Any] = {
+                    "initial_prompt": prompt,
+                    "language": "zh",
+                    "up_name": cur_up,
+                    "pub_date": str(v["pub_date"]),
+                }
+                if isinstance(eng, LocalQwen3AsrEngine):
+                    transcribe_kwargs["progress_cb"] = emit
+                    transcribe_kwargs["progress_label"] = f"[W{w_id} {job.idx}/{job.total}] {cur_up} {cur_bvid} P{cur_page}"
                 cleaned_items, asr_sec = eng.transcribe_file(
                     job.wav_path,
-                    initial_prompt=prompt,
-                    language="zh",
-                    up_name=cur_up,
-                    pub_date=str(v["pub_date"]),
+                    **transcribe_kwargs,
                 )
                 rows = [
                     SubtitleRow(
