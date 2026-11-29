@@ -699,6 +699,22 @@
         const roomTitle = isUnattributedRoom
           ? "第三方归档录播，未区分具体所属直播间（任意直播间筛选下均可搜到）"
           : "录播所属直播间";
+        let asrBadge = "";
+        let asrNoticeHtml = "";
+        if (it.is_asr) {
+          const isNewAsr = it.asr_tier === "new";
+          const asrTip = it.asr_notice || (isNewAsr
+            ? "本场次字幕由新 ASR（自动语音识别）技术提供"
+            : "本场次字幕由旧 ASR（自动语音识别）技术提供，识别误差较大，正在逐步由新 ASR 技术重新识别覆盖");
+          const asrBadgeText = isNewAsr ? "新 ASR · 语音识别" : "旧 ASR · 语音识别";
+          asrBadge = `<span class="badge ${isNewAsr ? "badge-asr-new" : "badge-asr-legacy"}" title="${esc(asrTip)}">${esc(asrBadgeText)}</span>`;
+          asrNoticeHtml = `
+            <div class="hit-asr-notice ${isNewAsr ? "is-new" : "is-legacy"}">
+              <span class="hit-asr-icon" aria-hidden="true">${isNewAsr ? "✦" : "⚠"}</span>
+              <span>${esc(asrTip)}</span>
+            </div>
+          `;
+        }
         return `
           <article class="hit-card" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};">
             <div class="hit-meta">
@@ -708,11 +724,13 @@
               </span>
               <span class="badge badge-scene">${esc(sceneName)}</span>
               ${speakerBadge}
+              ${asrBadge}
               <span class="badge badge-time">${esc(it.start_hms)} ~ ${esc(it.end_hms)}</span>
               <span>${esc(it.pub_date)}</span>
               <span>${esc(it.bvid)} · P${it.page}</span>
             </div>
             <div class="hit-content">${highlightText(it.content, q, data.fuzzy_expanded)}</div>
+            ${asrNoticeHtml}
             <div class="hit-foot">
               <div class="hit-title">${esc(it.title)}${it.part_title && it.part_title !== it.title ? " · " + esc(it.part_title) : ""}</div>
               <div class="hit-actions">

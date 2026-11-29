@@ -1293,3 +1293,23 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     )
     assert summary_resume.candidates == 0
 
+    # 校验搜索接口正确返回 ASR 标识（新 ASR / 旧 ASR / 非 ASR）及对应提示文案
+    svc = SearchService(db)
+    res_all = svc.search(SearchQuery(q="", limit=20))
+    by_bv = {it["bvid"]: it for it in res_all["items"]}
+    assert by_bv["BV1OFFIC0001"]["is_asr"] is False
+    assert by_bv["BV1OFFIC0001"]["asr_tier"] == ""
+    assert by_bv["BV1OFFIC0001"]["asr_notice"] == ""
+
+    assert by_bv["BV1LEGAC0001"]["is_asr"] is True
+    assert by_bv["BV1LEGAC0001"]["asr_tier"] == "legacy"
+    assert "旧 ASR" in by_bv["BV1LEGAC0001"]["asr_label"]
+    assert "误差较大" in by_bv["BV1LEGAC0001"]["asr_notice"]
+    assert "逐步" in by_bv["BV1LEGAC0001"]["asr_notice"]
+
+    assert by_bv["BV1WHISP0001"]["is_asr"] is True
+    assert by_bv["BV1WHISP0001"]["asr_tier"] == "new"
+    assert "新 ASR" in by_bv["BV1WHISP0001"]["asr_label"]
+    assert "误差较大" not in by_bv["BV1WHISP0001"]["asr_notice"]
+    assert "自动语音识别" in by_bv["BV1WHISP0001"]["asr_notice"]
+

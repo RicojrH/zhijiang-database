@@ -64,6 +64,36 @@ def format_sec_hms(sec: float) -> str:
     return f"{m:02d}:{s:05.2f}"
 
 
+def classify_subtitle_asr(source: str, subtitle_lan: str) -> Dict[str, Any]:
+    """判定字幕是否来自本地 ASR（自动语音识别）以及属于新 ASR（Qwen3）还是旧 ASR（Whisper）."""
+    src = str(source or "").strip().lower()
+    lan = str(subtitle_lan or "").strip().lower()
+
+    if lan.startswith("asr-qwen3") or src == "asr_qwen3":
+        return {
+            "is_asr": True,
+            "asr_tier": "new",
+            "asr_label": "新 ASR（Qwen3）",
+            "asr_engine": "Qwen3-ASR",
+            "asr_notice": "本场次字幕由新 ASR（自动语音识别 · Qwen3）技术提供",
+        }
+    if lan.startswith("asr") or src.startswith("asr"):
+        return {
+            "is_asr": True,
+            "asr_tier": "legacy",
+            "asr_label": "旧 ASR（Whisper）",
+            "asr_engine": "Whisper",
+            "asr_notice": "本场次字幕由旧 ASR（自动语音识别）技术提供，识别误差较大，正在逐步由新 ASR 技术重新识别覆盖，建议结合原片核对",
+        }
+    return {
+        "is_asr": False,
+        "asr_tier": "",
+        "asr_label": "",
+        "asr_engine": "",
+        "asr_notice": "",
+    }
+
+
 class SearchService:
     """语料检索核心类，同时被 CLI 和 FastAPI 接口复用."""
 
@@ -194,6 +224,7 @@ class SearchService:
                 s.speaker_conf,
                 s.is_visible,
                 s.source,
+                COALESCE(v.subtitle_lan, '') AS subtitle_lan,
                 COALESCE(v.title, '') AS title,
                 COALESCE(v.part_title, '') AS part_title,
                 COALESCE(v.duration_sec, 0) AS video_duration_sec
@@ -217,6 +248,10 @@ class SearchService:
                 if vid_dur > 0:
                     clip_end = min(float(vid_dur), clip_end)
 
+                source_str = str(r["source"] or "")
+                sub_lan_str = str(r["subtitle_lan"] or "")
+                asr_info = classify_subtitle_asr(source_str, sub_lan_str)
+
                 item: Dict[str, Any] = {
                     "id": int(r["id"]),
                     "up_name": r["up_name"],
@@ -232,6 +267,13 @@ class SearchService:
                     "speaker_name": str(r["speaker_name"] or ""),
                     "speaker_conf": round(float(r["speaker_conf"] or 0.0), 3),
                     "is_visible": int(r["is_visible"]),
+                    "source": source_str,
+                    "subtitle_lan": sub_lan_str,
+                    "is_asr": asr_info["is_asr"],
+                    "asr_tier": asr_info["asr_tier"],
+                    "asr_label": asr_info["asr_label"],
+                    "asr_engine": asr_info["asr_engine"],
+                    "asr_notice": asr_info["asr_notice"],
                     "title": r["title"],
                     "part_title": r["part_title"],
                     "video_url": build_bilibili_video_url(r["bvid"], int(r["page"])),
@@ -370,7 +412,7 @@ class SearchService:
 
         with self.db.session() as conn:
             vid = conn.execute(
-                "SELECT bvid, page, up_name, title, part_title, pub_date, duration_sec, scene_type "
+                "SELECT bvid, page, up_name, title, part_title, pub_date, duration_sec, scene_type, subtitle_lan "
                 "FROM videos WHERE bvid = ? AND page = ?",
                 (bvid, page),
             ).fetchone()
