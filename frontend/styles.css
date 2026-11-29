@@ -1190,16 +1190,11 @@ body {
   font-weight: 500;
 }
 
-.badge-source-official {
+.badge-source-official,
+.badge-asr-new {
   background: var(--control-bg);
   color: var(--ink-secondary);
   border: 1px solid var(--border);
-}
-
-.badge-asr-new {
-  background: var(--tag-change-bg);
-  color: var(--tag-change-ink);
-  border: 1px solid var(--tag-change-border);
 }
 
 .badge-asr-legacy {
