@@ -1157,8 +1157,8 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     max_items_12g, budget_12g = _resolve_qwen3_batch_budget(
         model_name="Qwen/Qwen3-ASR-1.7B", base_batch_size=6, vram_gb=11.9, device="cuda"
     )
-    assert max_items_12g == 6
-    assert budget_12g == 62.0
+    assert max_items_12g == 10
+    assert budget_12g == 92.0
     # 0.6B 在 12GB 卡上可获得更宽松预算
     max_items_06b, budget_06b = _resolve_qwen3_batch_budget(
         model_name="Qwen/Qwen3-ASR-0.6B", base_batch_size=6, vram_gb=11.9, device="cuda"
@@ -1170,7 +1170,7 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
         model_name="Qwen/Qwen3-ASR-1.7B", base_batch_size=1, vram_gb=11.9, device="cuda"
     )[0] == 1
 
-    # 混合 5 个 30s 长块 + 10 个 4s 短块：30s 块按 <=2 条拆批（<=60s<=62s），短块按 max_items=6 拆批且不与长块混排
+    # 混合 5 个 30s 长块 + 10 个 4s 短块：30s 块按 <=3 条拆批（<=90s<=92s），短块按 max_items=10 合并且不与长块混排
     mixed_chunks = (
         [(float(i * 40), float(i * 40 + 30), None) for i in range(5)]
         + [(float(300 + i * 6), float(300 + i * 6 + 4), None) for i in range(10)]
@@ -1179,7 +1179,7 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
         mixed_chunks, max_batch_items=max_items_12g, max_padded_audio_sec=budget_12g
     )
     assert sum(len(b) for b in dyn_batches) == 15
-    assert [len(b) for b in dyn_batches] == [2, 2, 1, 6, 4]
+    assert [len(b) for b in dyn_batches] == [3, 2, 10]
     # 每批 padded 音频总时长严格不超过安全预算
     for b in dyn_batches:
         max_d = max(ce - cs for cs, ce, _ in b)

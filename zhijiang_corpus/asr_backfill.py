@@ -111,6 +111,7 @@ _PUNCT_OR_SPACE_RE = re.compile(
 
 _CUDA_DLLS_REGISTERED = False
 _CUDA_REG_LOCK = threading.Lock()
+_VAD_LOCK = threading.Lock()
 
 
 def is_qwen3_asr_available() -> bool:
@@ -1240,20 +1241,19 @@ def _resolve_qwen3_batch_budget(
         return max_items, budget
 
     if vram_gb <= 9.0:
-        max_items, budget = 4, 42.0
+        max_items, budget = 6, 56.0
     elif vram_gb <= 13.5:
-        # 12GB 显卡（如 RTX 5070 Ti Laptop 11.9GB）：Windows 桌面/浏览器常驻约 1.2~2.0GB，
-        # 实际留给 PyTorch 的物理显存约 10GB；1.7B + ForcedAligner-0.6B 静态约 5.5GB。
-        # 收紧到 max_items=6, budget=62s（30s 长块 batch=2、15s 块 batch=4、<=10s 短块上限 batch=6），
-        # 既吃满算力又把峰值显存压在 ~8.5~9.2GB，杜绝 WDDM 共享内存换页导致的 10x 断崖降速。
-        max_items, budget = 6, 62.0
+        # 12GB 显卡（如 RTX 5070 Ti Laptop 11.9GB）：加载模型后已主动 empty_cache() 释放 ~4GB 临时池，
+        # 权重常驻 ~5.9GB；配合 82% 水位线回收，max_items=10, budget=92s 可让 30s 长块跑 batch=3、
+        # 15s 块跑 batch=6、<=9s 短块跑 batch=10，吃满并发吞吐同时避开 batch=12 触发的 WDDM 换页红线。
+        max_items, budget = 10, 92.0
     elif vram_gb <= 18.0:
-        max_items, budget = 10, 110.0
+        max_items, budget = 14, 140.0
     else:
-        max_items, budget = 16, 180.0
+        max_items, budget = 20, 210.0
 
     if is_small_model:
-        max_items = min(16, max_items + 4)
+        max_items = min(20, max_items + 6)
         budget = round(budget * 1.5, 1)
 
     # 若用户显式传了极小 batch_size（如 2），不过度放大短块上限
@@ -1461,15 +1461,21 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
         pub_date: Optional[str] = None,
         progress_cb: Optional[ProgressCallback] = None,
         progress_label: str = "",
+        precomputed_chunks: Optional[List[Tuple[float, float, Any]]] = None,
     ) -> Tuple[List[CleanedSubtitleItem], float]:
         """对长 WAV 执行智能 VAD 分段 -> 长度排序动态分桶 -> Qwen3-ASR 批量推理 -> ForcedAligner 对齐清洗."""
         t0 = time.perf_counter()
-        audio = load_16k_wav_as_float32(audio_path)
-        chunks = segment_audio_for_qwen3(
-            audio,
-            sample_rate=16000,
-            max_chunk_sec=float(self.chunk_length),
-        )
+        audio: Any = None
+        if precomputed_chunks is not None:
+            chunks = precomputed_chunks
+        else:
+            audio = load_16k_wav_as_float32(audio_path)
+            with _VAD_LOCK:
+                chunks = segment_audio_for_qwen3(
+                    audio,
+                    sample_rate=16000,
+                    max_chunk_sec=float(self.chunk_length),
+                )
         if not chunks:
             del audio
             gc.collect()
@@ -1552,11 +1558,11 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
             done_chunks += len(batch)
             done_audio_sec += sum(max(0.0, float(ce - cs)) for cs, ce, _ in batch)
             del results
-            # 水位线护栏：当 CUDA 缓存池逼近物理显存 78% 时主动回收碎片，阻止 Windows WDDM 将张量踢入共享内存
+            # 水位线护栏：当 CUDA 缓存池逼近物理显存 82%（12GB 卡约 9.8GB）时主动回收碎片，阻止 Windows WDDM 换页
             if self._torch is not None and self.device == "cuda" and self.vram_gb:
                 try:
                     reserved_gb = self._torch.cuda.memory_reserved(0) / (1024**3)
-                    if reserved_gb >= self.vram_gb * 0.78:
+                    if reserved_gb >= self.vram_gb * 0.82:
                         self._torch.cuda.empty_cache()
                 except Exception:
                     pass
@@ -1849,6 +1855,7 @@ class _PreparedAudioJob:
     dl_mb: float = 0.0
     prep_sec: float = 0.0
     error: Optional[str] = None
+    precomputed_chunks: Optional[List[Tuple[float, float, Any]]] = None
 
 
 def run_asr_backfill(
@@ -2070,10 +2077,32 @@ def run_asr_backfill(
                             raw_audio_path.unlink()
                         except OSError:
                             pass
+                    pre_chunks: Optional[List[Tuple[float, float, Any]]] = None
+                    vad_hint = ""
+                    if isinstance(engines[0], LocalQwen3AsrEngine):
+                        import numpy as np
+
+                        t_vad = time.perf_counter()
+                        wav_arr = load_16k_wav_as_float32(wav_path)
+                        with _VAD_LOCK:
+                            raw_chunks = segment_audio_for_qwen3(
+                                wav_arr,
+                                sample_rate=16000,
+                                max_chunk_sec=float(engines[0].chunk_length),
+                            )
+                        # 拷贝独立语音切片并立刻释放完整 WAV 数组，避免队列积压整段静音内存
+                        pre_chunks = [
+                            (cs, ce, np.ascontiguousarray(c_aud))
+                            for cs, ce, c_aud in raw_chunks
+                        ]
+                        del raw_chunks
+                        del wav_arr
+                        vad_sec = time.perf_counter() - t_vad
+                        vad_hint = f"+VAD {vad_sec:.1f}s/{len(pre_chunks)}块"
                     prep_sec = time.perf_counter() - t0
                     emit(
                         f"[预取 {idx}/{len(targets)}] 就绪: {cur_up} {cur_bvid} P{cur_page} "
-                        f"({cur_dur/60:.1f}min, {dl_mb:.1f}MB, 下载+转码 {prep_sec:.1f}s) | {cur_title[:24]}"
+                        f"({cur_dur/60:.1f}min, {dl_mb:.1f}MB, 准备 {prep_sec:.1f}s{vad_hint}) | {cur_title[:24]}"
                     )
                     ready_q.put(
                         _PreparedAudioJob(
@@ -2084,6 +2113,7 @@ def run_asr_backfill(
                             wav_path=wav_path,
                             dl_mb=dl_mb,
                             prep_sec=prep_sec,
+                            precomputed_chunks=pre_chunks,
                         )
                     )
                 except Exception as exc:
@@ -2136,10 +2166,13 @@ def run_asr_backfill(
                 if isinstance(eng, LocalQwen3AsrEngine):
                     transcribe_kwargs["progress_cb"] = emit
                     transcribe_kwargs["progress_label"] = f"[W{w_id} {job.idx}/{job.total}] {cur_up} {cur_bvid} P{cur_page}"
+                    if job.precomputed_chunks is not None:
+                        transcribe_kwargs["precomputed_chunks"] = job.precomputed_chunks
                 cleaned_items, asr_sec = eng.transcribe_file(
                     job.wav_path,
                     **transcribe_kwargs,
                 )
+                job.precomputed_chunks = None
                 rows = [
                     SubtitleRow(
                         up_name=cur_up,
