@@ -721,6 +721,10 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         env["TMP"] = str(tmp_dir)
         env["TEMP"] = str(tmp_dir)
         env["PYTHONIOENCODING"] = "utf-8"
+        env.setdefault(
+            "PYTORCH_CUDA_ALLOC_CONF",
+            "max_split_size_mb:128,garbage_collection_threshold:0.8",
+        )
 
         py = sys.executable
         n_procs = max(1, min(4, int(body.processes)))
@@ -920,6 +924,10 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         env["TMP"] = str(tmp_dir)
         env["TEMP"] = str(tmp_dir)
         env["PYTHONIOENCODING"] = "utf-8"
+        env.setdefault(
+            "PYTORCH_CUDA_ALLOC_CONF",
+            "max_split_size_mb:128,garbage_collection_threshold:0.8",
+        )
         env["CUDA_CACHE_MAXSIZE"] = "2147483648"
 
         py = sys.executable

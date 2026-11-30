@@ -24,6 +24,7 @@ $env:HF_HOME = Join-Path $Root "data\cache\huggingface"
 $env:MODELSCOPE_CACHE = Join-Path $Root "data\cache\modelscope"
 $env:TMP = Join-Path $Root "data\tmp_asr"
 $env:TEMP = $env:TMP
+$env:PYTORCH_CUDA_ALLOC_CONF = "max_split_size_mb:128,garbage_collection_threshold:0.8"
 New-Item -ItemType Directory -Force -Path $env:HF_HOME, $env:MODELSCOPE_CACHE, $env:TMP | Out-Null
 
 $Py = Join-Path $Root ".venv\Scripts\python.exe"

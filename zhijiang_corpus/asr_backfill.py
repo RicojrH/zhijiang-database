@@ -926,6 +926,11 @@ def configure_local_cache_dirs() -> Path:
     os.environ.setdefault("HUGGINGFACE_HUB_CACHE", str(DEFAULT_HF_CACHE_DIR / "hub"))
     os.environ.setdefault("MODELSCOPE_CACHE", str(PROJECT_ROOT / "data" / "cache" / "modelscope"))
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    # 防止动态分桶切换张量形状时 PyTorch CUDA 显存池碎片膨胀触发 Windows WDDM 共享内存换页
+    os.environ.setdefault(
+        "PYTORCH_CUDA_ALLOC_CONF",
+        "max_split_size_mb:128,garbage_collection_threshold:0.8",
+    )
     return DEFAULT_ASR_TMP_DIR
 
 
@@ -1235,20 +1240,21 @@ def _resolve_qwen3_batch_budget(
         return max_items, budget
 
     if vram_gb <= 9.0:
-        max_items, budget = 8, 64.0
+        max_items, budget = 4, 42.0
     elif vram_gb <= 13.5:
-        # 12GB 显卡（如 RTX 5070 Ti Laptop 11.9GB）：桌面常驻约 1.5~2.5GB，
-        # 1.7B + ForcedAligner-0.6B 静态约 5.5GB，96s 预算保证 30s 块自动 batch=3 绝不触发 Windows 共享内存换页，
-        # 同时 15s 块 batch=6、<=8s 短块 batch=12 吃满 GPU。
-        max_items, budget = 12, 96.0
+        # 12GB 显卡（如 RTX 5070 Ti Laptop 11.9GB）：Windows 桌面/浏览器常驻约 1.2~2.0GB，
+        # 实际留给 PyTorch 的物理显存约 10GB；1.7B + ForcedAligner-0.6B 静态约 5.5GB。
+        # 收紧到 max_items=6, budget=62s（30s 长块 batch=2、15s 块 batch=4、<=10s 短块上限 batch=6），
+        # 既吃满算力又把峰值显存压在 ~8.5~9.2GB，杜绝 WDDM 共享内存换页导致的 10x 断崖降速。
+        max_items, budget = 6, 62.0
     elif vram_gb <= 18.0:
-        max_items, budget = 16, 144.0
+        max_items, budget = 10, 110.0
     else:
-        max_items, budget = 20, 210.0
+        max_items, budget = 16, 180.0
 
     if is_small_model:
-        max_items = min(24, max_items + 6)
-        budget = round(budget * 1.6, 1)
+        max_items = min(16, max_items + 4)
+        budget = round(budget * 1.5, 1)
 
     # 若用户显式传了极小 batch_size（如 2），不过度放大短块上限
     max_items = max(min(base, max_items), min(max_items, base * 3))
@@ -1422,6 +1428,13 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                     gen_cfg.pad_token_id = eos_id
         except Exception:
             pass
+        # 归还 from_pretrained() 加载分片权重期间残留的 ~4GB 临时 CUDA 缓存池，防止一启动就顶到 10GB 显存红线
+        gc.collect()
+        if resolved_device == "cuda":
+            try:
+                torch.cuda.empty_cache()
+            except Exception:
+                pass
 
     def build_prompt(self, up_name: str = "", title: str = "") -> str:
         # 仅提供简洁领域专有名词，避免把「当前主播：/标题：【直播回放】...」整句元数据塞进 system context，
@@ -1538,6 +1551,15 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
 
             done_chunks += len(batch)
             done_audio_sec += sum(max(0.0, float(ce - cs)) for cs, ce, _ in batch)
+            del results
+            # 水位线护栏：当 CUDA 缓存池逼近物理显存 78% 时主动回收碎片，阻止 Windows WDDM 将张量踢入共享内存
+            if self._torch is not None and self.device == "cuda" and self.vram_gb:
+                try:
+                    reserved_gb = self._torch.cuda.memory_reserved(0) / (1024**3)
+                    if reserved_gb >= self.vram_gb * 0.78:
+                        self._torch.cuda.empty_cache()
+                except Exception:
+                    pass
             now_t = time.perf_counter()
             if progress_cb and done_chunks < total_chunks and (now_t - last_report_t) >= 15.0:
                 elapsed_so_far = max(0.01, now_t - t0)
