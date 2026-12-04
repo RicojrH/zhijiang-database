@@ -17,7 +17,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261204a" />
+  <link rel="stylesheet" href="./styles.css?v=20261204c" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -89,64 +89,80 @@
       </form>
 
       <div class="member-strip" id="memberStrip" role="group" aria-label="按直播间多选筛选"></div>
-      <div class="strip-caveat-row">
+      <div class="strip-caveat-row strip-caveat-room">
         <span class="scene-caveat">第三方录播补全的早期及缺失双播/团播/特别场次未区分所属直播间，筛选任意直播间时均会一并展示</span>
       </div>
 
-      <div class="member-strip speaker-strip" id="speakerStrip" role="group" aria-label="按发言人多选筛选"></div>
-      <div class="strip-caveat-row">
-        <span class="scene-caveat">发言人识别由声纹识别实现，可能出现错误，单播默认发言人为本人</span>
+      <div class="mobile-filter-bar" id="mobileFilterBar">
+        <button type="button" class="mobile-filter-toggle" id="mobileFilterToggle" aria-expanded="false" aria-controls="advancedFiltersWrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="6" x2="20" y2="6"></line>
+            <line x1="7" y1="12" x2="17" y2="12"></line>
+            <line x1="10" y1="18" x2="14" y2="18"></line>
+          </svg>
+          <span id="mobileFilterLabel">更多筛选（发言人 / 场景 / 日期）</span>
+          <span class="mobile-filter-badge hidden" id="mobileFilterBadge">0</span>
+          <span class="mobile-filter-caret" aria-hidden="true"></span>
+        </button>
+        <button type="button" class="mobile-reset-btn" id="mobileResetBtn">重置</button>
       </div>
 
-      <div class="scene-strip" id="sceneStrip" role="group" aria-label="按场景多选筛选">
-        <span class="strip-label">场景（可多选）</span>
-        <button type="button" class="scene-chip active" data-scene="">全部场景</button>
-        <button type="button" class="scene-chip" data-scene="solo">单播</button>
-        <button type="button" class="scene-chip" data-scene="duo">双播</button>
-        <button type="button" class="scene-chip" data-scene="group">团播</button>
-        <button type="button" class="scene-chip" data-scene="special">特别场次</button>
-        <button type="button" class="scene-chip" data-scene="unknown">未标注</button>
-        <span class="scene-caveat">标签搜索未必准确，请酌情使用</span>
-      </div>
+      <div class="advanced-filters-wrap" id="advancedFiltersWrap">
+        <div class="member-strip speaker-strip" id="speakerStrip" role="group" aria-label="按发言人多选筛选"></div>
+        <div class="strip-caveat-row">
+          <span class="scene-caveat">发言人识别由声纹识别实现，可能出现错误，单播默认发言人为本人</span>
+        </div>
 
-      <div class="filters-bar">
-        <label class="filter-item">
-          <span>起始日期</span>
-          <input id="dateFrom" type="date" />
-        </label>
+        <div class="scene-strip" id="sceneStrip" role="group" aria-label="按场景多选筛选">
+          <span class="strip-label">场景（可多选）</span>
+          <button type="button" class="scene-chip active" data-scene="">全部场景</button>
+          <button type="button" class="scene-chip" data-scene="solo">单播</button>
+          <button type="button" class="scene-chip" data-scene="duo">双播</button>
+          <button type="button" class="scene-chip" data-scene="group">团播</button>
+          <button type="button" class="scene-chip" data-scene="special">特别场次</button>
+          <button type="button" class="scene-chip" data-scene="unknown">未标注</button>
+          <span class="scene-caveat">标签搜索未必准确，请酌情使用</span>
+        </div>
 
-        <label class="filter-item">
-          <span>截止日期</span>
-          <input id="dateTo" type="date" />
-        </label>
+        <div class="filters-bar">
+          <label class="filter-item filter-date">
+            <span>起始日期</span>
+            <input id="dateFrom" type="date" />
+          </label>
 
-        <label class="filter-item">
-          <span>BV号</span>
-          <input id="bvidFilter" type="text" placeholder="限定单个 BV1..." style="width:136px;" />
-        </label>
+          <label class="filter-item filter-date">
+            <span>截止日期</span>
+            <input id="dateTo" type="date" />
+          </label>
 
-        <label class="filter-item">
-          <span>排序</span>
-          <select id="sortFilter">
-            <option value="date_desc">发布日期倒序</option>
-            <option value="date_asc">发布日期正序</option>
-            <option value="relevance">关键词相关度</option>
-          </select>
-        </label>
+          <label class="filter-item filter-bvid">
+            <span>BV号</span>
+            <input id="bvidFilter" type="text" placeholder="限定单个 BV1..." />
+          </label>
 
-        <label class="filter-item">
-          <span>每页</span>
-          <select id="pageSizeFilter">
-            <option value="20" selected>20 条</option>
-            <option value="50">50 条</option>
-            <option value="100">100 条</option>
-          </select>
-        </label>
+          <label class="filter-item filter-select">
+            <span>排序</span>
+            <select id="sortFilter">
+              <option value="date_desc">发布日期倒序</option>
+              <option value="date_asc">发布日期正序</option>
+              <option value="relevance">关键词相关度</option>
+            </select>
+          </label>
 
-        <label class="fuzzy-check" title="自动同时匹配同音字与常见别称，例如搜 小海诺 同时命中 小海螺/小螺">
-          <input id="fuzzyToggle" type="checkbox" checked />
-          <span>同音/别称模糊扩展</span>
-        </label>
+          <label class="filter-item filter-select">
+            <span>每页</span>
+            <select id="pageSizeFilter">
+              <option value="20" selected>20 条</option>
+              <option value="50">50 条</option>
+              <option value="100">100 条</option>
+            </select>
+          </label>
+
+          <label class="fuzzy-check" title="自动同时匹配同音字与常见别称，例如搜 小海诺 同时命中 小海螺/小螺">
+            <input id="fuzzyToggle" type="checkbox" checked />
+            <span>同音/别称模糊扩展</span>
+          </label>
+        </div>
       </div>
     </section>
 
@@ -366,7 +382,13 @@
     </div>
   </div>
 
+  <button type="button" class="back-to-top-btn hidden" id="backToTopBtn" aria-label="回到顶部" title="回到顶部">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="18 15 12 9 6 15"></polyline>
+    </svg>
+  </button>
+
   <script src="./config.js?v=20261128a"></script>
-  <script src="./app.js?v=20261204b"></script>
+  <script src="./app.js?v=20261204c"></script>
 </body>
 </html>

@@ -324,6 +324,38 @@
     }
   }
 
+  function isMobileViewport() {
+    return window.innerWidth <= 640;
+  }
+
+  function updateMobileFilterBadge() {
+    const toggleBtn = $("mobileFilterToggle");
+    const badgeEl = $("mobileFilterBadge");
+    if (!toggleBtn || !badgeEl) return;
+    let count = 0;
+    count += state.selectedSpeakers.size;
+    count += state.selectedScenes.size;
+    if ($("dateFrom") && $("dateFrom").value) count += 1;
+    if ($("dateTo") && $("dateTo").value) count += 1;
+    if ($("bvidFilter") && $("bvidFilter").value.trim()) count += 1;
+    if ($("sortFilter") && $("sortFilter").value !== "date_desc") count += 1;
+    if ($("pageSizeFilter") && $("pageSizeFilter").value !== "20") count += 1;
+    if ($("fuzzyToggle") && !$("fuzzyToggle").checked) count += 1;
+
+    badgeEl.textContent = String(count);
+    badgeEl.classList.toggle("hidden", count === 0);
+    toggleBtn.classList.toggle("has-active", count > 0);
+  }
+
+  function setMobileFiltersOpen(open) {
+    const wrap = $("advancedFiltersWrap");
+    const btn = $("mobileFilterToggle");
+    if (!wrap || !btn) return;
+    const isOpen = Boolean(open);
+    wrap.classList.toggle("is-open", isOpen);
+    btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+  }
+
   function toggleSpeaker(speakerName) {
     if (!speakerName) {
       state.selectedSpeakers.clear();
@@ -340,6 +372,7 @@
     }
     applyThemeAccent();
     renderSpeakerChips();
+    updateMobileFilterBadge();
     if (hasActiveQueryCondition()) {
       runSearch(1, false);
     }
@@ -354,6 +387,7 @@
       state.selectedScenes.add(sceneKey);
     }
     renderSceneChips();
+    updateMobileFilterBadge();
     if (hasActiveQueryCondition()) {
       runSearch(1, false);
     }
@@ -532,9 +566,10 @@
     const clean = String(kw || "").trim();
     if (!clean) return;
     hideSearchHotDropdown();
+    if (isMobileViewport()) setMobileFiltersOpen(false);
     $("qInput").value = clean;
     syncClearBtn();
-    runSearch(1, false);
+    runSearch(1, isMobileViewport());
   }
 
   function getHotItemsForDropdown() {
@@ -644,10 +679,17 @@
     dd.innerHTML = `
       <div class="search-hot-dd-head">
         <span class="search-hot-dd-title">${esc(payload.label)}</span>
-        <span>点击直接检索</span>
+        <button type="button" class="search-hot-dd-close" id="closeHotDdBtn">收起</button>
       </div>
       <div class="search-hot-dd-grid">${itemsHtml}</div>
     `;
+    const closeBtn = $("closeHotDdBtn");
+    if (closeBtn) {
+      closeBtn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        hideSearchHotDropdown();
+      });
+    }
     dd.querySelectorAll(".search-hot-dd-item").forEach((btn) => {
       btn.addEventListener("mousedown", (e) => {
         // 阻止 input blur 先关闭菜单
@@ -704,14 +746,17 @@
   }
 
   function buildPageNumbers(current, total) {
-    if (total <= 7) {
+    const compact = isMobileViewport();
+    const maxFull = compact ? 5 : 7;
+    if (total <= maxFull) {
       return Array.from({ length: total }, (_, i) => i + 1);
     }
+    const spread = compact ? 1 : 2;
     const pages = [1];
-    let left = Math.max(2, current - 2);
-    let right = Math.min(total - 1, current + 2);
-    if (current <= 3) right = Math.min(total - 1, 5);
-    if (current >= total - 2) left = Math.max(2, total - 4);
+    let left = Math.max(2, current - spread);
+    let right = Math.min(total - 1, current + spread);
+    if (current <= spread + 1) right = Math.min(total - 1, spread * 2 + 1);
+    if (current >= total - spread) left = Math.max(2, total - spread * 2);
     if (left > 2) pages.push("...");
     for (let i = left; i <= right; i++) pages.push(i);
     if (right < total - 1) pages.push("...");
@@ -742,11 +787,11 @@
 
     el.innerHTML = `
       <div class="pager-nav">
-        <button type="button" class="page-btn" data-page="1" ${cur <= 1 ? "disabled" : ""}>首页</button>
+        <button type="button" class="page-btn pager-edge-btn" data-page="1" ${cur <= 1 ? "disabled" : ""}>首页</button>
         <button type="button" class="page-btn" data-page="${cur - 1}" ${cur <= 1 ? "disabled" : ""}>上一页</button>
         ${numButtons}
         <button type="button" class="page-btn" data-page="${cur + 1}" ${cur >= total ? "disabled" : ""}>下一页</button>
-        <button type="button" class="page-btn" data-page="${total}" ${cur >= total ? "disabled" : ""}>末页</button>
+        <button type="button" class="page-btn pager-edge-btn" data-page="${total}" ${cur >= total ? "disabled" : ""}>末页</button>
       </div>
       <div class="pager-jump">
         <span>跳至</span>
@@ -1103,6 +1148,8 @@
     renderMemberChips();
     renderSpeakerChips();
     renderSceneChips();
+    updateMobileFilterBadge();
+    setMobileFiltersOpen(false);
     syncClearBtn();
     showLandingMode();
     refreshStats(true);
@@ -1136,7 +1183,11 @@
         $("qInput").focus();
         return;
       }
-      runSearch(1, false);
+      if (isMobileViewport()) {
+        setMobileFiltersOpen(false);
+        $("qInput").blur();
+      }
+      runSearch(1, isMobileViewport());
     });
 
     $("qInput").addEventListener("input", () => {
@@ -1167,6 +1218,26 @@
     }
 
     $("resetBtn").addEventListener("click", resetAll);
+    if ($("mobileResetBtn")) {
+      $("mobileResetBtn").addEventListener("click", resetAll);
+    }
+    if ($("mobileFilterToggle")) {
+      $("mobileFilterToggle").addEventListener("click", () => {
+        const wrap = $("advancedFiltersWrap");
+        setMobileFiltersOpen(!(wrap && wrap.classList.contains("is-open")));
+      });
+    }
+    const backTopBtn = $("backToTopBtn");
+    if (backTopBtn) {
+      const syncBackTop = () => {
+        backTopBtn.classList.toggle("hidden", window.scrollY < 360);
+      };
+      window.addEventListener("scroll", syncBackTop, { passive: true });
+      backTopBtn.addEventListener("click", () => {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      syncBackTop();
+    }
     $("brandHome").addEventListener("click", resetAll);
     const annToggle = $("announcementToggle");
     if (annToggle) {
@@ -1180,15 +1251,18 @@
       const el = $(id);
       if (el) {
         el.addEventListener("change", () => {
+          updateMobileFilterBadge();
           if (hasActiveQueryCondition()) runSearch(1, false);
         });
       }
     });
 
+    $("bvidFilter").addEventListener("input", updateMobileFilterBadge);
     $("bvidFilter").addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        runSearch(1, false);
+        if (isMobileViewport()) setMobileFiltersOpen(false);
+        runSearch(1, isMobileViewport());
       }
     });
 
@@ -1271,6 +1345,7 @@
     renderLandingStatsAndCards();
     renderAuthorAndGithub();
     updateSearchPlaceholder();
+    updateMobileFilterBadge();
   }
 
   document.addEventListener("DOMContentLoaded", init);
