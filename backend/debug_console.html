@@ -487,6 +487,7 @@
           <button class="btn sec" onclick="runCloudJob('scene_tags_only')" title="零停服热同步人工锁定场景标签（不拉代码、不重启服务）">仅同步场景标签变动（不重启）</button>
           <button class="btn sec" onclick="runCloudJob('speakers_only')" title="零停服热同步声纹发言人标注结果（不拉代码、不重启服务）">仅同步声纹标注结果（不重启）</button>
           <button class="btn sec" onclick="runCloudJob('db_sync_only')" title="零停服增量同步本地与云端字幕差异（不拉代码、不重启服务）">仅增量同步数据库差异（不重启）</button>
+          <button class="btn sec" onclick="runCloudJob('backfill_metrics')" title="从云端 Nginx 历史访问日志（/var/log/nginx/access.log*）幂等补回上线以来的真实访客数与热搜榜（不重启服务）">补回历史访客与热搜（Nginx日志）</button>
           <button class="btn orange" onclick="runCloudJob('code_and_announcements')" title="拉取最新代码、同步公告并重启线上服务（会短暂断开服务约 1~2 秒）">仅发布代码与公告（会重启）</button>
           <button class="btn green" onclick="runCloudJob('full_sync')" title="完整一键更新：抓新回放 → 补录 → 纠错/初筛 → 拉最新代码 → 同步字幕/场景标签/声纹/公告 → 重启线上服务">完整一键更新并同步上云（全量同步+重启）</button>
         </div>
