@@ -826,11 +826,32 @@ def backfill_cloud_metrics(
     log_cb(f"正在连接云端 {cloud_host} 拉取最新代码并解析 /var/log/nginx/access.log* ...")
     client = _open_ssh_client(cloud_host, password=password)
     try:
+        # 先备份云端现行公告文件，避免 git checkout 覆盖掉未提交到 Git 的最新公告
         code, out, err = _exec_remote(
             client,
-            f"set -e; cd {app_dir}; git checkout -- config/announcements.json 2>/dev/null || true; "
-            "git pull --ff-only -q origin main; .venv/bin/python run.py backfill-metrics --log-dir /var/log/nginx",
-            timeout=120,
+            f"set -e; cd {app_dir}; "
+            "cp -f config/announcements.json /tmp/zj_ann_bak.json 2>/dev/null || true; "
+            "git checkout -- config/announcements.json 2>/dev/null || true; "
+            "git pull --ff-only -q origin main; "
+            "if [ -f /tmp/zj_ann_bak.json ]; then mv -f /tmp/zj_ann_bak.json config/announcements.json; fi",
+            timeout=60,
+        )
+        if code != 0:
+            raise RuntimeError(f"云端拉取代码失败: {err or out}")
+
+        if ANNOUNCEMENTS_PATH.exists():
+            log_cb("同步本地最新 config/announcements.json 到云端...")
+            sftp = client.open_sftp()
+            try:
+                sftp.put(str(ANNOUNCEMENTS_PATH), posixpath.join(app_dir, "config", "announcements.json"))
+            finally:
+                sftp.close()
+
+        log_cb("正在云端极速解析 Nginx 历史访问与热搜日志...")
+        code, out, err = _exec_remote(
+            client,
+            f"set -e; cd {app_dir}; .venv/bin/python run.py backfill-metrics --log-dir /var/log/nginx",
+            timeout=300,
         )
         if code != 0:
             raise RuntimeError(f"云端回灌历史访问统计失败: {err or out}")

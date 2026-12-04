@@ -577,10 +577,11 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                     cloud_state["last_summary"] = summary
                     cloud_state["live_stats"] = res.get("live_stats")
             except Exception as exc:
-                _cloud_log(f"❌ 任务失败：{exc}")
+                err_msg = str(exc).strip() or repr(exc)
+                _cloud_log(f"❌ 任务失败：{err_msg}")
                 with cloud_lock:
-                    cloud_state["last_error"] = str(exc)
-                    cloud_state["last_summary"] = f"失败：{exc}"
+                    cloud_state["last_error"] = err_msg
+                    cloud_state["last_summary"] = f"失败：{err_msg}"
             finally:
                 with cloud_lock:
                     cloud_state["running"] = False

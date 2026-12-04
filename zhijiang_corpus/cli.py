@@ -532,22 +532,18 @@ def cmd_run_voiceprint(args: argparse.Namespace) -> int:
 def cmd_backfill_metrics(args: argparse.Namespace) -> int:
     cfg = load_config(db_path=args.db)
     metrics_db = SiteMetricsDB(cfg.db_path.parent / "site_metrics.db")
-    hit_checker = None
     if cfg.db_path.exists():
-        from .search import SearchQuery, SearchService
+        from .search import SearchService
 
-        svc = SearchService(CorpusDB(cfg.db_path))
-
-        def _check_hits(term: str) -> int:
-            res = svc.search(SearchQuery(q=term, include_hidden=False, fuzzy=True, limit=1, offset=0))
-            return int((res.get("pagination") or {}).get("total") or 0)
-
-        hit_checker = _check_hits
-
-    res = metrics_db.import_nginx_access_logs(
-        log_dir=args.log_dir,
-        search_hit_checker=hit_checker,
-    )
+        db = CorpusDB(cfg.db_path)
+        svc = SearchService(db)
+        with db.session() as conn:
+            res = metrics_db.import_nginx_access_logs(
+                log_dir=args.log_dir,
+                search_hit_checker=lambda term: 1 if svc.has_any_hit(term, fuzzy=True, conn=conn) else 0,
+            )
+    else:
+        res = metrics_db.import_nginx_access_logs(log_dir=args.log_dir)
     _print_json(res)
     return 0
 

@@ -108,6 +108,23 @@ class SearchService:
     def __init__(self, db: CorpusDB):
         self.db = db
 
+    def has_any_hit(self, q: str, *, fuzzy: bool = True, conn: Optional[Any] = None) -> bool:
+        """极速探活：判断关键词在可见字幕中是否存在至少 1 条命中（FTS5 LIMIT 1，零全表 COUNT）."""
+        fts_expr, _ = build_fuzzy_fts_query(q, fuzzy=fuzzy)
+        if not fts_expr:
+            return False
+        sql = """
+            SELECT 1
+              FROM subtitles_fts f
+              CROSS JOIN subtitles s ON s.id = f.rowid
+             WHERE subtitles_fts MATCH ? AND s.is_visible = 1
+             LIMIT 1
+        """
+        if conn is not None:
+            return conn.execute(sql, (fts_expr,)).fetchone() is not None
+        with self.db.session() as local_conn:
+            return local_conn.execute(sql, (fts_expr,)).fetchone() is not None
+
     def search(self, req: SearchQuery) -> Dict[str, Any]:
         limit = max(1, min(200, int(req.limit)))
         offset = max(0, int(req.offset))
