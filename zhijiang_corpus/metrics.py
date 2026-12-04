@@ -1,20 +1,26 @@
-"""站点轻量访问统计模块（独立 SQLite 文件 site_metrics.db，零锁竞争，隐私友好）.
+"""站点轻量访问统计与热搜榜模块（独立 SQLite 文件 site_metrics.db，零锁竞争，隐私友好）.
 
 设计原则：
   - 独立存放于 data/site_metrics.db（与 2GB 主语料库完全隔离，不影响检索与增量热同步）。
   - 仅保存单向截断哈希，绝不存储访客原始 IP。
-  - 按北京时间（UTC+8）切分「今日访客 / 今日访问」，自动过滤常见爬虫与探活脚本。
+  - 按北京时间（UTC+8）切分「今日访客 / 今日访问 / 今日热搜」，自动过滤常见爬虫与探活脚本。
+  - 热搜榜仅收录「命中字幕 > 0」的有效词，且按「访客哈希 + 日期 + 词条」每日去重，天然防刷屏与乱码注入。
 """
 
 from __future__ import annotations
 
 import gzip
 import hashlib
+import json
+import os
 import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from urllib.parse import parse_qs, urlsplit
+
+from .config import PROJECT_ROOT
 
 _CST = timezone(timedelta(hours=8))
 _BOT_UA_RE = re.compile(
@@ -30,14 +36,89 @@ _NGINX_LINE_RE = re.compile(
     r'"(?P<method>[A-Z]+)\s+(?P<path>\S+)\s+HTTP/[^"]+"\s+'
     r'(?P<status>\d{3})\s+\S+\s+"[^"]*"\s+"(?P<ua>[^"]*)"'
 )
+_HOT_TERM_MAX_LEN = 16
+_HOT_URL_RE = re.compile(r"(?:https?://|www\.|\.(?:com|cn|net|org|top|io|tv)\b)", re.IGNORECASE)
+_HOT_BVID_RE = re.compile(r"^(?:bv1[0-9a-z]{9,12}|av\d+)$", re.IGNORECASE)
+_HOT_VALID_CHAR_RE = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]")
+_HOT_ONLY_DIGITS_PUNCT_RE = re.compile(r"^[\d\s\W_]+$")
+_HOT_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+_BLOCKLIST_CACHE: Tuple[Optional[str], float, List[str]] = (None, -1.0, [])
 
 
 def _today_cst() -> str:
     return datetime.now(_CST).strftime("%Y-%m-%d")
 
 
+def _cst_date_offset(days: int) -> str:
+    return (datetime.now(_CST) + timedelta(days=days)).strftime("%Y-%m-%d")
+
+
 def _now_utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _load_hot_blocklist(blocklist_path: Optional[str | Path] = None) -> List[str]:
+    """按文件 mtime 轻量缓存热搜屏蔽词表（config/hot_search_blocklist.json），修改后无需重启."""
+    global _BLOCKLIST_CACHE
+    if blocklist_path is not None:
+        path = Path(blocklist_path)
+    else:
+        env_p = os.getenv("ZJ_HOT_BLOCKLIST_PATH", "").strip()
+        path = Path(env_p) if env_p else (PROJECT_ROOT / "config" / "hot_search_blocklist.json")
+    path_str = str(path)
+    if not path.exists():
+        return []
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return []
+    if _BLOCKLIST_CACHE[0] == path_str and _BLOCKLIST_CACHE[1] == mtime:
+        return _BLOCKLIST_CACHE[2]
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    raw_items = raw.get("blocked", []) if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+    cleaned = [str(x).strip().lower() for x in raw_items if str(x).strip()]
+    _BLOCKLIST_CACHE = (path_str, mtime, cleaned)
+    return cleaned
+
+
+def normalize_hot_search_term(
+    raw_query: str,
+    *,
+    blocklist: Optional[Iterable[str]] = None,
+) -> Optional[Tuple[str, str]]:
+    """清洗并校验候选热搜词，返回 (term_key, display_term)；不合规或命中屏蔽词时返回 None."""
+    if not raw_query:
+        return None
+    text = _HOT_CTRL_RE.sub("", str(raw_query))
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text or len(text) > _HOT_TERM_MAX_LEN:
+        return None
+    if not _HOT_VALID_CHAR_RE.search(text):
+        return None
+    if _HOT_ONLY_DIGITS_PUNCT_RE.match(text):
+        return None
+    if _HOT_URL_RE.search(text):
+        return None
+    if _HOT_BVID_RE.match(text):
+        return None
+    # 排除单个纯英文字母（如 "a" / "x"），保留单个汉字（如 "笑" / "晕"）或 >=2 位英文词（如 "AS"）
+    if len(text) == 1 and text.isascii():
+        return None
+
+    term_key = text.lower()
+    blocked_terms = (
+        [str(x).strip().lower() for x in blocklist if str(x).strip()]
+        if blocklist is not None
+        else _load_hot_blocklist()
+    )
+    for bad in blocked_terms:
+        if bad and bad in term_key:
+            return None
+    return term_key, text
 
 
 class SiteMetricsDB:
@@ -74,6 +155,23 @@ class SiteMetricsDB:
                     visitor_hash TEXT PRIMARY KEY,
                     first_seen TEXT NOT NULL,
                     last_seen TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS daily_search_terms (
+                    search_date TEXT NOT NULL,
+                    term_key TEXT NOT NULL,
+                    display_term TEXT NOT NULL,
+                    count INTEGER NOT NULL DEFAULT 0,
+                    last_hit_count INTEGER NOT NULL DEFAULT 0,
+                    last_searched_at TEXT NOT NULL,
+                    PRIMARY KEY (search_date, term_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_daily_search_date_count
+                    ON daily_search_terms(search_date, count DESC);
+                CREATE TABLE IF NOT EXISTS daily_search_dedup (
+                    search_date TEXT NOT NULL,
+                    term_key TEXT NOT NULL,
+                    visitor_hash TEXT NOT NULL,
+                    PRIMARY KEY (search_date, term_key, visitor_hash)
                 );
                 """
             )
@@ -156,12 +254,165 @@ class SiteMetricsDB:
         finally:
             conn.close()
 
+    def record_search(
+        self,
+        raw_query: str,
+        client_ip: str,
+        user_agent: str,
+        *,
+        hit_count: int = 0,
+        search_date: Optional[str] = None,
+        blocklist: Optional[Iterable[str]] = None,
+    ) -> bool:
+        """记录一次有效检索热词（仅命中字幕>0、非爬虫、且同一访客同词当日仅计 1 次防刷）."""
+        if int(hit_count or 0) <= 0 or self.is_bot(user_agent):
+            return False
+        norm = normalize_hot_search_term(raw_query, blocklist=blocklist)
+        if norm is None:
+            return False
+        term_key, display_term = norm
+        day = search_date or _today_cst()
+        vhash = self._hash_visitor(client_ip, user_agent)
+        now = _now_utc()
+
+        conn = self._connect()
+        try:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO daily_search_dedup (search_date, term_key, visitor_hash)
+                VALUES (?, ?, ?)
+                """,
+                (day, term_key, vhash),
+            )
+            if cur.rowcount <= 0:
+                return False
+            conn.execute(
+                """
+                INSERT INTO daily_search_terms (
+                    search_date, term_key, display_term, count, last_hit_count, last_searched_at
+                ) VALUES (?, ?, ?, 1, ?, ?)
+                ON CONFLICT(search_date, term_key) DO UPDATE SET
+                    count = count + 1,
+                    display_term = excluded.display_term,
+                    last_hit_count = excluded.last_hit_count,
+                    last_searched_at = excluded.last_searched_at
+                """,
+                (day, term_key, display_term, int(hit_count), now),
+            )
+            conn.commit()
+            return True
+        finally:
+            conn.close()
+
+    def get_hot_searches(
+        self,
+        *,
+        period: str = "7d",
+        limit: int = 10,
+        blocklist: Optional[Iterable[str]] = None,
+    ) -> Dict[str, Any]:
+        """按周期（today / 7d / all）查询真实热搜排行榜."""
+        eff_period = str(period or "7d").strip().lower()
+        if eff_period not in ("today", "7d", "all"):
+            eff_period = "7d"
+        eff_limit = max(1, min(30, int(limit or 10)))
+
+        today = _today_cst()
+        yesterday = _cst_date_offset(-1)
+        seven_days_ago = _cst_date_offset(-6)
+
+        where_sql = ""
+        params: List[Any] = []
+        if eff_period == "today":
+            where_sql = "WHERE search_date = ?"
+            params.append(today)
+        elif eff_period == "7d":
+            where_sql = "WHERE search_date >= ?"
+            params.append(seven_days_ago)
+
+        blocked_terms = (
+            [str(x).strip().lower() for x in blocklist if str(x).strip()]
+            if blocklist is not None
+            else _load_hot_blocklist()
+        )
+        fetch_cap = eff_limit + max(20, len(blocked_terms) * 2)
+
+        conn = self._connect()
+        try:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    t.term_key,
+                    (
+                        SELECT d2.display_term
+                          FROM daily_search_terms d2
+                         WHERE d2.term_key = t.term_key
+                         ORDER BY d2.search_date DESC, d2.last_searched_at DESC
+                         LIMIT 1
+                    ) AS display_term,
+                    SUM(t.count) AS total_count,
+                    MAX(t.last_hit_count) AS hit_count,
+                    MAX(t.last_searched_at) AS last_searched_at,
+                    (
+                        SELECT MIN(d3.search_date)
+                          FROM daily_search_terms d3
+                         WHERE d3.term_key = t.term_key
+                    ) AS first_date
+                  FROM daily_search_terms t
+                  {where_sql}
+                 GROUP BY t.term_key
+                 ORDER BY total_count DESC, last_searched_at DESC
+                 LIMIT ?
+                """,
+                (*params, fetch_cap),
+            ).fetchall()
+        finally:
+            conn.close()
+
+        items: List[Dict[str, Any]] = []
+        for row in rows:
+            term_key = str(row["term_key"] or "")
+            display_term = str(row["display_term"] or term_key).strip()
+            if not display_term:
+                continue
+            if any(bad and bad in term_key for bad in blocked_terms):
+                continue
+            rank = len(items) + 1
+            cnt = int(row["total_count"] or 0)
+            first_date = str(row["first_date"] or "")
+            badge = ""
+            if rank <= 3 and cnt >= 2:
+                badge = "热"
+            elif first_date and first_date >= yesterday:
+                badge = "新"
+            items.append(
+                {
+                    "rank": rank,
+                    "keyword": display_term,
+                    "count": cnt,
+                    "hit_count": int(row["hit_count"] or 0),
+                    "badge": badge,
+                    "last_searched_at": str(row["last_searched_at"] or ""),
+                }
+            )
+            if len(items) >= eff_limit:
+                break
+
+        return {
+            "period": eff_period,
+            "updated_at": _now_utc(),
+            "items": items,
+        }
+
     def import_nginx_access_logs(
         self,
         log_dir: str | Path = "/var/log/nginx",
         log_files: Optional[Iterable[str | Path]] = None,
+        *,
+        search_hit_checker: Optional[Callable[[str], int]] = None,
+        blocklist: Optional[Iterable[str]] = None,
     ) -> Dict[str, Any]:
-        """幂等解析 Nginx access.log* 中的真实首页访问记录，补回上线以来的历史 UV/PV."""
+        """幂等解析 Nginx access.log* 中的真实首页访问记录与热搜检索记录，补回上线以来的历史 UV/PV 与热搜榜."""
         files: List[Path] = []
         if log_files is not None:
             files = [Path(p) for p in log_files if Path(p).exists()]
@@ -177,8 +428,13 @@ class SiteMetricsDB:
         daily_pv_counts: Dict[str, int] = {}
         daily_uv_sets: Dict[str, set[str]] = {}
         visitor_seen: Dict[str, Tuple[str, str]] = {}
+        # 热搜回灌聚合：(day, term_key) -> set(visitor_hash)，以及 display_term / last_ts
+        daily_search_visitors: Dict[Tuple[str, str], set[str]] = {}
+        search_meta: Dict[Tuple[str, str], Tuple[str, str]] = {}
+        term_display_latest: Dict[str, str] = {}
         lines_scanned = 0
         hits_matched = 0
+        search_hits_matched = 0
 
         for fp in files:
             try:
@@ -199,8 +455,10 @@ class SiteMetricsDB:
                     status = int(m.group("status"))
                     if status not in (200, 304):
                         continue
-                    path_only = m.group("path").split("?", 1)[0]
-                    if path_only != "/":
+                    raw_path = m.group("path")
+                    split_url = urlsplit(raw_path)
+                    path_only = split_url.path
+                    if path_only not in ("/", "/api/v1/search"):
                         continue
                     ua = m.group("ua")
                     if not ua or ua == "-" or self.is_bot(ua):
@@ -214,16 +472,53 @@ class SiteMetricsDB:
                     ts_utc = dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                     vhash = self._hash_visitor(m.group("ip"), ua)
 
-                    hits_matched += 1
-                    daily_pv_counts[day] = daily_pv_counts.get(day, 0) + 1
-                    daily_uv_sets.setdefault(day, set()).add(vhash)
-                    prev = visitor_seen.get(vhash)
-                    if prev is None:
-                        visitor_seen[vhash] = (ts_utc, ts_utc)
-                    else:
-                        visitor_seen[vhash] = (min(prev[0], ts_utc), max(prev[1], ts_utc))
+                    if path_only == "/":
+                        hits_matched += 1
+                        daily_pv_counts[day] = daily_pv_counts.get(day, 0) + 1
+                        daily_uv_sets.setdefault(day, set()).add(vhash)
+                        prev = visitor_seen.get(vhash)
+                        if prev is None:
+                            visitor_seen[vhash] = (ts_utc, ts_utc)
+                        else:
+                            visitor_seen[vhash] = (min(prev[0], ts_utc), max(prev[1], ts_utc))
+                    elif path_only == "/api/v1/search" and status == 200 and split_url.query:
+                        qs = parse_qs(split_url.query, keep_blank_values=False)
+                        off_vals = qs.get("offset")
+                        if off_vals and str(off_vals[0]).strip() not in ("", "0"):
+                            continue
+                        q_vals = qs.get("q")
+                        if not q_vals:
+                            continue
+                        norm = normalize_hot_search_term(q_vals[0], blocklist=blocklist)
+                        if norm is None:
+                            continue
+                        term_key, display_term = norm
+                        key = (day, term_key)
+                        vset = daily_search_visitors.setdefault(key, set())
+                        if vhash not in vset:
+                            vset.add(vhash)
+                            search_hits_matched += 1
+                        prev_meta = search_meta.get(key)
+                        if prev_meta is None or ts_utc >= prev_meta[1]:
+                            search_meta[key] = (display_term, ts_utc)
+                        term_display_latest[term_key] = display_term
+
+        # 如提供字幕库命中校验回调，按唯一词条缓存校验，仅回灌实际命中字幕 > 0 的有效热词
+        valid_term_hits: Dict[str, int] = {}
+        if search_hit_checker is not None:
+            for tk, disp in term_display_latest.items():
+                try:
+                    hc = int(search_hit_checker(disp) or 0)
+                except Exception:
+                    hc = 0
+                if hc > 0:
+                    valid_term_hits[tk] = hc
+        else:
+            for tk in term_display_latest:
+                valid_term_hits[tk] = 1
 
         today = _today_cst()
+        hot_terms_imported = 0
         conn = self._connect()
         try:
             for day, pv in daily_pv_counts.items():
@@ -250,6 +545,43 @@ class SiteMetricsDB:
                 """,
                 [(h, fs, ls) for h, (fs, ls) in visitor_seen.items()],
             )
+
+            valid_terms_seen: set[str] = set()
+            for (day, term_key), vhashes in daily_search_visitors.items():
+                hit_cnt = valid_term_hits.get(term_key, 0)
+                if hit_cnt <= 0:
+                    continue
+                valid_terms_seen.add(term_key)
+                disp, last_ts = search_meta[(day, term_key)]
+                conn.executemany(
+                    """
+                    INSERT OR IGNORE INTO daily_search_dedup (search_date, term_key, visitor_hash)
+                    VALUES (?, ?, ?)
+                    """,
+                    [(day, term_key, vh) for vh in vhashes],
+                )
+                # 幂等同步当日实际去重人数，重复回灌不会翻倍
+                actual_cnt = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM daily_search_dedup WHERE search_date = ? AND term_key = ?",
+                        (day, term_key),
+                    ).fetchone()[0]
+                    or len(vhashes)
+                )
+                conn.execute(
+                    """
+                    INSERT INTO daily_search_terms (
+                        search_date, term_key, display_term, count, last_hit_count, last_searched_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(search_date, term_key) DO UPDATE SET
+                        count = MAX(count, excluded.count),
+                        display_term = excluded.display_term,
+                        last_hit_count = MAX(last_hit_count, excluded.last_hit_count),
+                        last_searched_at = MAX(last_searched_at, excluded.last_searched_at)
+                    """,
+                    (day, term_key, disp, actual_cnt, hit_cnt, last_ts),
+                )
+            hot_terms_imported = len(valid_terms_seen)
             conn.commit()
             summary = self._query_summary(conn, today)
         finally:
@@ -259,6 +591,8 @@ class SiteMetricsDB:
             "files_scanned": [str(f) for f in files],
             "lines_scanned": lines_scanned,
             "hits_matched": hits_matched,
+            "search_hits_matched": search_hits_matched,
+            "hot_terms_imported": hot_terms_imported,
             "days_found": sorted(daily_pv_counts.keys()),
             "visitors": summary,
         }

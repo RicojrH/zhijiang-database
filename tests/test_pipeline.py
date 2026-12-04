@@ -1433,3 +1433,109 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     assert "误差较大" not in by_bv["BV1WHISP0001"]["asr_notice"]
     assert "自动语音识别" in by_bv["BV1WHISP0001"]["asr_notice"]
 
+
+def test_hot_searches_recording_dedup_blocklist_and_nginx_backfill(tmp_path: Path) -> None:
+    from zhijiang_corpus.metrics import SiteMetricsDB, normalize_hot_search_term
+
+    # 1. 词条清洗与防垃圾词/屏蔽词校验
+    assert normalize_hot_search_term("  小作文  ") == ("小作文", "小作文")
+    assert normalize_hot_search_term("A-SOUL") == ("a-soul", "A-SOUL")
+    assert normalize_hot_search_term("123456") is None
+    assert normalize_hot_search_term("...") is None
+    assert normalize_hot_search_term("a") is None
+    assert normalize_hot_search_term("https://example.com") is None
+    assert normalize_hot_search_term("BV15g1xzhERi") is None
+    assert normalize_hot_search_term("这是一个故意超过十六个字的超长无意义句子测试") is None
+    assert normalize_hot_search_term("违禁测试词", blocklist=["违禁"]) is None
+
+    # 2. SiteMetricsDB 热搜记录、同访客当日去重、大小写归并、周期查询与屏蔽词过滤
+    mdb = SiteMetricsDB(tmp_path / "hot_metrics.db")
+    ua1 = "Mozilla/5.0 Chrome/120.0"
+    ua2 = "Mozilla/5.0 Safari/605.1"
+
+    # 命中数为 0 或爬虫绝不记录
+    assert mdb.record_search("小作文", "198.51.100.1", ua1, hit_count=0) is False
+    assert mdb.record_search("小作文", "198.51.100.1", "Googlebot/2.1", hit_count=10) is False
+
+    # 同一访客同日重复搜同一词仅计 1 次
+    assert mdb.record_search("小作文", "198.51.100.1", ua1, hit_count=12) is True
+    assert mdb.record_search("小作文", "198.51.100.1", ua1, hit_count=12) is False
+    # 不同访客搜同一词累加
+    assert mdb.record_search("小作文", "198.51.100.2", ua2, hit_count=12) is True
+    # 大小写归并
+    assert mdb.record_search("A-SOUL", "198.51.100.1", ua1, hit_count=5) is True
+    assert mdb.record_search("a-soul", "198.51.100.2", ua2, hit_count=5) is True
+    # 历史旧日期词条（仅在总榜出现，不出现在今日/近7天）
+    assert mdb.record_search("传说的世界", "198.51.100.3", ua1, hit_count=8, search_date="2025-01-01") is True
+
+    res_today = mdb.get_hot_searches(period="today", limit=10)
+    assert [it["keyword"] for it in res_today["items"]] == ["小作文", "a-soul"] or {
+        it["keyword"] for it in res_today["items"]
+    } == {"小作文", "a-soul"}
+    assert all(it["count"] == 2 for it in res_today["items"])
+
+    res_all = mdb.get_hot_searches(period="all", limit=10)
+    assert len(res_all["items"]) == 3
+    assert any(it["keyword"] == "传说的世界" for it in res_all["items"])
+    # 屏蔽词生效
+    res_blocked = mdb.get_hot_searches(period="all", limit=10, blocklist=["小作文"])
+    assert all(it["keyword"] != "小作文" for it in res_blocked["items"])
+
+    # 3. Nginx 日志回灌热搜（含 URL 编码中文、忽略翻页 offset>0、有效词回调过滤与幂等性）
+    ng_dir = tmp_path / "nginx_hot"
+    ng_dir.mkdir()
+    (ng_dir / "access.log").write_text(
+        '198.51.100.10 - - [26/Nov/2026:12:00:00 +0000] "GET /api/v1/search?q=%E5%98%89%E5%BF%83%E7%B3%96&limit=20&offset=0 HTTP/2.0" 200 1024 "-" "Mozilla/5.0 Chrome/120"\n'
+        '198.51.100.10 - - [26/Nov/2026:12:01:00 +0000] "GET /api/v1/search?q=%E5%98%89%E5%BF%83%E7%B3%96&limit=20&offset=20 HTTP/2.0" 200 1024 "-" "Mozilla/5.0 Chrome/120"\n'
+        '198.51.100.11 - - [26/Nov/2026:12:05:00 +0000] "GET /api/v1/search?q=%E5%98%89%E5%BF%83%E7%B3%96 HTTP/2.0" 200 1024 "-" "Mozilla/5.0 Safari/605"\n'
+        '198.51.100.12 - - [26/Nov/2026:12:06:00 +0000] "GET /api/v1/search?q=%E4%B8%8D%E5%AD%98%E5%9C%A8%E8%AF%8D HTTP/2.0" 200 512 "-" "Mozilla/5.0 Chrome/120"\n'
+        '198.51.100.13 - - [26/Nov/2026:12:07:00 +0000] "GET /api/v1/search?q=%E5%98%89%E5%BF%83%E7%B3%96 HTTP/2.0" 200 1024 "-" "Googlebot/2.1"\n',
+        encoding="utf-8",
+    )
+    mdb_ng = SiteMetricsDB(tmp_path / "ng_hot_metrics.db")
+    bf1 = mdb_ng.import_nginx_access_logs(
+        log_dir=ng_dir,
+        search_hit_checker=lambda term: 50 if term == "嘉心糖" else 0,
+    )
+    assert bf1["hot_terms_imported"] == 1
+    hot_ng = mdb_ng.get_hot_searches(period="all", limit=10)["items"]
+    assert len(hot_ng) == 1
+    assert hot_ng[0]["keyword"] == "嘉心糖"
+    assert hot_ng[0]["count"] == 2
+    # 重复回灌幂等不翻倍
+    mdb_ng.import_nginx_access_logs(
+        log_dir=ng_dir,
+        search_hit_checker=lambda term: 50 if term == "嘉心糖" else 0,
+    )
+    hot_ng2 = mdb_ng.get_hot_searches(period="all", limit=10)["items"]
+    assert hot_ng2[0]["count"] == 2
+
+    # 4. 公网 API 端到端集成：/api/v1/search 自动记热搜，/api/v1/hot-searches 与 /api/v1/stats 正常返回
+    db_file = tmp_path / "hot_api.db"
+    db = CorpusDB(db_file)
+    seed_demo_data(db)
+    pub_app = create_app(db_path=db_file, enable_admin=False)
+    client = TestClient(pub_app)
+
+    h1 = {"User-Agent": "Mozilla/5.0 Chrome/120", "X-Forwarded-For": "203.0.113.1"}
+    h2 = {"User-Agent": "Mozilla/5.0 Firefox/121", "X-Forwarded-For": "203.0.113.2"}
+    assert client.get("/api/v1/search", params={"q": "小作文"}, headers=h1).status_code == 200
+    assert client.get("/api/v1/search", params={"q": "小作文", "offset": 20}, headers=h1).status_code == 200
+    assert client.get("/api/v1/search", params={"q": "小作文"}, headers=h2).status_code == 200
+    assert client.get("/api/v1/search", params={"q": "绝对搜不到的外星词"}, headers=h1).status_code == 200
+
+    hot_resp = client.get("/api/v1/hot-searches", params={"period": "7d", "limit": 10})
+    assert hot_resp.status_code == 200
+    hot_data = hot_resp.json()
+    assert hot_data["period"] == "7d"
+    assert len(hot_data["items"]) == 1
+    assert hot_data["items"][0]["keyword"] == "小作文"
+    assert hot_data["items"][0]["count"] == 2
+    assert hot_data["items"][0]["badge"] == "热"
+
+    st = client.get("/api/v1/stats").json()
+    assert "hot_searches" in st
+    assert len(st["hot_searches"]) == 1
+    assert st["hot_searches"][0]["keyword"] == "小作文"
+
+

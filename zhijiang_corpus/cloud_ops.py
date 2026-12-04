@@ -838,7 +838,7 @@ def backfill_cloud_metrics(
         v = info.get("visitors") or {}
         log_cb(
             f"✅ 扫描 {len(info.get('files_scanned') or [])} 个 Nginx 日志文件（{info.get('lines_scanned', 0):,} 行），"
-            f"命中真实首页访问 {info.get('hits_matched', 0):,} 次。"
+            f"命中首页访问 {info.get('hits_matched', 0):,} 次，有效热搜 {info.get('hot_terms_imported', 0):,} 词。"
         )
         log_cb(
             f"✅ 历史访问统计已补齐：累计访客 {v.get('total_uv', 0):,} 人（今日 {v.get('today_uv', 0):,}），"

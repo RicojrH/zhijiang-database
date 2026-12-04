@@ -50,6 +50,9 @@
     pageLimit: 20,
     hasSearched: false,
     announcementsExpanded: false,
+    hotPeriod: "7d",
+    hotCache: { today: null, "7d": null, all: null },
+    hotLoading: false,
     members: [],
     stats: null,
     site: {
@@ -461,7 +464,11 @@
 
       renderAnnouncements(st.announcements);
       renderVisitorMetrics(st.visitors);
+      if (Array.isArray(st.hot_searches) && state.hotCache["7d"] === null) {
+        state.hotCache["7d"] = st.hot_searches;
+      }
     }
+    renderHotBoard();
 
     const byUpMap = {};
     if (st && st.by_up) {
@@ -512,11 +519,184 @@
     )).join("");
     $("hotTags").querySelectorAll(".hot-tag").forEach((tag) => {
       tag.addEventListener("click", () => {
-        $("qInput").value = tag.dataset.kw || "";
-        syncClearBtn();
-        runSearch(1, false);
+        triggerHotKeywordSearch(tag.dataset.kw || "");
       });
     });
+  }
+
+  function triggerHotKeywordSearch(kw) {
+    const clean = String(kw || "").trim();
+    if (!clean) return;
+    hideSearchHotDropdown();
+    $("qInput").value = clean;
+    syncClearBtn();
+    runSearch(1, false);
+  }
+
+  function getHotItemsForDropdown() {
+    const seven = state.hotCache["7d"];
+    if (Array.isArray(seven) && seven.length > 0) {
+      return { mode: "real", label: "大家都在搜 · 近7天热搜", items: seven.slice(0, 8) };
+    }
+    const all = state.hotCache.all;
+    if (Array.isArray(all) && all.length > 0) {
+      return { mode: "real", label: "大家都在搜 · 总榜热搜", items: all.slice(0, 8) };
+    }
+    const fallback = (CFG.HOT_KEYWORDS || []).slice(0, 8).map((kw, idx) => ({
+      rank: idx + 1,
+      keyword: kw,
+      count: 0,
+      badge: ""
+    }));
+    return { mode: "fallback", label: "热门梗词快捷检索", items: fallback };
+  }
+
+  function renderHotBoard() {
+    const grid = $("hotRankGrid");
+    const tabsWrap = $("hotPeriodTabs");
+    if (!grid) return;
+
+    if (tabsWrap) {
+      tabsWrap.querySelectorAll(".hot-period-tab").forEach((btn) => {
+        const active = btn.dataset.period === state.hotPeriod;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+      });
+    }
+
+    const items = state.hotCache[state.hotPeriod];
+    if (state.hotLoading && items === null) {
+      grid.style.removeProperty("--hot-rows");
+      grid.innerHTML = `<div class="hot-rank-empty">正在加载热搜榜…</div>`;
+      return;
+    }
+
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) {
+      grid.style.removeProperty("--hot-rows");
+      const emptyHint = state.hotPeriod === "today"
+        ? "今日暂无热搜记录，可切换「近7天」或「总榜」，或搜索任意台词开启今日榜单"
+        : "暂无热搜记录，搜一个台词或热梗即可实时计入榜单";
+      grid.innerHTML = `<div class="hot-rank-empty">${emptyHint}</div>`;
+      return;
+    }
+
+    const rowsPerCol = Math.max(1, Math.ceil(list.length / 2));
+    grid.style.setProperty("--hot-rows", String(rowsPerCol));
+    grid.innerHTML = list.map((it, idx) => {
+      const rank = Number(it.rank || idx + 1);
+      const rankCls = rank <= 3 ? `rank-${rank}` : "";
+      const badgeHtml = it.badge === "热"
+        ? `<span class="hot-rank-badge is-hot">热</span>`
+        : (it.badge === "新" ? `<span class="hot-rank-badge is-new">新</span>` : "");
+      const countText = Number(it.count || 0) > 0 ? `${formatNumber(it.count)} 次` : "";
+      const hitTitle = Number(it.hit_count || 0) > 0
+        ? `点击检索「${it.keyword}」（约命中 ${formatNumber(it.hit_count)} 条字幕）`
+        : `点击检索「${it.keyword}」`;
+      return `
+        <button type="button" class="hot-rank-item" data-kw="${esc(it.keyword)}" title="${esc(hitTitle)}">
+          <span class="hot-rank-num ${rankCls}">${rank}</span>
+          <span class="hot-rank-kw">${esc(it.keyword)}</span>
+          ${badgeHtml}
+          <span class="hot-rank-count">${esc(countText)}</span>
+        </button>
+      `;
+    }).join("");
+
+    grid.querySelectorAll(".hot-rank-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        triggerHotKeywordSearch(btn.dataset.kw || "");
+      });
+    });
+  }
+
+  function renderSearchHotDropdown() {
+    const dd = $("searchHotDropdown");
+    if (!dd) return;
+    const payload = getHotItemsForDropdown();
+    if (!payload.items.length) {
+      dd.classList.add("hidden");
+      return;
+    }
+    const itemsHtml = payload.items.map((it, idx) => {
+      const rank = Number(it.rank || idx + 1);
+      const rankCls = rank <= 3 ? `rank-${rank}` : "";
+      const badgeHtml = it.badge === "热"
+        ? `<span class="hot-rank-badge is-hot">热</span>`
+        : (it.badge === "新" ? `<span class="hot-rank-badge is-new">新</span>` : "");
+      const countHtml = payload.mode === "real" && Number(it.count || 0) > 0
+        ? `<span class="search-hot-dd-count">${formatNumber(it.count)}</span>`
+        : "";
+      return `
+        <button type="button" class="search-hot-dd-item" role="option" data-kw="${esc(it.keyword)}">
+          <span class="hot-rank-num ${rankCls}">${rank}</span>
+          <span class="search-hot-dd-kw">${esc(it.keyword)}</span>
+          ${badgeHtml}
+          ${countHtml}
+        </button>
+      `;
+    }).join("");
+
+    dd.innerHTML = `
+      <div class="search-hot-dd-head">
+        <span class="search-hot-dd-title">${esc(payload.label)}</span>
+        <span>点击直接检索</span>
+      </div>
+      <div class="search-hot-dd-grid">${itemsHtml}</div>
+    `;
+    dd.querySelectorAll(".search-hot-dd-item").forEach((btn) => {
+      btn.addEventListener("mousedown", (e) => {
+        // 阻止 input blur 先关闭菜单
+        e.preventDefault();
+        triggerHotKeywordSearch(btn.dataset.kw || "");
+      });
+    });
+  }
+
+  function showSearchHotDropdown() {
+    const dd = $("searchHotDropdown");
+    const input = $("qInput");
+    if (!dd || !input) return;
+    if (input.value.trim()) {
+      dd.classList.add("hidden");
+      return;
+    }
+    renderSearchHotDropdown();
+    if (dd.innerHTML.trim()) {
+      dd.classList.remove("hidden");
+    }
+  }
+
+  function hideSearchHotDropdown() {
+    const dd = $("searchHotDropdown");
+    if (dd) dd.classList.add("hidden");
+  }
+
+  async function loadHotSearches(period, force) {
+    const p = ["today", "7d", "all"].includes(period) ? period : "7d";
+    state.hotPeriod = p;
+    if (!force && Array.isArray(state.hotCache[p])) {
+      renderHotBoard();
+      return;
+    }
+    state.hotLoading = true;
+    renderHotBoard();
+    try {
+      const r = await fetch(`${API_BASE}/api/v1/hot-searches?period=${encodeURIComponent(p)}&limit=10`, {
+        cache: "no-store"
+      });
+      if (r.ok) {
+        const data = await r.json();
+        state.hotCache[p] = Array.isArray(data.items) ? data.items : [];
+      } else if (state.hotCache[p] === null) {
+        state.hotCache[p] = [];
+      }
+    } catch (err) {
+      if (state.hotCache[p] === null) state.hotCache[p] = [];
+    } finally {
+      state.hotLoading = false;
+      renderHotBoard();
+    }
   }
 
   function buildPageNumbers(current, total) {
@@ -891,8 +1071,14 @@
       const sRes = await fetch(`${API_BASE}/api/v1/stats`, { cache: "no-store" });
       if (sRes.ok) {
         state.stats = await sRes.json();
+        if (Array.isArray(state.stats.hot_searches)) {
+          state.hotCache["7d"] = state.stats.hot_searches;
+        }
         renderLandingStatsAndCards();
         updateSearchPlaceholder();
+      }
+      if (state.hotPeriod !== "7d") {
+        loadHotSearches(state.hotPeriod, true);
       }
     } catch (err) {
       // 忽略后台静默刷新失败
@@ -941,6 +1127,7 @@
 
     $("searchForm").addEventListener("submit", (e) => {
       e.preventDefault();
+      hideSearchHotDropdown();
       if (!hasActiveQueryCondition()) {
         $("qInput").focus();
         return;
@@ -948,13 +1135,32 @@
       runSearch(1, false);
     });
 
-    $("qInput").addEventListener("input", syncClearBtn);
+    $("qInput").addEventListener("input", () => {
+      syncClearBtn();
+      if ($("qInput").value.trim()) {
+        hideSearchHotDropdown();
+      } else {
+        showSearchHotDropdown();
+      }
+    });
+    $("qInput").addEventListener("focus", showSearchHotDropdown);
+    $("qInput").addEventListener("click", showSearchHotDropdown);
     $("clearInputBtn").addEventListener("click", () => {
       $("qInput").value = "";
       syncClearBtn();
       $("qInput").focus();
       if (!hasActiveQueryCondition()) showLandingMode();
+      showSearchHotDropdown();
     });
+
+    const hotTabs = $("hotPeriodTabs");
+    if (hotTabs) {
+      hotTabs.querySelectorAll(".hot-period-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          loadHotSearches(tab.dataset.period || "7d", true);
+        });
+      });
+    }
 
     $("resetBtn").addEventListener("click", resetAll);
     $("brandHome").addEventListener("click", resetAll);
@@ -1015,6 +1221,7 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
+      hideSearchHotDropdown();
       if (qaModal && !qaModal.classList.contains("hidden")) closeQaModal();
       if ($("aboutModal") && !$("aboutModal").classList.contains("hidden")) closeModal();
     });
@@ -1039,10 +1246,14 @@
       // 后端不可达时保留默认成员卡片
     }
 
-    document.addEventListener("click", () => {
+    document.addEventListener("click", (e) => {
       document.querySelectorAll(".badge-source.tip-open").forEach((el) => {
         el.classList.remove("tip-open");
       });
+      const shell = $("qInput") ? $("qInput").closest(".input-shell") : null;
+      if (shell && e.target && !shell.contains(e.target)) {
+        hideSearchHotDropdown();
+      }
     });
 
     document.addEventListener("visibilitychange", () => {
