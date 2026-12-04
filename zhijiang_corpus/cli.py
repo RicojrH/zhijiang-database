@@ -532,6 +532,7 @@ def cmd_run_voiceprint(args: argparse.Namespace) -> int:
 def cmd_backfill_metrics(args: argparse.Namespace) -> int:
     cfg = load_config(db_path=args.db)
     metrics_db = SiteMetricsDB(cfg.db_path.parent / "site_metrics.db")
+    rebuild = bool(getattr(args, "rebuild_visitors", False))
     if cfg.db_path.exists():
         from .search import SearchService
 
@@ -541,9 +542,13 @@ def cmd_backfill_metrics(args: argparse.Namespace) -> int:
             res = metrics_db.import_nginx_access_logs(
                 log_dir=args.log_dir,
                 search_hit_checker=lambda term: 1 if svc.has_any_hit(term, fuzzy=True, conn=conn) else 0,
+                rebuild_visitors=rebuild,
             )
     else:
-        res = metrics_db.import_nginx_access_logs(log_dir=args.log_dir)
+        res = metrics_db.import_nginx_access_logs(
+            log_dir=args.log_dir,
+            rebuild_visitors=rebuild,
+        )
     _print_json(res)
     return 0
 
@@ -820,8 +825,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_vp.add_argument("--force", action="store_true", help="强制重跑已标注分 P")
     p_vp.set_defaults(func=cmd_run_voiceprint)
 
-    p_bmetrics = sub.add_parser("backfill-metrics", help="从 Nginx access.log* 幂等补回历史真实访问人数（UV/PV）")
+    p_bmetrics = sub.add_parser("backfill-metrics", help="从 Nginx access.log* 幂等补回历史真实访问人数（UV/PV）与热搜榜")
     p_bmetrics.add_argument("--log-dir", default="/var/log/nginx", help="Nginx 日志目录（默认 /var/log/nginx）")
+    p_bmetrics.add_argument(
+        "--rebuild-visitors",
+        action="store_true",
+        help="清空旧访客表并仅按 JS 验证过的真实浏览器日志重建 UV/PV（剔除伪装 UA 的裸扫爬虫）",
+    )
     p_bmetrics.set_defaults(func=cmd_backfill_metrics)
 
     p_serve = sub.add_parser("serve", help="启动后端 API 服务（默认本地含调试台，--public-only 为公网只读模式）")

@@ -341,15 +341,19 @@ def test_fastapi_endpoints_public_and_admin_separation(tmp_path: Path) -> None:
     ng_dir.mkdir()
     (ng_dir / "access.log").write_text(
         '198.51.100.1 - - [26/Nov/2026:12:00:00 +0000] "GET / HTTP/2.0" 200 4096 "-" "Mozilla/5.0 Chrome/120"\n'
+        '198.51.100.1 - - [26/Nov/2026:12:00:01 +0000] "GET /api/v1/members HTTP/2.0" 200 500 "-" "Mozilla/5.0 Chrome/120"\n'
         '198.51.100.1 - - [26/Nov/2026:12:05:00 +0000] "GET / HTTP/2.0" 200 4096 "-" "Mozilla/5.0 Chrome/120"\n'
         '198.51.100.2 - - [26/Nov/2026:13:00:00 +0000] "GET / HTTP/2.0" 200 4096 "-" "Mozilla/5.0 Safari/605"\n'
+        '198.51.100.2 - - [26/Nov/2026:13:00:01 +0000] "GET /api/v1/stats?track=1 HTTP/2.0" 200 500 "-" "Mozilla/5.0 Safari/605"\n'
         '198.51.100.3 - - [26/Nov/2026:13:10:00 +0000] "GET /api/v1/stats HTTP/2.0" 200 500 "-" "Mozilla/5.0"\n'
-        '198.51.100.4 - - [26/Nov/2026:13:20:00 +0000] "GET / HTTP/2.0" 200 4096 "-" "Googlebot/2.1"\n',
+        '198.51.100.4 - - [26/Nov/2026:13:20:00 +0000] "GET / HTTP/2.0" 200 4096 "-" "Googlebot/2.1"\n'
+        '198.51.100.5 - - [26/Nov/2026:13:25:00 +0000] "GET / HTTP/2.0" 200 4096 "-" "Mozilla/5.0 Chrome/120"\n',
         encoding="utf-8",
     )
     mdb = SiteMetricsDB(tmp_path / "ng_metrics.db")
     bf1 = mdb.import_nginx_access_logs(log_dir=ng_dir)
     assert bf1["hits_matched"] == 3
+    assert bf1["scanners_filtered"] == 1
     assert bf1["visitors"]["total_uv"] == 2
     assert bf1["visitors"]["total_pv"] == 3
     # 重复执行一次必须幂等，不翻倍

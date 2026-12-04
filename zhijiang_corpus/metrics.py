@@ -411,8 +411,13 @@ class SiteMetricsDB:
         *,
         search_hit_checker: Optional[Callable[[str], int]] = None,
         blocklist: Optional[Iterable[str]] = None,
+        rebuild_visitors: bool = False,
     ) -> Dict[str, Any]:
-        """幂等解析 Nginx access.log* 中的真实首页访问记录与热搜检索记录，补回上线以来的历史 UV/PV 与热搜榜."""
+        """幂等解析 Nginx access.log* 中的真实首页访问记录与热搜检索记录，补回上线以来的历史 UV/PV 与热搜榜.
+
+        防扫描器净化：仅将实际执行过前端 JS（调用过任意 /api/v1/* 接口）的访客计入 UV/PV，
+        自动剔除伪装成 Chrome/Safari UA 仅裸扫 GET / 的公网扫描器。
+        """
         files: List[Path] = []
         if log_files is not None:
             files = [Path(p) for p in log_files if Path(p).exists()]
@@ -425,15 +430,15 @@ class SiteMetricsDB:
                     if p.is_file() and p.name.startswith("access.log")
                 )
 
-        daily_pv_counts: Dict[str, int] = {}
-        daily_uv_sets: Dict[str, set[str]] = {}
-        visitor_seen: Dict[str, Tuple[str, str]] = {}
+        # 记录所有请求过 /api/v1/* 的真实浏览器访客哈希，用来甄别裸扫 GET / 的伪装浏览器扫描器
+        js_verified_visitors: set[str] = set()
+        root_events: List[Tuple[str, str, str]] = []  # (day, ts_utc, vhash)
+        track_events: List[Tuple[str, str, str]] = []  # (day, ts_utc, vhash)
         # 热搜回灌聚合：(day, term_key) -> set(visitor_hash)，以及 display_term / last_ts
         daily_search_visitors: Dict[Tuple[str, str], set[str]] = {}
         search_meta: Dict[Tuple[str, str], Tuple[str, str]] = {}
         term_display_latest: Dict[str, str] = {}
         lines_scanned = 0
-        hits_matched = 0
         search_hits_matched = 0
 
         for fp in files:
@@ -458,7 +463,8 @@ class SiteMetricsDB:
                     raw_path = m.group("path")
                     split_url = urlsplit(raw_path)
                     path_only = split_url.path
-                    if path_only not in ("/", "/api/v1/search"):
+                    is_api = path_only.startswith("/api/v1/")
+                    if path_only != "/" and not is_api:
                         continue
                     ua = m.group("ua")
                     if not ua or ua == "-" or self.is_bot(ua):
@@ -472,15 +478,15 @@ class SiteMetricsDB:
                     ts_utc = dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                     vhash = self._hash_visitor(m.group("ip"), ua)
 
+                    if is_api:
+                        js_verified_visitors.add(vhash)
+
                     if path_only == "/":
-                        hits_matched += 1
-                        daily_pv_counts[day] = daily_pv_counts.get(day, 0) + 1
-                        daily_uv_sets.setdefault(day, set()).add(vhash)
-                        prev = visitor_seen.get(vhash)
-                        if prev is None:
-                            visitor_seen[vhash] = (ts_utc, ts_utc)
-                        else:
-                            visitor_seen[vhash] = (min(prev[0], ts_utc), max(prev[1], ts_utc))
+                        root_events.append((day, ts_utc, vhash))
+                    elif path_only == "/api/v1/stats" and split_url.query:
+                        qs = parse_qs(split_url.query, keep_blank_values=False)
+                        if (qs.get("track") or [""])[0].strip().lower() in ("1", "true", "yes"):
+                            track_events.append((day, ts_utc, vhash))
                     elif path_only == "/api/v1/search" and status == 200 and split_url.query:
                         qs = parse_qs(split_url.query, keep_blank_values=False)
                         off_vals = qs.get("offset")
@@ -503,6 +509,35 @@ class SiteMetricsDB:
                             search_meta[key] = (display_term, ts_utc)
                         term_display_latest[term_key] = display_term
 
+        # 仅保留真正执行过 JS（调用过 /api/v1/*）的真实访客事件，彻底排除裸扫 GET / 的伪装扫描器
+        daily_root_pv: Dict[str, int] = {}
+        daily_track_pv: Dict[str, int] = {}
+        daily_uv_sets: Dict[str, set[str]] = {}
+        visitor_seen: Dict[str, Tuple[str, str]] = {}
+        scanners_filtered = 0
+
+        for day, ts_utc, vhash in root_events:
+            if vhash not in js_verified_visitors:
+                scanners_filtered += 1
+                continue
+            daily_root_pv[day] = daily_root_pv.get(day, 0) + 1
+            daily_uv_sets.setdefault(day, set()).add(vhash)
+            prev = visitor_seen.get(vhash)
+            visitor_seen[vhash] = (ts_utc, ts_utc) if prev is None else (min(prev[0], ts_utc), max(prev[1], ts_utc))
+
+        for day, ts_utc, vhash in track_events:
+            daily_track_pv[day] = daily_track_pv.get(day, 0) + 1
+            daily_uv_sets.setdefault(day, set()).add(vhash)
+            prev = visitor_seen.get(vhash)
+            visitor_seen[vhash] = (ts_utc, ts_utc) if prev is None else (min(prev[0], ts_utc), max(prev[1], ts_utc))
+
+        all_days = set(daily_root_pv.keys()) | set(daily_track_pv.keys())
+        daily_pv_counts: Dict[str, int] = {
+            day: max(daily_root_pv.get(day, 0), daily_track_pv.get(day, 0))
+            for day in all_days
+        }
+        hits_matched = sum(daily_pv_counts.values())
+
         # 如提供字幕库命中校验回调，按唯一词条缓存校验，仅回灌实际命中字幕 > 0 的有效热词
         valid_term_hits: Dict[str, int] = {}
         if search_hit_checker is not None:
@@ -521,6 +556,10 @@ class SiteMetricsDB:
         hot_terms_imported = 0
         conn = self._connect()
         try:
+            if rebuild_visitors:
+                conn.execute("DELETE FROM daily_pv")
+                conn.execute("DELETE FROM daily_visitors")
+                conn.execute("DELETE FROM all_visitors")
             for day, pv in daily_pv_counts.items():
                 # 幂等写入：保留已有计数与 Nginx 日志计数中的较大值，重复回灌绝不虚增
                 conn.execute(
@@ -591,6 +630,7 @@ class SiteMetricsDB:
             "files_scanned": [str(f) for f in files],
             "lines_scanned": lines_scanned,
             "hits_matched": hits_matched,
+            "scanners_filtered": scanners_filtered,
             "search_hits_matched": search_hits_matched,
             "hot_terms_imported": hot_terms_imported,
             "days_found": sorted(daily_pv_counts.keys()),
