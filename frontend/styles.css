@@ -1798,6 +1798,11 @@ mark {
   background: var(--m-bg, var(--accent-bg));
 }
 
+/* 唤起 App 按钮仅在移动端展示，桌面端隐藏 */
+.act-app-link {
+  display: none;
+}
+
 .ctx-drawer {
   margin-top: 10px;
   padding: 12px 14px;
@@ -2516,6 +2521,9 @@ mark {
   .badge {
     font-size: 11px;
     padding: 2px 7px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .badge-source {
     position: static;
@@ -2544,20 +2552,30 @@ mark {
     font-size: 12px;
     line-height: 1.45;
   }
+  /* 手机端 2×2 宽按钮网格：前后上下文/复制链接 + B站原片/唤起App，绝不溢出 */
   .hit-actions {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
   .act-link {
+    min-width: 0;
     justify-content: center;
-    min-height: 35px;
-    padding: 4px 6px;
+    min-height: 36px;
+    padding: 4px 8px;
     border-radius: 8px;
     background: var(--control-bg);
     border: 1px solid var(--border);
     font-size: 12px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .act-app-link {
+    display: inline-flex;
+    background: var(--m-bg, var(--accent-bg));
+    border-color: color-mix(in srgb, var(--m-color, var(--accent)) 38%, transparent);
+    color: var(--m-ink, var(--accent-ink));
   }
   .ctx-drawer {
     padding: 10px 11px;
@@ -2616,12 +2634,6 @@ mark {
   }
   .member-grid {
     grid-template-columns: 1fr;
-  }
-  .hit-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .hit-actions a.act-link {
-    grid-column: 1 / -1;
   }
 }
 

@@ -328,6 +328,61 @@
     return window.innerWidth <= 640;
   }
 
+  function isMobileDevice() {
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") || isMobileViewport();
+  }
+
+  function formatShortHms(secVal) {
+    const total = Math.max(0, Math.floor(Number(secVal || 0)));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  }
+
+  function buildJumpLinks(it) {
+    const sec = Math.max(0, Math.floor(Number(it.start_sec || 0)));
+    const page = Number(it.page || 1);
+    const qs = page > 1 ? `p=${page}&t=${sec}` : `t=${sec}`;
+    const desktopUrl = it.jump_url || `https://www.bilibili.com/video/${it.bvid}/?${qs}`;
+    const mobileWebUrl = `https://m.bilibili.com/video/${it.bvid}?${qs}`;
+    const appUrl = `bilibili://video/${it.bvid}?${qs}&start_progress=${sec * 1000}`;
+    return {
+      href: isMobileDevice() ? mobileWebUrl : desktopUrl,
+      copyUrl: desktopUrl,
+      appUrl,
+      shortHms: formatShortHms(it.start_sec)
+    };
+  }
+
+  function copyTextSafe(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(() => fallbackCopyText(text));
+    }
+    return fallbackCopyText(text);
+  }
+
+  function fallbackCopyText(text) {
+    return new Promise((resolve, reject) => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        if (ok) resolve();
+        else reject(new Error("copy failed"));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
   function updateMobileFilterBadge() {
     const toggleBtn = $("mobileFilterToggle");
     const badgeEl = $("mobileFilterBadge");
@@ -956,6 +1011,7 @@
               <span class="source-popover" role="tooltip">${esc(tip)}</span>
             </span>`;
         }
+        const links = buildJumpLinks(it);
         return `
           <article class="hit-card" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};">
             <div class="hit-meta">
@@ -979,12 +1035,16 @@
                   data-id="${it.id}" data-bvid="${esc(it.bvid)}" data-page="${it.page}" data-start="${it.start_sec}">
                   前后上下文
                 </button>
-                <button type="button" class="act-link copy-btn" data-copy="${esc(it.jump_url)}">
+                <button type="button" class="act-link copy-btn" data-copy="${esc(links.copyUrl)}">
                   复制链接
                 </button>
-                <a class="act-link" href="${esc(it.jump_url)}" target="_blank" rel="noopener noreferrer"
+                <a class="act-link act-web-link" href="${esc(links.href)}" target="_blank" rel="noopener noreferrer"
                   title="打开 B 站原视频，若播放器恢复历史进度可手动拖至 ${esc(it.start_hms)}">
-                  B站原片 (${esc(it.start_hms)}) ↗
+                  B站原片 (${esc(links.shortHms)}) ↗
+                </a>
+                <a class="act-link act-app-link" href="${esc(links.appUrl)}"
+                  title="直接唤起哔哩哔哩 App 打开该视频（如未自动定位进度可手动拖至 ${esc(links.shortHms)}）">
+                  唤起B站App ↗
                 </a>
               </div>
             </div>
@@ -1006,9 +1066,13 @@
 
       $("hitList").querySelectorAll(".copy-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
-          navigator.clipboard.writeText(btn.dataset.copy || "").then(() => {
+          copyTextSafe(btn.dataset.copy || "").then(() => {
             const orig = btn.textContent;
             btn.textContent = "已复制";
+            setTimeout(() => { btn.textContent = orig; }, 1200);
+          }).catch(() => {
+            const orig = btn.textContent;
+            btn.textContent = "复制失败";
             setTimeout(() => { btn.textContent = orig; }, 1200);
           });
         });
