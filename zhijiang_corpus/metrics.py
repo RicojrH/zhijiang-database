@@ -146,6 +146,10 @@ class SiteMetricsDB:
                     visit_date TEXT PRIMARY KEY,
                     pv INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS daily_searches (
+                    search_date TEXT PRIMARY KEY,
+                    searches INTEGER NOT NULL DEFAULT 0
+                );
                 CREATE TABLE IF NOT EXISTS daily_visitors (
                     visit_date TEXT NOT NULL,
                     visitor_hash TEXT NOT NULL,
@@ -208,11 +212,21 @@ class SiteMetricsDB:
             (today,),
         ).fetchone()
         today_pv = int(row_pv[0] or 0) if row_pv else 0
+        total_searches = int(
+            conn.execute("SELECT COALESCE(SUM(searches), 0) FROM daily_searches").fetchone()[0] or 0
+        )
+        row_s = conn.execute(
+            "SELECT searches FROM daily_searches WHERE search_date = ?",
+            (today,),
+        ).fetchone()
+        today_searches = int(row_s[0] or 0) if row_s else 0
         return {
             "total_uv": total_uv,
             "total_pv": total_pv,
             "today_uv": today_uv,
             "today_pv": today_pv,
+            "total_searches": total_searches,
+            "today_searches": today_searches,
         }
 
     def get_summary(self) -> Dict[str, int]:
@@ -263,44 +277,57 @@ class SiteMetricsDB:
         hit_count: int = 0,
         search_date: Optional[str] = None,
         blocklist: Optional[Iterable[str]] = None,
+        count_total: bool = True,
     ) -> bool:
-        """记录一次有效检索热词（仅命中字幕>0、非爬虫、且同一访客同词当日仅计 1 次防刷）."""
-        if int(hit_count or 0) <= 0 or self.is_bot(user_agent):
+        """记录一次真实检索（累加总检索次数，并对命中字幕>0的合规词按访客每日去重计入热搜榜）."""
+        if self.is_bot(user_agent):
             return False
-        norm = normalize_hot_search_term(raw_query, blocklist=blocklist)
-        if norm is None:
-            return False
-        term_key, display_term = norm
         day = search_date or _today_cst()
+        norm = normalize_hot_search_term(raw_query, blocklist=blocklist) if int(hit_count or 0) > 0 else None
+
+        if not count_total and norm is None:
+            return False
+
         vhash = self._hash_visitor(client_ip, user_agent)
         now = _now_utc()
 
         conn = self._connect()
         try:
-            cur = conn.execute(
-                """
-                INSERT OR IGNORE INTO daily_search_dedup (search_date, term_key, visitor_hash)
-                VALUES (?, ?, ?)
-                """,
-                (day, term_key, vhash),
-            )
-            if cur.rowcount <= 0:
-                return False
-            conn.execute(
-                """
-                INSERT INTO daily_search_terms (
-                    search_date, term_key, display_term, count, last_hit_count, last_searched_at
-                ) VALUES (?, ?, ?, 1, ?, ?)
-                ON CONFLICT(search_date, term_key) DO UPDATE SET
-                    count = count + 1,
-                    display_term = excluded.display_term,
-                    last_hit_count = excluded.last_hit_count,
-                    last_searched_at = excluded.last_searched_at
-                """,
-                (day, term_key, display_term, int(hit_count), now),
-            )
+            if count_total:
+                conn.execute(
+                    """
+                    INSERT INTO daily_searches (search_date, searches) VALUES (?, 1)
+                    ON CONFLICT(search_date) DO UPDATE SET searches = searches + 1
+                    """,
+                    (day,),
+                )
+            hot_recorded = False
+            if norm is not None:
+                term_key, display_term = norm
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO daily_search_dedup (search_date, term_key, visitor_hash)
+                    VALUES (?, ?, ?)
+                    """,
+                    (day, term_key, vhash),
+                )
+                if cur.rowcount > 0:
+                    conn.execute(
+                        """
+                        INSERT INTO daily_search_terms (
+                            search_date, term_key, display_term, count, last_hit_count, last_searched_at
+                        ) VALUES (?, ?, ?, 1, ?, ?)
+                        ON CONFLICT(search_date, term_key) DO UPDATE SET
+                            count = count + 1,
+                            display_term = excluded.display_term,
+                            last_hit_count = excluded.last_hit_count,
+                            last_searched_at = excluded.last_searched_at
+                        """,
+                        (day, term_key, display_term, int(hit_count), now),
+                    )
+                    hot_recorded = True
             conn.commit()
-            return True
+            return hot_recorded
         finally:
             conn.close()
 
@@ -435,6 +462,7 @@ class SiteMetricsDB:
         root_events: List[Tuple[str, str, str]] = []  # (day, ts_utc, vhash)
         track_events: List[Tuple[str, str, str]] = []  # (day, ts_utc, vhash)
         # 热搜回灌聚合：(day, term_key) -> set(visitor_hash)，以及 display_term / last_ts
+        daily_search_totals: Dict[str, int] = {}
         daily_search_visitors: Dict[Tuple[str, str], set[str]] = {}
         search_meta: Dict[Tuple[str, str], Tuple[str, str]] = {}
         term_display_latest: Dict[str, str] = {}
@@ -493,6 +521,14 @@ class SiteMetricsDB:
                         if off_vals and str(off_vals[0]).strip() not in ("", "0"):
                             continue
                         q_vals = qs.get("q")
+                        bvid_vals = qs.get("bvid")
+                        has_query_param = bool(
+                            (q_vals and str(q_vals[0]).strip())
+                            or (bvid_vals and str(bvid_vals[0]).strip())
+                        )
+                        if not has_query_param:
+                            continue
+                        daily_search_totals[day] = daily_search_totals.get(day, 0) + 1
                         if not q_vals:
                             continue
                         norm = normalize_hot_search_term(q_vals[0], blocklist=blocklist)
@@ -568,6 +604,14 @@ class SiteMetricsDB:
                     ON CONFLICT(visit_date) DO UPDATE SET pv = MAX(pv, excluded.pv)
                     """,
                     (day, pv),
+                )
+            for day, scnt in daily_search_totals.items():
+                conn.execute(
+                    """
+                    INSERT INTO daily_searches (search_date, searches) VALUES (?, ?)
+                    ON CONFLICT(search_date) DO UPDATE SET searches = MAX(searches, excluded.searches)
+                    """,
+                    (day, scnt),
                 )
             for day, hashes in daily_uv_sets.items():
                 conn.executemany(

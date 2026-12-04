@@ -1541,5 +1541,8 @@ def test_hot_searches_recording_dedup_blocklist_and_nginx_backfill(tmp_path: Pat
     assert "hot_searches" in st
     assert len(st["hot_searches"]) == 1
     assert st["hot_searches"][0]["keyword"] == "小作文"
+    # 3 次 offset=0 检索（2 次小作文 + 1 次无命中外星词），offset=20 翻页不计入总检索次数
+    assert st["visitors"]["total_searches"] == 3
+    assert st["visitors"]["today_searches"] == 3
 
 

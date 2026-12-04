@@ -133,7 +133,14 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
             else:
                 visitors = metrics_db.get_summary()
         except Exception:
-            visitors = {"total_uv": 0, "total_pv": 0, "today_uv": 0, "today_pv": 0}
+            visitors = {
+                "total_uv": 0,
+                "total_pv": 0,
+                "today_uv": 0,
+                "today_pv": 0,
+                "total_searches": 0,
+                "today_searches": 0,
+            }
         try:
             hot_items = metrics_db.get_hot_searches(period="7d", limit=10).get("items", [])
         except Exception:
@@ -208,18 +215,18 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
             offset=offset,
         )
         result = search_svc.search(req)
-        if q.strip() and offset == 0:
+        if offset == 0 and (q.strip() or (bvid and bvid.strip())):
             total_hits = int((result.get("pagination") or {}).get("total") or 0)
-            if total_hits > 0:
-                try:
-                    metrics_db.record_search(
-                        q,
-                        _extract_client_ip(request),
-                        request.headers.get("user-agent", ""),
-                        hit_count=total_hits,
-                    )
-                except Exception:
-                    pass
+            try:
+                metrics_db.record_search(
+                    q,
+                    _extract_client_ip(request),
+                    request.headers.get("user-agent", ""),
+                    hit_count=total_hits,
+                    count_total=True,
+                )
+            except Exception:
+                pass
         return result
 
     @router.get("/videos", summary="浏览已收录直播回放分 P 列表")

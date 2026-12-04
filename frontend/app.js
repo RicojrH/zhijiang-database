@@ -416,14 +416,18 @@
   function renderVisitorMetrics(v) {
     const el = $("footerVisitorStats");
     if (!el) return;
-    if (!v || (Number(v.total_uv || 0) <= 0 && Number(v.total_pv || 0) <= 0)) {
+    if (!v || (Number(v.total_uv || 0) <= 0 && Number(v.total_pv || 0) <= 0 && Number(v.total_searches || 0) <= 0)) {
       el.classList.add("hidden");
       return;
     }
     el.classList.remove("hidden");
+    const searchPart = Number(v.total_searches || 0) > 0
+      ? ` · 累计检索 <strong>${formatNumber(v.total_searches)}</strong> 次` +
+        (Number(v.today_searches || 0) > 0 ? `（今日 <strong>${formatNumber(v.today_searches)}</strong>）` : "")
+      : "";
     el.innerHTML =
       `<span class="footer-metrics-dot" aria-hidden="true"></span>` +
-      `<span>累计访客 <strong>${formatNumber(v.total_uv)}</strong> 人（今日 <strong>${formatNumber(v.today_uv)}</strong>）· 累计访问 <strong>${formatNumber(v.total_pv)}</strong> 次</span>`;
+      `<span>累计访客 <strong>${formatNumber(v.total_uv)}</strong> 人（今日 <strong>${formatNumber(v.today_uv)}</strong>）· 累计访问 <strong>${formatNumber(v.total_pv)}</strong> 次${searchPart}</span>`;
   }
 
   function renderLandingStatsAndCards() {
