@@ -694,6 +694,12 @@ body {
   width: 136px;
 }
 
+/* 桌面端透传子元素，保持原有单行筛选栏布局零变化 */
+.date-bvid-wrap,
+.filters-always-row {
+  display: contents;
+}
+
 /* 移动端筛选抽屉工具条（桌面端隐藏，零影响） */
 .mobile-filter-bar {
   display: none;
@@ -2210,99 +2216,146 @@ mark {
     gap: 6px;
     font-size: 13px;
   }
+  /* 直播间 / 发言人 / 场景均取消横向滑动，改为自然换行（两排紧凑排布） */
   .member-strip {
-    flex-wrap: nowrap;
-    overflow-x: auto;
+    flex-wrap: wrap;
+    overflow-x: visible;
     gap: 6px;
-    margin-top: 10px;
-    padding-bottom: 2px;
-    padding-right: 16px;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    mask-image: linear-gradient(to right, #000 90%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to right, #000 90%, transparent 100%);
+    margin-top: 11px;
+    padding: 0;
+    mask-image: none;
+    -webkit-mask-image: none;
   }
-  .member-strip::-webkit-scrollbar {
-    display: none;
+  .speaker-strip {
+    margin-top: 9px;
   }
   .strip-label {
-    font-size: 12px;
+    flex-basis: 100%;
+    font-size: 11.5px;
+    margin: 0 0 1px;
+    line-height: 1.3;
   }
   .member-chip {
     flex-shrink: 0;
-    min-height: 34px;
-    padding: 4px 11px;
-    font-size: 13px;
+    min-height: 31px;
+    padding: 3px 10px;
+    gap: 5px;
+    font-size: 12.5px;
+  }
+  .color-dot {
+    width: 7px;
+    height: 7px;
   }
   .strip-caveat-row {
     margin-top: 4px;
   }
-  .strip-caveat-room {
-    display: none;
-  }
   .scene-caveat {
-    font-size: 11.5px;
-    line-height: 1.45;
-  }
-  /* 移动端显示折叠筛选工具条，默认收起次级筛选释放首屏 */
-  .mobile-filter-bar {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    margin-top: 10px;
-  }
-  .advanced-filters-wrap {
-    display: none;
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px dashed var(--border);
-  }
-  .advanced-filters-wrap.is-open {
-    display: block;
-  }
-  .speaker-strip {
-    margin-top: 0;
+    font-size: 11px;
+    line-height: 1.4;
   }
   .scene-strip {
-    margin-top: 10px;
+    margin-top: 9px;
     gap: 6px;
   }
   .scene-chip {
-    min-height: 32px;
-    padding: 4px 10px;
-    font-size: 12.5px;
+    min-height: 30px;
+    padding: 3px 10px;
+    font-size: 12px;
   }
+  /* 排序 / 每页 / 同音扩展常驻展示（字号克制精简），仅日期与 BV 号收入折叠区 */
   .filters-bar {
     margin-top: 10px;
     padding-top: 10px;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     gap: 8px;
+    font-size: 12.5px;
+  }
+  .filters-always-row {
+    order: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+    gap: 7px;
+    align-items: center;
   }
   .filter-item {
     width: 100%;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
+    min-width: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
     font-size: 12px;
   }
-  .filter-item.filter-bvid,
-  .fuzzy-check {
-    grid-column: 1 / -1;
+  .filter-item > span {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .filter-item select,
   .filter-item input[type="date"],
   .filter-item input[type="text"] {
+    flex: 1;
+    min-width: 0;
     width: 100%;
-    max-width: none;
-    min-height: 38px;
-    font-size: 16px;
-    padding: 6px 9px;
+    max-width: 100%;
+    min-height: 34px;
+    padding: 4px 8px;
+    font-size: 12.5px;
+    line-height: 1.3;
   }
   .fuzzy-check {
-    min-height: 38px;
-    padding: 6px 10px;
+    grid-column: 1 / -1;
+    min-height: 34px;
+    padding: 4px 10px;
+    font-size: 12.5px;
     justify-content: flex-start;
+  }
+  .fuzzy-check input {
+    width: 14px;
+    height: 14px;
+  }
+  .mobile-filter-bar {
+    order: 2;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 0;
+  }
+  .mobile-filter-toggle {
+    min-height: 34px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+  }
+  .mobile-reset-btn {
+    min-height: 34px;
+    padding: 4px 12px;
+    font-size: 12.5px;
+  }
+  /* 日期与 BV 号折叠区：展开后三项各占一整行，彻底杜绝 iOS 日期选择框重叠 */
+  .date-bvid-wrap {
+    order: 3;
+    display: none;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+  }
+  .date-bvid-wrap.is-open {
+    display: flex;
+  }
+  .date-bvid-wrap .filter-item > span {
+    width: 56px;
+  }
+  .date-bvid-wrap input[type="date"],
+  .date-bvid-wrap input[type="text"] {
+    background: var(--surface);
+    font-size: 13px;
+    min-height: 34px;
+    -webkit-appearance: none;
+    appearance: none;
   }
   /* 首页总览区更紧凑 */
   .landing-board {

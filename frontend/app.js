@@ -333,14 +333,9 @@
     const badgeEl = $("mobileFilterBadge");
     if (!toggleBtn || !badgeEl) return;
     let count = 0;
-    count += state.selectedSpeakers.size;
-    count += state.selectedScenes.size;
     if ($("dateFrom") && $("dateFrom").value) count += 1;
     if ($("dateTo") && $("dateTo").value) count += 1;
     if ($("bvidFilter") && $("bvidFilter").value.trim()) count += 1;
-    if ($("sortFilter") && $("sortFilter").value !== "date_desc") count += 1;
-    if ($("pageSizeFilter") && $("pageSizeFilter").value !== "20") count += 1;
-    if ($("fuzzyToggle") && !$("fuzzyToggle").checked) count += 1;
 
     badgeEl.textContent = String(count);
     badgeEl.classList.toggle("hidden", count === 0);
@@ -348,7 +343,7 @@
   }
 
   function setMobileFiltersOpen(open) {
-    const wrap = $("advancedFiltersWrap");
+    const wrap = $("dateBvidWrap");
     const btn = $("mobileFilterToggle");
     if (!wrap || !btn) return;
     const isOpen = Boolean(open);
@@ -416,7 +411,7 @@
     }
 
     card.classList.remove("hidden");
-    const previewCount = 3;
+    const previewCount = isMobileViewport() ? 1 : 3;
     const expanded = state.announcementsExpanded;
     const visible = expanded ? list : list.slice(0, previewCount);
 
@@ -1223,7 +1218,7 @@
     }
     if ($("mobileFilterToggle")) {
       $("mobileFilterToggle").addEventListener("click", () => {
-        const wrap = $("advancedFiltersWrap");
+        const wrap = $("dateBvidWrap");
         setMobileFiltersOpen(!(wrap && wrap.classList.contains("is-open")));
       });
     }

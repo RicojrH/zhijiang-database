@@ -17,7 +17,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261204c" />
+  <link rel="stylesheet" href="./styles.css?v=20261204d" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -89,42 +89,28 @@
       </form>
 
       <div class="member-strip" id="memberStrip" role="group" aria-label="按直播间多选筛选"></div>
-      <div class="strip-caveat-row strip-caveat-room">
+      <div class="strip-caveat-row">
         <span class="scene-caveat">第三方录播补全的早期及缺失双播/团播/特别场次未区分所属直播间，筛选任意直播间时均会一并展示</span>
       </div>
 
-      <div class="mobile-filter-bar" id="mobileFilterBar">
-        <button type="button" class="mobile-filter-toggle" id="mobileFilterToggle" aria-expanded="false" aria-controls="advancedFiltersWrap">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="4" y1="6" x2="20" y2="6"></line>
-            <line x1="7" y1="12" x2="17" y2="12"></line>
-            <line x1="10" y1="18" x2="14" y2="18"></line>
-          </svg>
-          <span id="mobileFilterLabel">更多筛选（发言人 / 场景 / 日期）</span>
-          <span class="mobile-filter-badge hidden" id="mobileFilterBadge">0</span>
-          <span class="mobile-filter-caret" aria-hidden="true"></span>
-        </button>
-        <button type="button" class="mobile-reset-btn" id="mobileResetBtn">重置</button>
+      <div class="member-strip speaker-strip" id="speakerStrip" role="group" aria-label="按发言人多选筛选"></div>
+      <div class="strip-caveat-row">
+        <span class="scene-caveat">发言人识别由声纹识别实现，可能出现错误，单播默认发言人为本人</span>
       </div>
 
-      <div class="advanced-filters-wrap" id="advancedFiltersWrap">
-        <div class="member-strip speaker-strip" id="speakerStrip" role="group" aria-label="按发言人多选筛选"></div>
-        <div class="strip-caveat-row">
-          <span class="scene-caveat">发言人识别由声纹识别实现，可能出现错误，单播默认发言人为本人</span>
-        </div>
+      <div class="scene-strip" id="sceneStrip" role="group" aria-label="按场景多选筛选">
+        <span class="strip-label">场景（可多选）</span>
+        <button type="button" class="scene-chip active" data-scene="">全部场景</button>
+        <button type="button" class="scene-chip" data-scene="solo">单播</button>
+        <button type="button" class="scene-chip" data-scene="duo">双播</button>
+        <button type="button" class="scene-chip" data-scene="group">团播</button>
+        <button type="button" class="scene-chip" data-scene="special">特别场次</button>
+        <button type="button" class="scene-chip" data-scene="unknown">未标注</button>
+        <span class="scene-caveat">标签搜索未必准确，请酌情使用</span>
+      </div>
 
-        <div class="scene-strip" id="sceneStrip" role="group" aria-label="按场景多选筛选">
-          <span class="strip-label">场景（可多选）</span>
-          <button type="button" class="scene-chip active" data-scene="">全部场景</button>
-          <button type="button" class="scene-chip" data-scene="solo">单播</button>
-          <button type="button" class="scene-chip" data-scene="duo">双播</button>
-          <button type="button" class="scene-chip" data-scene="group">团播</button>
-          <button type="button" class="scene-chip" data-scene="special">特别场次</button>
-          <button type="button" class="scene-chip" data-scene="unknown">未标注</button>
-          <span class="scene-caveat">标签搜索未必准确，请酌情使用</span>
-        </div>
-
-        <div class="filters-bar">
+      <div class="filters-bar">
+        <div class="date-bvid-wrap" id="dateBvidWrap">
           <label class="filter-item filter-date">
             <span>起始日期</span>
             <input id="dateFrom" type="date" />
@@ -139,8 +125,10 @@
             <span>BV号</span>
             <input id="bvidFilter" type="text" placeholder="限定单个 BV1..." />
           </label>
+        </div>
 
-          <label class="filter-item filter-select">
+        <div class="filters-always-row">
+          <label class="filter-item filter-sort">
             <span>排序</span>
             <select id="sortFilter">
               <option value="date_desc">发布日期倒序</option>
@@ -149,7 +137,7 @@
             </select>
           </label>
 
-          <label class="filter-item filter-select">
+          <label class="filter-item filter-pagesize">
             <span>每页</span>
             <select id="pageSizeFilter">
               <option value="20" selected>20 条</option>
@@ -162,6 +150,21 @@
             <input id="fuzzyToggle" type="checkbox" checked />
             <span>同音/别称模糊扩展</span>
           </label>
+        </div>
+
+        <div class="mobile-filter-bar" id="mobileFilterBar">
+          <button type="button" class="mobile-filter-toggle" id="mobileFilterToggle" aria-expanded="false" aria-controls="dateBvidWrap">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="16" y1="2" x2="16" y2="6"></line>
+              <line x1="8" y1="2" x2="8" y2="6"></line>
+              <line x1="3" y1="10" x2="21" y2="10"></line>
+            </svg>
+            <span id="mobileFilterLabel">按日期 / BV号筛选</span>
+            <span class="mobile-filter-badge hidden" id="mobileFilterBadge">0</span>
+            <span class="mobile-filter-caret" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="mobile-reset-btn" id="mobileResetBtn">重置</button>
         </div>
       </div>
     </section>
@@ -389,6 +392,6 @@
   </button>
 
   <script src="./config.js?v=20261128a"></script>
-  <script src="./app.js?v=20261204c"></script>
+  <script src="./app.js?v=20261204d"></script>
 </body>
 </html>
