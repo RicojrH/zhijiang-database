@@ -25,6 +25,7 @@ from zhijiang_corpus.clip_planner import plan_clip_job
 from zhijiang_corpus.cloud_ops import (
     backfill_cloud_metrics,
     deploy_code_and_announcements,
+    fetch_cloud_hot_searches,
     get_asr_progress,
     get_scene_edit_summary,
     load_announcements_file,
@@ -39,6 +40,7 @@ from zhijiang_corpus.cloud_ops import (
 from zhijiang_corpus.config import PROJECT_ROOT, VALID_SCENE_TYPES, load_config, save_cookie_to_env
 from zhijiang_corpus.db import CorpusDB
 from zhijiang_corpus.ingest import ingest_bvids, ingest_from_up
+from zhijiang_corpus.metrics import SiteMetricsDB
 from zhijiang_corpus.scene_tagger import run_scene_tagging
 
 
@@ -594,6 +596,25 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
     def api_cloud_status() -> Dict[str, Any]:
         with cloud_lock:
             return dict(cloud_state)
+
+    @router.get("/cloud/hot-searches", summary="仅本地后台可见：查看线上云端或本地的真实热搜排行榜")
+    def api_admin_hot_searches(
+        source: str = Query(default="cloud", pattern="^(cloud|local)$"),
+        period: str = Query(default="7d", pattern="^(today|7d|all)$"),
+        limit: int = Query(default=30, ge=1, le=100),
+    ) -> Dict[str, Any]:
+        if source == "local":
+            mdb = SiteMetricsDB(db.db_path.parent / "site_metrics.db")
+            data = mdb.get_hot_searches(period=period, limit=limit)
+            data["visitors"] = mdb.get_summary()
+            data["source"] = "local"
+            return data
+        conf = load_cloud_config()
+        try:
+            return fetch_cloud_hot_searches(conf, period=period, limit=limit)
+        except Exception as exc:
+            err_msg = str(exc).strip() or repr(exc)
+            raise HTTPException(status_code=502, detail=err_msg)
 
     @router.get("/announcements", summary="读取本地 config/announcements.json 全部公告（含未生效）")
     def api_get_announcements() -> Dict[str, Any]:

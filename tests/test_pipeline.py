@@ -1514,7 +1514,7 @@ def test_hot_searches_recording_dedup_blocklist_and_nginx_backfill(tmp_path: Pat
     hot_ng2 = mdb_ng.get_hot_searches(period="all", limit=10)["items"]
     assert hot_ng2[0]["count"] == 2
 
-    # 4. 公网 API 端到端集成：/api/v1/search 自动记热搜，/api/v1/hot-searches 与 /api/v1/stats 正常返回
+    # 4. 公网静默记录 + 隐藏公网热搜 + 本地管理后台私密查看热搜
     db_file = tmp_path / "hot_api.db"
     db = CorpusDB(db_file)
     seed_demo_data(db)
@@ -1528,21 +1528,29 @@ def test_hot_searches_recording_dedup_blocklist_and_nginx_backfill(tmp_path: Pat
     assert client.get("/api/v1/search", params={"q": "小作文"}, headers=h2).status_code == 200
     assert client.get("/api/v1/search", params={"q": "绝对搜不到的外星词"}, headers=h1).status_code == 200
 
-    hot_resp = client.get("/api/v1/hot-searches", params={"period": "7d", "limit": 10})
+    # 公网不暴露热搜接口，/stats 也不返回热搜词
+    assert client.get("/api/v1/hot-searches").status_code == 404
+    assert client.get("/api/v1/admin/cloud/hot-searches").status_code == 404
+    st = client.get("/api/v1/stats").json()
+    assert "hot_searches" not in st
+    # 3 次 offset=0 检索（2 次小作文 + 1 次无命中外星词），offset=20 翻页不计入总检索次数
+    assert st["visitors"]["total_searches"] == 3
+    assert st["visitors"]["today_searches"] == 3
+
+    # 本地管理后台可私密查看热搜榜
+    loc_app = create_app(db_path=db_file, enable_admin=True)
+    loc_client = TestClient(loc_app)
+    hot_resp = loc_client.get(
+        "/api/v1/admin/cloud/hot-searches",
+        params={"source": "local", "period": "7d", "limit": 10},
+    )
     assert hot_resp.status_code == 200
     hot_data = hot_resp.json()
     assert hot_data["period"] == "7d"
+    assert hot_data["source"] == "local"
     assert len(hot_data["items"]) == 1
     assert hot_data["items"][0]["keyword"] == "小作文"
     assert hot_data["items"][0]["count"] == 2
     assert hot_data["items"][0]["badge"] == "热"
-
-    st = client.get("/api/v1/stats").json()
-    assert "hot_searches" in st
-    assert len(st["hot_searches"]) == 1
-    assert st["hot_searches"][0]["keyword"] == "小作文"
-    # 3 次 offset=0 检索（2 次小作文 + 1 次无命中外星词），offset=20 翻页不计入总检索次数
-    assert st["visitors"]["total_searches"] == 3
-    assert st["visitors"]["today_searches"] == 3
 
 

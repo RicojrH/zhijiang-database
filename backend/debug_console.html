@@ -506,6 +506,34 @@
     <div class="panel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
+          <h3 style="margin:0;">2.5 站长私密热搜榜（仅本地后台可见，公网已隐藏）</h3>
+          <span style="font-size:12px;color:var(--muted);">实时拉取线上 site_metrics.db 的真实有效搜索排行（已去重防刷、仅统计命中字幕>0的词），点击词条可在检索页直接试搜。</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+          <select id="adminHotSource" onchange="loadAdminHotSearches()" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+            <option value="cloud" selected>云端线上数据</option>
+            <option value="local">本地测试库</option>
+          </select>
+          <select id="adminHotPeriod" onchange="loadAdminHotSearches()" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+            <option value="7d" selected>近7天</option>
+            <option value="all">总榜</option>
+            <option value="today">今日</option>
+          </select>
+          <select id="adminHotLimit" onchange="loadAdminHotSearches()" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+            <option value="20">Top 20</option>
+            <option value="30" selected>Top 30</option>
+            <option value="50">Top 50</option>
+          </select>
+          <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="loadAdminHotSearches()">刷新热搜</button>
+        </div>
+      </div>
+      <div id="adminHotSummary" style="font-size:12.5px;color:var(--muted);margin-bottom:8px;">点击「刷新热搜」或切换周期拉取线上真实热搜...</div>
+      <div id="adminHotList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 10px;"></div>
+    </div>
+
+    <div class="panel">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <div>
           <h3 style="margin:0;">3. 站点公告与更新动态管理（config/announcements.json）</h3>
           <span style="font-size:12px;color:var(--muted);">在线编辑、增删、置顶或隐藏首页公告；点击「保存并立即发布」3 秒生效于公网首页。</span>
         </div>
@@ -1367,8 +1395,64 @@ async function loadCloudPanel() {
     pollAsrStatus(),
     pollVpStatus()
   ]);
+  loadAdminHotSearches();
   if (!asrTimer) asrTimer = setInterval(pollAsrStatus, 5000);
   if (!vpTimer) vpTimer = setInterval(pollVpStatus, 5000);
+}
+
+async function loadAdminHotSearches() {
+  const sumEl = document.getElementById('adminHotSummary');
+  const listEl = document.getElementById('adminHotList');
+  if (!sumEl || !listEl) return;
+  const source = document.getElementById('adminHotSource')?.value || 'cloud';
+  const period = document.getElementById('adminHotPeriod')?.value || '7d';
+  const limit = document.getElementById('adminHotLimit')?.value || '30';
+  sumEl.textContent = source === 'cloud' ? '正在通过 SSH 拉取云端真实热搜榜...' : '正在读取本地热搜榜...';
+  try {
+    const r = await fetch(`/api/v1/admin/cloud/hot-searches?source=${encodeURIComponent(source)}&period=${encodeURIComponent(period)}&limit=${encodeURIComponent(limit)}`, { cache: 'no-store' });
+    const data = await r.json();
+    if (!r.ok) {
+      sumEl.innerHTML = `<span style="color:#dc2626;">拉取失败：${esc(data.detail || '未知错误')}</span>`;
+      listEl.innerHTML = '';
+      return;
+    }
+    const v = data.visitors || {};
+    const periodLabel = period === 'today' ? '今日' : (period === 'all' ? '总榜' : '近7天');
+    const items = data.items || [];
+    sumEl.innerHTML =
+      `来源：<b>${source === 'cloud' ? '云端线上' : '本地库'}</b> ｜ 周期：<b>${periodLabel}</b>（共 ${items.length} 条）` +
+      ` ｜ 访客：<b>${Number(v.total_uv || 0).toLocaleString()}</b> 人（今日 ${Number(v.today_uv || 0).toLocaleString()}）` +
+      ` ｜ 访问：<b>${Number(v.total_pv || 0).toLocaleString()}</b> 次` +
+      ` ｜ 检索：<b>${Number(v.total_searches || 0).toLocaleString()}</b> 次（今日 ${Number(v.today_searches || 0).toLocaleString()}）`;
+    if (!items.length) {
+      listEl.innerHTML = `<div style="grid-column:1/-1;color:var(--muted);font-size:13px;padding:10px 0;">该周期暂无热搜记录。</div>`;
+      return;
+    }
+    listEl.innerHTML = items.map((it, idx) => {
+      const rank = it.rank || (idx + 1);
+      const badgeBg = rank === 1 ? '#fee2e2;color:#b91c1c' : (rank === 2 ? '#ffedd5;color:#c2410c' : (rank === 3 ? '#fef3c7;color:#a16207' : '#f1f5f9;color:#475569'));
+      const tagHtml = it.badge ? `<span style="font-size:11px;padding:0 5px;border-radius:4px;background:${it.badge === '热' ? '#fee2e2;color:#b91c1c' : '#dcfce7;color:#15803d'};font-weight:700;">${esc(it.badge)}</span>` : '';
+      return `
+        <button type="button" onclick="searchHotFromAdmin('${esc(it.keyword).replace(/'/g, "\\'")}')"
+          style="display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;text-align:left;font-size:13px;">
+          <span style="min-width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;background:${badgeBg};">${rank}</span>
+          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:#0f172a;">${esc(it.keyword)}</span>
+          ${tagHtml}
+          <span style="font-size:12px;color:var(--muted);white-space:nowrap;">${Number(it.count || 0)} 次</span>
+        </button>
+      `;
+    }).join('');
+  } catch (err) {
+    sumEl.innerHTML = `<span style="color:#dc2626;">拉取异常：${esc(err.message)}</span>`;
+  }
+}
+
+function searchHotFromAdmin(kw) {
+  const qEl = document.getElementById('q');
+  if (qEl) qEl.value = kw;
+  const searchTabBtn = document.querySelector('.tab-btn[data-tab="search"]');
+  if (searchTabBtn) searchTabBtn.click();
+  if (typeof runSearch === 'function') runSearch(1);
 }
 
 async function loadCloudConfig() {

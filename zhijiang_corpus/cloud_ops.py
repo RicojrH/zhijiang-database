@@ -872,6 +872,42 @@ def backfill_cloud_metrics(
     return {"mode": "backfill_metrics", "backfill": info, "live_stats": live}
 
 
+def fetch_cloud_hot_searches(
+    conf: Dict[str, Any],
+    *,
+    period: str = "7d",
+    limit: int = 30,
+    password: Optional[str] = None,
+) -> Dict[str, Any]:
+    """仅限本地后台调用：通过 SSH 读取云端 site_metrics.db 的真实热搜榜与访客/检索汇总."""
+    cloud_host = str(conf.get("cloud_host") or "").strip()
+    if not cloud_host:
+        raise RuntimeError("尚未配置云端服务器地址，请先在上方填写并保存。")
+    app_dir = str(conf.get("cloud_app_dir") or "/opt/zhijiang").strip()
+    eff_period = period if period in ("today", "7d", "all") else "7d"
+    eff_limit = max(1, min(100, int(limit or 30)))
+
+    client = _open_ssh_client(cloud_host, password=password)
+    try:
+        py_code = (
+            "import json; "
+            "from zhijiang_corpus.metrics import SiteMetricsDB; "
+            "m = SiteMetricsDB('data/site_metrics.db'); "
+            f"res = m.get_hot_searches(period={eff_period!r}, limit={eff_limit}); "
+            "res['visitors'] = m.get_summary(); "
+            "print(json.dumps(res, ensure_ascii=False))"
+        )
+        cmd = f'set -e; cd {app_dir}; .venv/bin/python -c "{py_code}"'
+        code, out, err = _exec_remote(client, cmd, timeout=25)
+        if code != 0:
+            raise RuntimeError(f"拉取云端热搜失败: {err or out}")
+        data = json.loads(out.strip())
+        data["source"] = "cloud"
+        return data
+    finally:
+        client.close()
+
+
 def sync_speakers_to_cloud(
     db: CorpusDB,
     conf: Dict[str, Any],

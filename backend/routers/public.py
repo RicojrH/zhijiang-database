@@ -104,18 +104,6 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
         return {"items": _load_announcements()}
 
-    @router.get("/hot-searches", summary="实时热搜排行榜（基于真实有效检索匿名统计）")
-    def hot_searches(
-        response: Response,
-        period: str = Query(default="7d", pattern="^(today|7d|all)$", description="统计周期：today / 7d / all"),
-        limit: int = Query(default=10, ge=1, le=30, description="返回条数（默认 10）"),
-    ) -> Dict[str, Any]:
-        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
-        try:
-            return metrics_db.get_hot_searches(period=period, limit=limit)
-        except Exception:
-            return {"period": period, "updated_at": "", "items": []}
-
     @router.get("/stats", summary="语料库公开统计信息（实时读取数据库，禁止缓存）")
     def stats(
         request: Request,
@@ -141,11 +129,7 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
                 "total_searches": 0,
                 "today_searches": 0,
             }
-        try:
-            hot_items = metrics_db.get_hot_searches(period="7d", limit=10).get("items", [])
-        except Exception:
-            hot_items = []
-        # 公网统计不暴露服务器本地磁盘绝对路径
+        # 公网统计不暴露服务器本地磁盘绝对路径，也不公开热搜词条（热搜仅限本地后台查看）
         return {
             "db_size_mb": raw["db_size_mb"],
             "video_parts_total": raw["video_parts_total"],
@@ -158,7 +142,6 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
             "latest_video": raw.get("latest_video"),
             "announcements": _load_announcements(),
             "visitors": visitors,
-            "hot_searches": hot_items,
             "by_up": raw["by_up"],
             "by_scene": raw["by_scene"],
         }
