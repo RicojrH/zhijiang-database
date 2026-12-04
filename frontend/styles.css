@@ -2552,7 +2552,7 @@ mark {
     font-size: 12px;
     line-height: 1.45;
   }
-  /* 手机端 2×2 宽按钮网格：前后上下文/复制链接 + B站原片/唤起App，绝不溢出 */
+  /* 手机端两排按钮：上排 前后上下文/复制链接，下排整行直连 B 站 App */
   .hit-actions {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2562,19 +2562,25 @@ mark {
     min-width: 0;
     justify-content: center;
     min-height: 36px;
-    padding: 4px 8px;
+    padding: 4px 10px;
     border-radius: 8px;
     background: var(--control-bg);
     border: 1px solid var(--border);
-    font-size: 12px;
+    font-size: 12.5px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .act-web-link {
+    display: none;
+  }
   .act-app-link {
     display: inline-flex;
+    grid-column: 1 / -1;
+    min-height: 38px;
+    font-weight: 700;
     background: var(--m-bg, var(--accent-bg));
-    border-color: color-mix(in srgb, var(--m-color, var(--accent)) 38%, transparent);
+    border-color: color-mix(in srgb, var(--m-color, var(--accent)) 42%, transparent);
     color: var(--m-ink, var(--accent-ink));
   }
   .ctx-drawer {

@@ -1044,7 +1044,7 @@
                 </a>
                 <a class="act-link act-app-link" href="${esc(links.appUrl)}"
                   title="直接唤起哔哩哔哩 App 打开该视频（如未自动定位进度可手动拖至 ${esc(links.shortHms)}）">
-                  唤起B站App ↗
+                  打开B站原片 (${esc(links.shortHms)}) ↗
                 </a>
               </div>
             </div>
