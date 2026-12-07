@@ -216,7 +216,11 @@ def test_local_import_and_mocked_bvid_incremental_ingest(tmp_path: Path) -> None
     class FakeBiliClient:
         has_sessdata = True
 
+        def __init__(self) -> None:
+            self.view_calls = 0
+
         def get_video_info(self, bvid: str) -> VideoInfo:
+            self.view_calls += 1
             return VideoInfo(
                 bvid=bvid,
                 aid=99999,
@@ -263,10 +267,11 @@ def test_local_import_and_mocked_bvid_incremental_ingest(tmp_path: Path) -> None
     assert s1.parts_no_subtitle == 1
     assert s1.lines_inserted == 2
 
-    # 再次增量运行：整部 BV 已被 is_bvid_completed 秒级预判跳过，不重复发任何网络请求
-    s2 = ingest_bvids(db, cfg, ["BV1MOCK000001"], client=fake)  # type: ignore[arg-type]
+    # 再次增量运行（即使带 up_name_override，如 ingest_from_up）：必须走秒级预判跳过，不重复发任何网络请求
+    s2 = ingest_bvids(db, cfg, ["BV1MOCK000001"], up_name_override="嘉然", client=fake)  # type: ignore[arg-type]
     assert s2.parts_skipped == 1
     assert s2.lines_inserted == 0
+    assert fake.view_calls == 1
 
     # 若无字幕分 P 已被 Whisper 判定为 asr_empty，后续增量抓取不得将其重置为 no_subtitle 或重复转录
     with db.session() as conn:

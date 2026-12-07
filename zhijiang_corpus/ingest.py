@@ -244,13 +244,9 @@ def ingest_bvids(
         for idx, bvid in enumerate(normalized_bvids, start=1):
             summary.videos_seen += 1
 
-            # 断点续抓秒级预判：整部视频全部分 P 均已入库（且无强制/指定分 P/显式覆盖字段）时直接跳过，不发任何 HTTP 请求
-            has_meta_override = bool(
-                eff_up_override or eff_pub_date_override or eff_scene_override
-            )
+            # 断点续抓秒级预判：整部视频全部分 P 均已入库（且无强制/指定分 P）时直接跳过，不发任何 HTTP 请求
             if (
                 not force
-                and not has_meta_override
                 and page_allow is None
                 and db.is_bvid_completed(bvid, allow_no_subtitle=not retry_no_sub)
             ):
