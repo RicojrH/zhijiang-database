@@ -95,6 +95,7 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
                 "author_bilibili_url": os.getenv(
                     "ZJ_AUTHOR_BILI_URL", "https://space.bilibili.com/396896138"
                 ),
+                "author_email": os.getenv("ZJ_AUTHOR_EMAIL", "ricohejr@gmail.com"),
                 "github_url": os.getenv("ZJ_GITHUB_URL", ""),
             },
         }

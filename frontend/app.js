@@ -55,6 +55,7 @@
     site: {
       author_name: CFG.AUTHOR_NAME || "没品人类之一",
       author_bilibili_url: CFG.AUTHOR_BILIBILI_URL || "https://space.bilibili.com/396896138",
+      author_email: CFG.AUTHOR_EMAIL || "ricohejr@gmail.com",
       github_url: CFG.GITHUB_REPO_URL || ""
     }
   };
@@ -963,12 +964,29 @@
   function renderAuthorAndGithub() {
     const author = state.site.author_name || "没品人类之一";
     const biliUrl = state.site.author_bilibili_url || "https://space.bilibili.com/396896138";
+    const email = CFG.AUTHOR_EMAIL || state.site.author_email || "";
     const ghUrl = CFG.GITHUB_REPO_URL || state.site.github_url || "";
 
     $("footerAuthorLink").textContent = `@${author}`;
     $("footerAuthorLink").href = biliUrl;
     $("modalAuthorLink").textContent = `B站 @${author}`;
     $("modalAuthorLink").href = biliUrl;
+
+    const modalEmailRow = $("modalEmailRow");
+    const modalEmail = $("modalEmailLink");
+    const copyEmailBtn = $("copyEmailBtn");
+    if (modalEmailRow && modalEmail) {
+      if (email) {
+        modalEmailRow.classList.remove("hidden");
+        modalEmail.href = `mailto:${email}`;
+        modalEmail.textContent = email;
+        if (copyEmailBtn) {
+          copyEmailBtn.dataset.copy = email;
+        }
+      } else {
+        modalEmailRow.classList.add("hidden");
+      }
+    }
 
     const footerGh = $("footerGithubLink");
     const modalGh = $("modalGithubLink");
@@ -1127,6 +1145,20 @@
     $("aboutModal").addEventListener("click", (e) => {
       if (e.target === $("aboutModal")) closeModal();
     });
+    const copyEmailBtn = $("copyEmailBtn");
+    if (copyEmailBtn) {
+      copyEmailBtn.addEventListener("click", () => {
+        const emailText = copyEmailBtn.dataset.copy || CFG.AUTHOR_EMAIL || state.site.author_email || "";
+        if (!emailText) return;
+        copyTextSafe(emailText).then(() => {
+          copyEmailBtn.textContent = "已复制";
+          setTimeout(() => { copyEmailBtn.textContent = "复制"; }, 1200);
+        }).catch(() => {
+          copyEmailBtn.textContent = "复制失败";
+          setTimeout(() => { copyEmailBtn.textContent = "复制"; }, 1200);
+        });
+      });
+    }
 
     const qaModal = $("qaModal");
     const openQaModal = () => {

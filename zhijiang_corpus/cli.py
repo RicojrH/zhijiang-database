@@ -16,7 +16,14 @@ from .bilibili_client import BilibiliClient
 from .clip_planner import plan_clip_job
 from .config import VALID_SCENE_TYPES, load_config, save_cookie_to_env
 from .db import CorpusDB
-from .ingest import ingest_bvids, ingest_from_up, ingest_local_file, seed_demo_data
+from .ingest import (
+    ingest_bvids,
+    ingest_from_up,
+    ingest_local_file,
+    parse_bvid_inputs,
+    preview_bvid_info,
+    seed_demo_data,
+)
 from .metrics import SiteMetricsDB
 from .normalizer import run_corpus_normalization
 from .scene_tagger import run_scene_tagging
@@ -123,6 +130,14 @@ def cmd_seed_demo(args: argparse.Namespace) -> int:
 def cmd_ingest_bvid(args: argparse.Namespace) -> int:
     cfg = load_config(db_path=args.db, cookie=args.cookie)
     db = CorpusDB(cfg.db_path)
+    parsed_bvids = parse_bvid_inputs(args.bvids)
+    if not parsed_bvids:
+        print("[ERROR] 未能识别出有效的 BV 号，请传入 BV 号或 B 站视频链接（如 BV1xx411c7mD）。")
+        return 1
+    if args.preview:
+        previews = [preview_bvid_info(db, cfg, bv) for bv in parsed_bvids]
+        _print_json(previews[0] if len(previews) == 1 else previews)
+        return 0
     if not cfg.bilibili_cookie:
         print(
             "[WARN] 未检测到 BILIBILI_COOKIE / BILIBILI_SESSDATA。"
@@ -132,9 +147,12 @@ def cmd_ingest_bvid(args: argparse.Namespace) -> int:
     summary = ingest_bvids(
         db,
         cfg,
-        args.bvids,
+        parsed_bvids,
         up_name_override=args.up_name,
         pages_filter=pages,
+        pub_date_override=args.pub_date,
+        scene_type_override=args.scene_type,
+        auto_tag_scenes=not args.no_auto_tag,
         force=args.force,
         retry_no_sub=args.retry_no_sub,
         progress_cb=lambda m: print(m, flush=True),
@@ -379,6 +397,47 @@ def cmd_delete_video(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_replace_video(args: argparse.Namespace) -> int:
+    cfg = load_config(db_path=args.db)
+    db = CorpusDB(cfg.db_path)
+    try:
+        res = db.replace_video_source(
+            source_bvid=args.source_bvid,
+            target_bvid=args.target_bvid,
+            source_page=args.page,
+            target_page=args.target_page,
+            inherit_meta=not args.no_inherit_meta,
+            reason=args.reason,
+        )
+    except ValueError as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+    _print_json(res)
+    return 0
+
+
+def cmd_unreplace_video(args: argparse.Namespace) -> int:
+    cfg = load_config(db_path=args.db)
+    db = CorpusDB(cfg.db_path)
+    res = db.restore_replaced_video(
+        source_bvid=args.source_bvid,
+        source_page=args.page,
+        restore_visibility=not args.keep_hidden,
+    )
+    if not res.get("found"):
+        print(f"[WARN] 未找到视频记录: {args.source_bvid}")
+        return 1
+    _print_json(res)
+    return 0
+
+
+def cmd_list_replacements(args: argparse.Namespace) -> int:
+    cfg = load_config(db_path=args.db)
+    db = CorpusDB(cfg.db_path)
+    _print_json(db.list_video_replacements())
+    return 0
+
+
 def cmd_search(args: argparse.Namespace) -> int:
     cfg = load_config(db_path=args.db)
     db = CorpusDB(cfg.db_path)
@@ -599,10 +658,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_demo = sub.add_parser("seed-demo", help="写入演示字幕数据（仅用于离线功能测试）")
     p_demo.set_defaults(func=cmd_seed_demo)
 
-    p_bvid = sub.add_parser("ingest-bvid", help="抓取指定 BV 号的分 P 与 B 站 AI 字幕并增量入库")
-    p_bvid.add_argument("bvids", nargs="+", help="一个或多个 BV 号")
-    p_bvid.add_argument("--up-name", default=None, help="手动指定归属 UP 简称")
+    p_bvid = sub.add_parser("ingest-bvid", help="抓取指定 BV 号（或 B 站视频链接）的分 P 与字幕并增量入库")
+    p_bvid.add_argument("bvids", nargs="+", help="一个或多个 BV 号 / B 站视频链接")
+    p_bvid.add_argument("--up-name", default=None, help="手动指定归属直播间（如 嘉然 / 贝拉 / A-SOUL）")
     p_bvid.add_argument("--pages", default=None, help="仅抓取指定分 P（逗号分隔，如 1,2）")
+    p_bvid.add_argument("--pub-date", default=None, help="手动覆盖直播日期 YYYY-MM-DD（第三方补档常用）")
+    p_bvid.add_argument("--scene-type", default=None, choices=VALID_SCENE_TYPES, help="直接指定并锁定场景标签")
+    p_bvid.add_argument("--no-auto-tag", action="store_true", help="入库后不自动执行场景初筛")
+    p_bvid.add_argument("--preview", action="store_true", help="仅预检视频详情、分 P 与入库状态，不写入数据库")
     p_bvid.add_argument("--cookie", default=None, help="临时覆盖 B 站 Cookie")
     p_bvid.add_argument("--force", action="store_true", help="强制覆盖已有分 P 字幕")
     p_bvid.add_argument("--retry-no-sub", action="store_true", help="重试此前标记为无字幕的分 P")
@@ -661,6 +724,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_del.add_argument("bvid", help="BV 号")
     p_del.add_argument("--page", type=int, default=None, help="指定分 P（不填则删除该 BV 号的全部分 P）")
     p_del.set_defaults(func=cmd_delete_video)
+
+    p_rep = sub.add_parser("replace-video", help="隐藏旧场次数据并换源重定向至已入库的新 BV 数据")
+    p_rep.add_argument("source_bvid", help="原被隐藏场次的 BV 号")
+    p_rep.add_argument("target_bvid", help="替换后的新 BV 号（须已入库）")
+    p_rep.add_argument("--page", type=int, default=None, help="仅隐藏原 BV 的指定分 P（不填则全部分 P）")
+    p_rep.add_argument("--target-page", type=int, default=None, help="限定重定向到新 BV 的指定分 P")
+    p_rep.add_argument("--no-inherit-meta", action="store_true", help="不把原场次的直播间/日期/场景标签继承给新 BV")
+    p_rep.add_argument("--reason", default="原回放已隐藏，已换源至新数据", help="换源说明")
+    p_rep.set_defaults(func=cmd_replace_video)
+
+    p_unrep = sub.add_parser("unreplace-video", help="取消旧场次的换源重定向并恢复可见性")
+    p_unrep.add_argument("source_bvid", help="原 BV 号")
+    p_unrep.add_argument("--page", type=int, default=None, help="仅恢复指定分 P（不填则全部分 P）")
+    p_unrep.add_argument("--keep-hidden", action="store_true", help="仅清除重定向指向，仍保持隐藏状态")
+    p_unrep.set_defaults(func=cmd_unreplace_video)
+
+    p_lrep = sub.add_parser("list-replacements", help="查看所有已隐藏并换源重定向的场次列表")
+    p_lrep.set_defaults(func=cmd_list_replacements)
 
     p_search = sub.add_parser("search", help="关键词搜索字幕语料")
     p_search.add_argument("q", nargs="?", default="", help="搜索关键词（空格分隔多词 AND）")

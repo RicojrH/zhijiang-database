@@ -313,7 +313,11 @@
             <option value="200">200 条</option>
           </select>
         </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="vIncludeHidden" type="checkbox" onchange="loadVideos(1)" /> 显示已隐藏/已换源
+        </label>
         <button class="btn sec" onclick="loadVideos(1)">查询 / 刷新</button>
+        <button class="btn" onclick="jumpToBvidIngest()">+ 按 BV 号添加</button>
         <button class="btn sec" onclick="triggerSceneTag()">运行轻量场景初筛</button>
         <button class="btn sec" onclick="triggerOptimizeDb()">压缩优化索引</button>
       </div>
@@ -400,6 +404,65 @@
           <span id="ingestStatusText" style="font-size:13px;color:var(--muted);">空闲</span>
         </div>
       </div>
+    </div>
+
+    <div class="panel" id="bvidIngestPanel">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <div>
+          <h3 style="margin:0;">2.5 按指定 BV 号添加数据（支持单个 / 批量 BV 号或 B 站链接）</h3>
+          <span style="font-size:12px;color:var(--muted);">自动抓取视频分 P 与 B 站字幕并入库；无官方字幕的分 P 会记为 no_subtitle，入库后可直接跳转 GPU ASR 补录。</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;">
+        <textarea id="bvidIngestInput" rows="2" placeholder="输入 BV 号或粘贴 B 站视频链接（支持多个，用换行、空格或逗号分隔）&#10;例如：BV1xx411c7mD 或 https://www.bilibili.com/video/BV1xx411c7mD/" style="flex:1;min-width:280px;padding:9px 12px;border:1px solid #d1d5db;border-radius:8px;font-size:13.5px;font-family:inherit;resize:vertical;"></textarea>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button class="btn sec" id="previewBvidBtn" onclick="previewBvid()">解析预览（单BV）</button>
+          <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="clearBvidForm()">清空</button>
+        </div>
+      </div>
+      <div id="bvidPreviewBox" class="hidden" style="margin-top:10px;padding:12px 14px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;font-size:13px;line-height:1.6;"></div>
+      <div class="filters-row" style="margin-top:12px;">
+        <label>归属直播间：
+          <select id="bvidUpOverride">
+            <option value="">自动识别（官方成员自动归属）</option>
+            <option value="嘉然">嘉然</option>
+            <option value="贝拉">贝拉</option>
+            <option value="乃琳">乃琳</option>
+            <option value="向晚">向晚</option>
+            <option value="心宜">心宜</option>
+            <option value="思诺">思诺</option>
+            <option value="A-SOUL">未区分直播间（A-SOUL / 第三方录播）</option>
+          </select>
+        </label>
+        <label>场景标签：
+          <select id="bvidSceneOverride">
+            <option value="">自动场景初筛</option>
+            <option value="solo">单播 (solo)</option>
+            <option value="duo">双播 (duo)</option>
+            <option value="group">团播 (group)</option>
+            <option value="special">特别场次 (special)</option>
+          </select>
+        </label>
+        <label>直播日期覆盖（选填）：
+          <input id="bvidPubDateOverride" type="date" title="第三方补档上传日期与直播日期不一致时可在此手动覆盖" />
+        </label>
+        <label>指定分 P（选填）：
+          <input id="bvidPagesInput" type="text" placeholder="留空=全部分P，如 1,2" style="width:155px;" />
+        </label>
+      </div>
+      <div class="filters-row" style="margin-top:10px;">
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="bvidForce" type="checkbox" /> 强制覆盖已有分P
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="bvidRetryNoSub" type="checkbox" /> 重试此前无字幕分P
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="bvidAutoTag" type="checkbox" checked /> 入库后自动场景初筛
+        </label>
+        <button class="btn green" id="startBvidIngestBtn" onclick="startBvidIngest()">抓取指定 BV 并入库</button>
+      </div>
+      <div id="bvidQuickActions" class="hidden" style="margin-top:10px;padding:9px 12px;border-radius:8px;background:var(--ok-soft);border:1px solid #a7f3d0;font-size:12.5px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;"></div>
     </div>
 
     <div class="panel">
@@ -723,6 +786,50 @@
     <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;">
       <button class="btn sec" onclick="closeDeleteVideoModal()">取消</button>
       <button class="btn danger" id="delModalSubmitBtn" onclick="confirmDeleteVideo()">确认删除</button>
+    </div>
+  </div>
+</div>
+
+<div id="replaceSourceModal" class="modal-mask hidden" onclick="if(event.target===this) closeReplaceModal()">
+  <div class="modal-card">
+    <h3>隐藏旧场次并换源至新数据</h3>
+    <div id="repModalInfo" style="font-size:13px;color:var(--text);line-height:1.6;padding:10px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;"></div>
+    <input type="hidden" id="repModalBvid" />
+    <input type="hidden" id="repModalPage" />
+    <div class="modal-field">
+      <label>目标新 BV 号（请先通过「+ 按 BV 号添加」入库，支持直接粘贴 B 站链接）</label>
+      <input id="repTargetBvid" type="text" placeholder="例如 BV1xx411c7mD 或 https://www.bilibili.com/video/BV1xx411c7mD/" />
+    </div>
+    <div class="modal-field" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div>
+        <label>隐藏旧场次范围</label>
+        <select id="repSourceScope">
+          <option value="all" selected>该 BV 全部分 P（推荐）</option>
+          <option value="part">仅当前分 P</option>
+        </select>
+      </div>
+      <div>
+        <label>新源目标分 P（选填，留空不限）</label>
+        <input id="repTargetPage" type="number" min="1" placeholder="留空=默认全部分P" />
+      </div>
+    </div>
+    <div class="modal-field">
+      <label style="display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+        <input id="repInheritMeta" type="checkbox" checked style="width:auto;" />
+        <span>将原场次的直播间、直播日期与场景标签自动继承给新 BV 数据</span>
+      </label>
+    </div>
+    <div class="modal-field">
+      <label>换源说明（选填）</label>
+      <input id="repReason" type="text" value="原回放已隐藏，已换源至新数据" />
+    </div>
+    <div style="margin-top:8px;font-size:12px;color:var(--muted);line-height:1.5;">
+      确认后：旧场次将被隐藏（不再出现在搜索结果中），搜索旧 BV 号将自动重定向至新 BV 数据；随时可勾选「显示已隐藏/已换源」一键恢复。
+    </div>
+    <div id="repModalMsg" style="margin-top:10px;font-size:12.5px;min-height:18px;"></div>
+    <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn sec" onclick="closeReplaceModal()">取消</button>
+      <button class="btn orange" id="repModalSubmitBtn" onclick="confirmReplaceSource()">确认隐藏旧场次并换源</button>
     </div>
   </div>
 </div>
@@ -1061,13 +1168,15 @@ async function loadVideos(page) {
   const sc = document.getElementById('vSceneFilter').value;
   const st = document.getElementById('vStatusFilter').value;
   const qv = (document.getElementById('vQueryFilter')?.value || '').trim();
+  const incHidden = Boolean(document.getElementById('vIncludeHidden')?.checked);
   if (up) params.set('up_name', up);
   if (sc) params.set('scene_type', sc);
-  if (st) params.set('status', st); else params.set('status', '');
+  if (st) params.set('status', st);
   if (qv) params.set('q', qv);
+  if (incHidden) params.set('include_hidden', 'true');
   params.set('limit', limit);
   params.set('offset', offset);
-  const r = await fetch('/api/v1/videos?' + params.toString());
+  const r = await fetch('/api/v1/admin/videos?' + params.toString());
   const data = await r.json();
   const total = data.total || 0;
   videoTotalPages = total > 0 ? Math.ceil(total / limit) : 0;
@@ -1086,14 +1195,34 @@ async function loadVideos(page) {
   tbody.innerHTML = videosPageItems.map((v, idx) => {
     const vUrl = v.page > 1 ? `https://www.bilibili.com/video/${esc(v.bvid)}/?p=${v.page}` : `https://www.bilibili.com/video/${esc(v.bvid)}/`;
     const lockTag = v.scene_locked ? '<span style="margin-left:4px;font-size:11px;color:var(--ok);" title="已人工锁定">🔒</span>' : '<span style="margin-left:4px;font-size:11px;color:var(--muted);"></span>';
+    const repBy = v.replaced_by;
+    const replaces = Array.isArray(v.replaces) ? v.replaces : [];
+    const isHiddenRow = v.is_visible === 0;
+    const rowStyle = isHiddenRow ? ' style="opacity:0.72;background:#f9fafb;"' : '';
+    let statusExtra = '';
+    if (repBy && repBy.bvid) {
+      const tp = repBy.page ? ` P${repBy.page}` : '';
+      statusExtra += `<br><span style="font-size:11px;color:#b45309;font-weight:600;">已隐藏 → ${esc(repBy.bvid)}${tp}</span>`;
+    } else if (isHiddenRow) {
+      statusExtra += '<br><span style="font-size:11px;color:#6b7280;">已隐藏</span>';
+    }
+    if (replaces.length) {
+      const oldList = replaces.map(x => x.bvid).filter(Boolean).join(', ');
+      if (oldList) {
+        statusExtra += `<br><span style="font-size:11px;color:var(--ok);font-weight:600;">替代源 ← ${esc(oldList)}</span>`;
+      }
+    }
+    const replaceActionBtn = (repBy && repBy.bvid)
+      ? `<button class="link-btn" style="color:var(--ok);" onclick="restoreReplacedVideo('${esc(v.bvid)}', ${v.page})">恢复原场次</button>`
+      : `<button class="link-btn" style="color:#d97706;" onclick="openReplaceModal(${idx})">换源</button>`;
     return `
-      <tr>
+      <tr${rowStyle}>
         <td><b>${esc(v.up_name)}</b></td>
         <td>${esc(v.pub_date)}</td>
         <td><a class="link-btn" href="${vUrl}" target="_blank" rel="noopener noreferrer">${esc(v.bvid)} P${v.page}</a></td>
         <td>${esc(v.title)}${v.part_title ? '<br><span style="color:var(--muted);font-size:12px;">' + esc(v.part_title) + '</span>' : ''}</td>
         <td>${v.line_count}</td>
-        <td>${esc(v.subtitle_status)}</td>
+        <td>${esc(v.subtitle_status)}${statusExtra}</td>
         <td style="white-space:nowrap;">
           <select onchange="patchScene('${esc(v.bvid)}', ${v.page}, this.value, this)" style="padding:3px 6px;border:1px solid #d1d5db;border-radius:4px;">
             ${['unknown','solo','duo','group','special'].map(opt => `<option value="${opt}" ${v.scene_type===opt?'selected':''}>${opt}</option>`).join('')}
@@ -1102,6 +1231,7 @@ async function loadVideos(page) {
         <td style="white-space:nowrap;">
           <button class="link-btn" onclick="searchByBvid('${esc(v.bvid)}')">搜本场</button>
           <button class="link-btn" onclick="openSpeakerModal(${idx})">改发言人</button>
+          ${replaceActionBtn}
           <button class="link-btn danger" onclick="openDeleteVideoModal(${idx})">删除</button>
         </td>
       </tr>
@@ -1151,6 +1281,93 @@ function openDeleteVideoModal(idx) {
 
 function closeDeleteVideoModal() {
   document.getElementById('deleteVideoModal').classList.add('hidden');
+}
+
+function openReplaceModal(idx) {
+  const v = videosPageItems[idx];
+  if (!v) return;
+  document.getElementById('repModalBvid').value = v.bvid;
+  document.getElementById('repModalPage').value = v.page;
+  document.getElementById('repModalInfo').innerHTML =
+    `原场次：<b>${esc(v.up_name)}</b> · ${esc(v.pub_date)} · <b>${esc(v.bvid)} P${v.page}</b>（${esc(v.scene_type)}，${Number(v.line_count || 0).toLocaleString()} 条字幕）<br>` +
+    `标题：${esc(v.title)}`;
+  document.getElementById('repTargetBvid').value = '';
+  document.getElementById('repSourceScope').value = 'all';
+  document.getElementById('repTargetPage').value = '';
+  document.getElementById('repInheritMeta').checked = true;
+  document.getElementById('repReason').value = '原回放已隐藏，已换源至新数据';
+  document.getElementById('repModalMsg').textContent = '';
+  document.getElementById('replaceSourceModal').classList.remove('hidden');
+  setTimeout(() => document.getElementById('repTargetBvid').focus(), 60);
+}
+
+function closeReplaceModal() {
+  document.getElementById('replaceSourceModal').classList.add('hidden');
+}
+
+async function confirmReplaceSource() {
+  const srcBvid = document.getElementById('repModalBvid').value;
+  const srcPage = parseInt(document.getElementById('repModalPage').value || '1', 10);
+  const scope = document.getElementById('repSourceScope').value;
+  const targetBvid = document.getElementById('repTargetBvid').value.trim();
+  const targetPageRaw = document.getElementById('repTargetPage').value.trim();
+  const inheritMeta = document.getElementById('repInheritMeta').checked;
+  const reason = document.getElementById('repReason').value.trim();
+  const msgEl = document.getElementById('repModalMsg');
+  const btn = document.getElementById('repModalSubmitBtn');
+  if (!targetBvid) {
+    msgEl.style.color = '#dc2626';
+    msgEl.textContent = '❌ 请输入替换后的新 BV 号或 B 站视频链接';
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = '换源中...';
+  msgEl.style.color = 'var(--muted)';
+  msgEl.textContent = '正在隐藏旧场次并写入换源重定向...';
+  try {
+    const body = {
+      target_bvid: targetBvid,
+      source_page: scope === 'part' ? srcPage : null,
+      target_page: targetPageRaw ? parseInt(targetPageRaw, 10) : null,
+      inherit_meta: inheritMeta,
+      reason,
+    };
+    const r = await fetch(`/api/v1/admin/videos/${encodeURIComponent(srcBvid)}/replace`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      msgEl.style.color = '#dc2626';
+      msgEl.textContent = '❌ ' + (data.detail || '换源失败');
+      return;
+    }
+    closeReplaceModal();
+    document.getElementById('videosOpNoticeText').textContent =
+      `✅ 已隐藏原场次 ${data.source_bvid}（${data.hidden_parts} 个分P / ${Number(data.hidden_subtitles || 0).toLocaleString()} 条旧字幕），并重定向至新源 ${data.target_bvid}（已更新 ${data.updated_target_parts} 个分P）。后续可在「云端同步」页点击「仅增量同步数据库差异」零停服同步上云。`;
+    document.getElementById('videosOpNotice').classList.remove('hidden');
+    await Promise.all([loadVideos(videoPage), loadStats()]);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '确认隐藏旧场次并换源';
+  }
+}
+
+async function restoreReplacedVideo(bvid, page) {
+  if (!confirm(`确认取消 ${bvid} 的换源重定向并恢复原场次数据可见吗？`)) return;
+  const r = await fetch(`/api/v1/admin/videos/${encodeURIComponent(bvid)}/replace`, {
+    method: 'DELETE',
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    alert(data.detail || '恢复失败');
+    return;
+  }
+  document.getElementById('videosOpNoticeText').textContent =
+    `✅ 已取消 ${bvid} 的换源重定向并恢复 ${data.restored_parts} 个分P的可见性。`;
+  document.getElementById('videosOpNotice').classList.remove('hidden');
+  await Promise.all([loadVideos(videoPage), loadStats()]);
 }
 
 async function confirmDeleteVideo() {
@@ -1291,6 +1508,207 @@ async function saveManualCookie() {
   alert(data.is_login ? `登录验证成功！账号：${data.uname}` : 'Cookie 已保存，但 B 站返回未登录状态，请检查 SESSDATA。');
 }
 
+let lastPreviewBvidData = null;
+
+function jumpToBvidIngest() {
+  switchTab('ingest');
+  const panel = document.getElementById('bvidIngestPanel');
+  const inp = document.getElementById('bvidIngestInput');
+  if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (inp) setTimeout(() => inp.focus(), 120);
+}
+
+function clearBvidForm() {
+  document.getElementById('bvidIngestInput').value = '';
+  document.getElementById('bvidUpOverride').value = '';
+  document.getElementById('bvidSceneOverride').value = '';
+  document.getElementById('bvidPubDateOverride').value = '';
+  document.getElementById('bvidPagesInput').value = '';
+  document.getElementById('bvidForce').checked = false;
+  document.getElementById('bvidRetryNoSub').checked = false;
+  document.getElementById('bvidAutoTag').checked = true;
+  document.getElementById('bvidPreviewBox').classList.add('hidden');
+  document.getElementById('bvidPreviewBox').innerHTML = '';
+  document.getElementById('bvidQuickActions').classList.add('hidden');
+  lastPreviewBvidData = null;
+}
+
+function extractBvidsClient(raw) {
+  const matches = String(raw || '').match(/(?<![0-9A-Za-z])BV[0-9A-Za-z]{8,14}(?![0-9A-Za-z])/gi) || [];
+  const out = [];
+  const seen = new Set();
+  for (const m of matches) {
+    const norm = 'BV' + m.slice(2);
+    if (!seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+  }
+  return out;
+}
+
+function fmtDurSec(sec) {
+  const s = Math.max(0, parseInt(sec || 0, 10));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function syncPagesFromPreviewCheckboxes() {
+  const checks = Array.from(document.querySelectorAll('.bvid-preview-page-chk'));
+  if (!checks.length) return;
+  const selected = checks.filter(c => c.checked).map(c => parseInt(c.value, 10));
+  if (selected.length === checks.length) {
+    document.getElementById('bvidPagesInput').value = '';
+  } else {
+    document.getElementById('bvidPagesInput').value = selected.join(',');
+  }
+}
+
+function togglePreviewPages(mode) {
+  const checks = Array.from(document.querySelectorAll('.bvid-preview-page-chk'));
+  for (const c of checks) {
+    if (mode === 'all') c.checked = true;
+    else if (mode === 'missing') c.checked = c.dataset.inDb !== '1';
+  }
+  syncPagesFromPreviewCheckboxes();
+}
+
+async function previewBvid() {
+  const raw = document.getElementById('bvidIngestInput').value.trim();
+  const bvids = extractBvidsClient(raw);
+  if (!bvids.length) {
+    alert('请先输入有效的 BV 号或 B 站视频链接（如 BV1xx411c7mD）');
+    return;
+  }
+  const btn = document.getElementById('previewBvidBtn');
+  const box = document.getElementById('bvidPreviewBox');
+  btn.disabled = true;
+  btn.textContent = '解析中...';
+  box.classList.remove('hidden');
+  box.textContent = `正在从 B 站查询 ${bvids[0]} 的视频详情与本地入库状态...`;
+  try {
+    const r = await fetch(`/api/v1/admin/ingest/preview-bvid?bvid=${encodeURIComponent(bvids[0])}`);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      box.innerHTML = `<span style="color:#dc2626;">❌ ${esc(data.detail || '解析失败')}</span>`;
+      return;
+    }
+    lastPreviewBvidData = data;
+    const upSel = document.getElementById('bvidUpOverride');
+    if (!data.is_official_member && !upSel.value) {
+      upSel.value = data.suggested_up_name || 'A-SOUL';
+    } else if (data.is_official_member) {
+      upSel.value = '';
+    }
+
+    const memberBadge = data.is_official_member
+      ? `<span class="badge up">官方成员：${esc(data.resolved_up_name)}</span>`
+      : `<span class="badge asr-legacy">第三方上传：${esc(data.raw_up_name || '未知')}</span>`;
+    const dateHint = (data.inferred_stream_date && data.inferred_stream_date !== data.pub_date)
+      ? `<button type="button" class="link-btn" style="padding:0 4px;" onclick="document.getElementById('bvidPubDateOverride').value='${esc(data.inferred_stream_date)}'">一键填入标题日期 ${esc(data.inferred_stream_date)}</button>`
+      : '';
+    const multiNotice = bvids.length > 1
+      ? `<div style="color:var(--warn);font-size:12px;margin-bottom:6px;">当前共输入 ${bvids.length} 个 BV 号，此处仅预览首个 <b>${esc(bvids[0])}</b>；点击下方入库将批量抓取全部 ${bvids.length} 个 BV。</div>`
+      : '';
+
+    const pagesHtml = (data.pages || []).map(p => {
+      const statusText = !p.in_db
+        ? '<span style="color:var(--primary);font-weight:600;">未入库</span>'
+        : `<span style="color:${p.existing_status === 'ok' ? 'var(--ok)' : 'var(--warn)'};">已在库 (${esc(p.existing_status)}, ${p.existing_line_count}条)</span>`;
+      return `
+        <label style="display:flex;align-items:center;gap:8px;padding:4px 6px;border-bottom:1px solid #eef2f7;cursor:pointer;">
+          <input type="checkbox" class="bvid-preview-page-chk" value="${p.page}" data-in-db="${p.in_db ? '1' : '0'}" checked onchange="syncPagesFromPreviewCheckboxes()" />
+          <span style="min-width:34px;font-weight:600;">P${p.page}</span>
+          <span style="flex:1;min-width:140px;">${esc(p.part_title || '(无分P标题)')}</span>
+          <span style="color:var(--muted);font-family:monospace;">${fmtDurSec(p.duration_sec)}</span>
+          <span style="min-width:130px;text-align:right;font-size:12px;">${statusText}</span>
+        </label>
+      `;
+    }).join('');
+
+    box.innerHTML = `
+      ${multiNotice}
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px;">
+        <b>${esc(data.bvid)}</b>
+        ${memberBadge}
+        <span>上传日期：<b>${esc(data.pub_date)}</b></span>
+        ${dateHint}
+        <span>共 <b>${data.page_count}</b> 个分P（已在库 ${data.existing_parts} 个）</span>
+      </div>
+      <div style="margin-bottom:8px;"><b>标题：</b>${esc(data.title)}</div>
+      ${!data.is_official_member ? `<div style="font-size:12px;color:var(--warn);margin-bottom:8px;">提示：该视频非 6 位官方成员账号上传，已自动将「归属直播间」设为 <b>${esc(upSel.value || 'A-SOUL')}</b>，请确认是否正确（第三方团播/双播建议选「未区分直播间 A-SOUL」）。</div>` : ''}
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-size:12px;color:var(--muted);">
+        <span>勾选要抓取的分 P（默认全选）：</span>
+        <span>
+          <button type="button" class="link-btn" onclick="togglePreviewPages('all')">全选</button>
+          <button type="button" class="link-btn" onclick="togglePreviewPages('missing')">仅选未入库</button>
+        </span>
+      </div>
+      <div style="max-height:190px;overflow-y:auto;background:#fff;border:1px solid var(--border);border-radius:6px;">${pagesHtml}</div>
+    `;
+    document.getElementById('bvidPagesInput').value = '';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '解析预览（单BV）';
+  }
+}
+
+async function startBvidIngest() {
+  const raw = document.getElementById('bvidIngestInput').value.trim();
+  const bvids = extractBvidsClient(raw);
+  if (!bvids.length) {
+    alert('请先输入至少一个有效的 BV 号或 B 站视频链接（如 BV1xx411c7mD）');
+    return;
+  }
+  const pagesRaw = document.getElementById('bvidPagesInput').value.trim();
+  let pages = null;
+  if (pagesRaw) {
+    pages = pagesRaw.split(/[,，\s]+/).map(x => parseInt(x, 10)).filter(n => Number.isInteger(n) && n >= 1);
+    if (!pages.length) {
+      alert('指定分 P 格式无效，请填写正整数（逗号分隔，如 1,2）或留空');
+      return;
+    }
+  }
+  const body = {
+    target: 'bvid',
+    limit: 0,
+    bvids,
+    up_name_override: document.getElementById('bvidUpOverride').value || null,
+    pages,
+    pub_date_override: document.getElementById('bvidPubDateOverride').value || null,
+    scene_type_override: document.getElementById('bvidSceneOverride').value || null,
+    auto_tag_scenes: document.getElementById('bvidAutoTag').checked,
+    force: document.getElementById('bvidForce').checked,
+    retry_no_sub: document.getElementById('bvidRetryNoSub').checked
+  };
+  document.getElementById('bvidQuickActions').classList.add('hidden');
+  const r = await fetch('/api/v1/admin/ingest/start', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(data.detail || '启动指定 BV 抓取失败'); return; }
+  pollIngestStatus();
+  if (ingestTimer) clearInterval(ingestTimer);
+  ingestTimer = setInterval(pollIngestStatus, 2000);
+}
+
+function openVideoInList(bvid) {
+  document.getElementById('vQueryFilter').value = bvid;
+  switchTab('videos');
+  loadVideos(1);
+}
+
+function jumpToAsrForBvid(bvid) {
+  document.getElementById('asrBvid').value = bvid;
+  switchTab('cloud');
+  const el = document.getElementById('asrBvid');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
 async function startIngest() {
   const body = {
     target: document.getElementById('ingTarget').value,
@@ -1316,6 +1734,8 @@ async function pollIngestStatus() {
   const r = await fetch('/api/v1/admin/ingest/status');
   const st = await r.json();
   document.getElementById('startIngestBtn').disabled = st.running;
+  const bvidBtn = document.getElementById('startBvidIngestBtn');
+  if (bvidBtn) bvidBtn.disabled = st.running;
   document.getElementById('ingestStatusText').textContent = st.running
     ? `抓取进行中（${st.current_target || '...'}）`
     : (st.last_finished_at ? `上次任务已结束：${st.last_summary || '完成'}` : '空闲');
@@ -1323,6 +1743,21 @@ async function pollIngestStatus() {
     const box = document.getElementById('ingestLog');
     box.textContent = st.logs.join('\n');
     box.scrollTop = box.scrollHeight;
+  }
+  const qa = document.getElementById('bvidQuickActions');
+  if (qa && !st.running && st.last_bvids && st.last_bvids.length) {
+    const firstBv = st.last_bvids[0];
+    const noSubList = st.last_no_subtitle_bvids || [];
+    const asrBtns = noSubList.slice(0, 3).map(bv =>
+      `<button type="button" class="btn orange" style="padding:4px 10px;font-size:12px;" onclick="jumpToAsrForBvid('${esc(bv)}')">去 GPU ASR 补录 ${esc(bv)}</button>`
+    ).join('');
+    qa.innerHTML = `
+      <span>✅ 最近指定 BV 任务（${esc(st.last_bvids.join(', '))}）：<b>${esc(st.last_summary || '完成')}</b></span>
+      <button type="button" class="btn sec" style="padding:4px 10px;font-size:12px;" onclick="openVideoInList('${esc(firstBv)}')">在已入库场次中查看</button>
+      <button type="button" class="btn sec" style="padding:4px 10px;font-size:12px;" onclick="searchByBvid('${esc(firstBv)}')">检索本场字幕</button>
+      ${asrBtns}
+    `;
+    qa.classList.remove('hidden');
   }
   await loadStats();
   if (!st.running && ingestTimer) { clearInterval(ingestTimer); ingestTimer = null; runSearch(0); }

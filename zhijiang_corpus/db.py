@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
@@ -13,6 +15,27 @@ from .config import VALID_SCENE_TYPES
 from .tokenizer import tokenize_for_fts
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+_BVID_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])(BV[0-9A-Za-z]{8,14})(?![0-9A-Za-z])", re.IGNORECASE)
+
+
+def _extract_single_bvid(raw: str) -> str:
+    m = _BVID_TOKEN_RE.search(str(raw or "").strip())
+    if not m:
+        return ""
+    tok = m.group(1)
+    return "BV" + tok[2:]
+
+
+def _parse_extra_meta(raw: Any) -> Dict[str, Any]:
+    if isinstance(raw, dict):
+        return dict(raw)
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(str(raw))
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
 
 
 @dataclass
@@ -452,6 +475,411 @@ class CorpusDB:
                     (val, bvid, page),
                 )
             return cur.rowcount
+
+    def replace_video_source(
+        self,
+        source_bvid: str,
+        target_bvid: str,
+        *,
+        source_page: Optional[int] = None,
+        target_page: Optional[int] = None,
+        inherit_meta: bool = True,
+        reason: str = "",
+    ) -> Dict[str, Any]:
+        """隐藏旧场次数据并重定向至已入库的新 BV 数据（可选继承原直播间、直播日期与场景标签）."""
+        src_bv = _extract_single_bvid(source_bvid)
+        tgt_bv = _extract_single_bvid(target_bvid)
+        if not src_bv:
+            raise ValueError(f"无效的原 BV 号: {source_bvid!r}")
+        if not tgt_bv:
+            raise ValueError(f"无效的目标新 BV 号: {target_bvid!r}")
+        if src_bv == tgt_bv and (source_page == target_page):
+            raise ValueError("不能将场次换源重定向到自身")
+
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        clean_reason = (reason or "").strip()
+
+        with self.session() as conn:
+            if source_page is None:
+                src_rows = conn.execute(
+                    "SELECT * FROM videos WHERE bvid = ? ORDER BY page ASC",
+                    (src_bv,),
+                ).fetchall()
+            else:
+                src_rows = conn.execute(
+                    "SELECT * FROM videos WHERE bvid = ? AND page = ?",
+                    (src_bv, int(source_page)),
+                ).fetchall()
+            if not src_rows:
+                scope = f" P{source_page}" if source_page is not None else ""
+                raise ValueError(f"未找到原场次记录: {src_bv}{scope}")
+
+            if target_page is None:
+                tgt_rows = conn.execute(
+                    "SELECT * FROM videos WHERE bvid = ? ORDER BY page ASC",
+                    (tgt_bv,),
+                ).fetchall()
+            else:
+                tgt_rows = conn.execute(
+                    "SELECT * FROM videos WHERE bvid = ? AND page = ?",
+                    (tgt_bv, int(target_page)),
+                ).fetchall()
+            if not tgt_rows:
+                scope = f" P{target_page}" if target_page is not None else ""
+                raise ValueError(f"未找到目标新场次记录（请先通过指定 BV 号入库）: {tgt_bv}{scope}")
+
+            # 防止循环重定向
+            for tr in tgt_rows:
+                tmeta = _parse_extra_meta(tr["extra_meta"])
+                rep = tmeta.get("replaced_by")
+                if isinstance(rep, dict) and str(rep.get("bvid") or "") == src_bv:
+                    raise ValueError(f"目标场次 {tgt_bv} 已重定向指向 {src_bv}，不能形成循环重定向")
+
+            # 1) 隐藏旧场次（videos + subtitles）并写入 replaced_by 指向新 BV
+            hidden_parts = 0
+            hidden_subtitles = 0
+            for sr in src_rows:
+                sp = int(sr["page"])
+                smeta = _parse_extra_meta(sr["extra_meta"])
+                smeta["replaced_by"] = {
+                    "bvid": tgt_bv,
+                    "page": int(target_page) if target_page is not None else None,
+                    "reason": clean_reason,
+                    "updated_at": now_iso,
+                }
+                conn.execute(
+                    """
+                    UPDATE videos
+                       SET is_visible = 0,
+                           extra_meta = ?,
+                           updated_at = ?
+                     WHERE bvid = ? AND page = ?
+                    """,
+                    (json.dumps(smeta, ensure_ascii=False), now_iso, src_bv, sp),
+                )
+                sc = conn.execute(
+                    "UPDATE subtitles SET is_visible = 0 WHERE bvid = ? AND page = ?",
+                    (src_bv, sp),
+                )
+                hidden_parts += 1
+                hidden_subtitles += max(0, int(sc.rowcount or 0))
+
+            # 2) 确保新场次可见，按需继承原场次的直播间 / 直播日期 / 场景标签，并记录 replaces 溯源
+            primary_src = src_rows[0]
+            inh_up = str(primary_src["up_name"] or "")
+            inh_date = str(primary_src["pub_date"] or "")
+            inh_scene = str(primary_src["scene_type"] or "unknown")
+            inh_scene_conf = float(primary_src["scene_confidence"] or 0.0)
+            inh_scene_locked = int(primary_src["scene_locked"] or 0)
+
+            updated_target_parts = 0
+            updated_target_subtitles = 0
+            for tr in tgt_rows:
+                tp = int(tr["page"])
+                tmeta = _parse_extra_meta(tr["extra_meta"])
+                replaces_list = tmeta.get("replaces")
+                if not isinstance(replaces_list, list):
+                    replaces_list = []
+                replaces_list = [
+                    x
+                    for x in replaces_list
+                    if not (
+                        isinstance(x, dict)
+                        and x.get("bvid") == src_bv
+                        and x.get("page") == (int(source_page) if source_page is not None else None)
+                    )
+                ]
+                replaces_list.append(
+                    {
+                        "bvid": src_bv,
+                        "page": int(source_page) if source_page is not None else None,
+                        "reason": clean_reason,
+                        "updated_at": now_iso,
+                    }
+                )
+                tmeta["replaces"] = replaces_list
+
+                new_up = inh_up if (inherit_meta and inh_up) else str(tr["up_name"] or "")
+                new_date = inh_date if (inherit_meta and inh_date) else str(tr["pub_date"] or "")
+                use_src_scene = inherit_meta and inh_scene != "unknown"
+                new_scene = inh_scene if use_src_scene else str(tr["scene_type"] or "unknown")
+                new_scene_conf = (
+                    inh_scene_conf if use_src_scene else float(tr["scene_confidence"] or 0.0)
+                )
+                new_scene_locked = (
+                    max(inh_scene_locked, int(tr["scene_locked"] or 0))
+                    if use_src_scene
+                    else int(tr["scene_locked"] or 0)
+                )
+
+                conn.execute(
+                    """
+                    UPDATE videos
+                       SET is_visible = 1,
+                           up_name = ?,
+                           pub_date = ?,
+                           scene_type = ?,
+                           scene_confidence = ?,
+                           scene_locked = ?,
+                           extra_meta = ?,
+                           updated_at = ?
+                     WHERE bvid = ? AND page = ?
+                    """,
+                    (
+                        new_up,
+                        new_date,
+                        new_scene,
+                        new_scene_conf,
+                        new_scene_locked,
+                        json.dumps(tmeta, ensure_ascii=False),
+                        now_iso,
+                        tgt_bv,
+                        tp,
+                    ),
+                )
+                tc = conn.execute(
+                    """
+                    UPDATE subtitles
+                       SET is_visible = 1,
+                           up_name = ?,
+                           pub_date = ?,
+                           scene_type = ?
+                     WHERE bvid = ? AND page = ?
+                    """,
+                    (new_up, new_date, new_scene, tgt_bv, tp),
+                )
+                updated_target_parts += 1
+                updated_target_subtitles += max(0, int(tc.rowcount or 0))
+
+        return {
+            "status": "ok",
+            "source_bvid": src_bv,
+            "source_page": int(source_page) if source_page is not None else None,
+            "target_bvid": tgt_bv,
+            "target_page": int(target_page) if target_page is not None else None,
+            "inherit_meta": bool(inherit_meta),
+            "reason": clean_reason,
+            "hidden_parts": hidden_parts,
+            "hidden_subtitles": hidden_subtitles,
+            "updated_target_parts": updated_target_parts,
+            "updated_target_subtitles": updated_target_subtitles,
+        }
+
+    def restore_replaced_video(
+        self,
+        source_bvid: str,
+        *,
+        source_page: Optional[int] = None,
+        restore_visibility: bool = True,
+    ) -> Dict[str, Any]:
+        """取消旧场次的换源重定向，并默认恢复旧场次可见性."""
+        src_bv = _extract_single_bvid(source_bvid)
+        if not src_bv:
+            raise ValueError(f"无效的 BV 号: {source_bvid!r}")
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        with self.session() as conn:
+            if source_page is None:
+                src_rows = conn.execute(
+                    "SELECT * FROM videos WHERE bvid = ? ORDER BY page ASC",
+                    (src_bv,),
+                ).fetchall()
+            else:
+                src_rows = conn.execute(
+                    "SELECT * FROM videos WHERE bvid = ? AND page = ?",
+                    (src_bv, int(source_page)),
+                ).fetchall()
+            if not src_rows:
+                return {"found": False, "source_bvid": src_bv, "restored_parts": 0}
+
+            restored_parts = 0
+            target_bvids: set[str] = set()
+            for sr in src_rows:
+                sp = int(sr["page"])
+                smeta = _parse_extra_meta(sr["extra_meta"])
+                rep = smeta.pop("replaced_by", None)
+                if isinstance(rep, dict) and rep.get("bvid"):
+                    target_bvids.add(str(rep["bvid"]))
+                new_vis = 1 if restore_visibility else int(sr["is_visible"] if sr["is_visible"] is not None else 1)
+                conn.execute(
+                    """
+                    UPDATE videos
+                       SET is_visible = ?,
+                           extra_meta = ?,
+                           updated_at = ?
+                     WHERE bvid = ? AND page = ?
+                    """,
+                    (new_vis, json.dumps(smeta, ensure_ascii=False), now_iso, src_bv, sp),
+                )
+                if restore_visibility:
+                    conn.execute(
+                        "UPDATE subtitles SET is_visible = 1 WHERE bvid = ? AND page = ?",
+                        (src_bv, sp),
+                    )
+                restored_parts += 1
+
+            # 同步清理目标新场次 extra_meta 中的 replaces 溯源项
+            for tbv in target_bvids:
+                trows = conn.execute(
+                    "SELECT page, extra_meta FROM videos WHERE bvid = ?",
+                    (tbv,),
+                ).fetchall()
+                for tr in trows:
+                    tmeta = _parse_extra_meta(tr["extra_meta"])
+                    reps = tmeta.get("replaces")
+                    if isinstance(reps, list):
+                        filtered = [
+                            x
+                            for x in reps
+                            if not (
+                                isinstance(x, dict)
+                                and x.get("bvid") == src_bv
+                                and (source_page is None or x.get("page") in (None, int(source_page)))
+                            )
+                        ]
+                        if filtered:
+                            tmeta["replaces"] = filtered
+                        else:
+                            tmeta.pop("replaces", None)
+                        conn.execute(
+                            "UPDATE videos SET extra_meta = ?, updated_at = ? WHERE bvid = ? AND page = ?",
+                            (json.dumps(tmeta, ensure_ascii=False), now_iso, tbv, int(tr["page"])),
+                        )
+
+        return {
+            "found": True,
+            "source_bvid": src_bv,
+            "source_page": int(source_page) if source_page is not None else None,
+            "restored_parts": restored_parts,
+            "restore_visibility": bool(restore_visibility),
+        }
+
+    def resolve_replaced_bvid(
+        self,
+        bvid: str,
+        page: Optional[int] = None,
+        *,
+        conn: Optional[sqlite3.Connection] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """若指定 BV（及可选分 P）已被隐藏换源，则递归解析其最终目标新 BV（防循环）."""
+        start_bv = _extract_single_bvid(bvid) or str(bvid or "").strip()
+        if not start_bv:
+            return None
+
+        def _lookup(c: sqlite3.Connection) -> Optional[Dict[str, Any]]:
+            cur_bv = start_bv
+            cur_page = int(page) if page is not None else None
+            visited: set[tuple[str, Optional[int]]] = {(cur_bv, cur_page)}
+            last_reason = ""
+            hops = 0
+
+            while hops < 5:
+                if cur_page is not None:
+                    row = c.execute(
+                        "SELECT is_visible, extra_meta FROM videos WHERE bvid = ? AND page = ?",
+                        (cur_bv, cur_page),
+                    ).fetchone()
+                    if row is None:
+                        row = c.execute(
+                            "SELECT is_visible, extra_meta FROM videos WHERE bvid = ? ORDER BY page ASC LIMIT 1",
+                            (cur_bv,),
+                        ).fetchone()
+                else:
+                    row = c.execute(
+                        "SELECT is_visible, extra_meta FROM videos WHERE bvid = ? AND is_visible = 0 ORDER BY page ASC LIMIT 1",
+                        (cur_bv,),
+                    ).fetchone()
+                    if row is None:
+                        row = c.execute(
+                            "SELECT is_visible, extra_meta FROM videos WHERE bvid = ? ORDER BY page ASC LIMIT 1",
+                            (cur_bv,),
+                        ).fetchone()
+                if not row:
+                    break
+                meta = _parse_extra_meta(row["extra_meta"])
+                rep = meta.get("replaced_by")
+                if not isinstance(rep, dict) or not rep.get("bvid"):
+                    break
+                next_bv = str(rep["bvid"]).strip()
+                next_page = int(rep["page"]) if rep.get("page") is not None else None
+                if (next_bv, next_page) in visited:
+                    break
+                visited.add((next_bv, next_page))
+                last_reason = str(rep.get("reason") or last_reason)
+                cur_bv = next_bv
+                cur_page = next_page
+                hops += 1
+
+            if hops == 0:
+                return None
+            return {
+                "source_bvid": start_bv,
+                "source_page": int(page) if page is not None else None,
+                "target_bvid": cur_bv,
+                "target_page": cur_page,
+                "reason": last_reason,
+                "hops": hops,
+            }
+
+        if conn is not None:
+            return _lookup(conn)
+        with self.session() as local_conn:
+            return _lookup(local_conn)
+
+    def list_video_replacements(self) -> List[Dict[str, Any]]:
+        """列出所有已配置换源重定向的旧场次及目标新场次信息."""
+        with self.session() as conn:
+            rows = conn.execute(
+                """
+                SELECT bvid, page, up_name, title, pub_date, line_count,
+                       subtitle_status, is_visible, extra_meta, updated_at
+                  FROM videos
+                 WHERE extra_meta LIKE '%"replaced_by"%'
+                 ORDER BY updated_at DESC, bvid ASC, page ASC
+                """
+            ).fetchall()
+            out: List[Dict[str, Any]] = []
+            for r in rows:
+                meta = _parse_extra_meta(r["extra_meta"])
+                rep = meta.get("replaced_by")
+                if not isinstance(rep, dict) or not rep.get("bvid"):
+                    continue
+                tbv = str(rep["bvid"])
+                tpage = int(rep["page"]) if rep.get("page") is not None else None
+                if tpage is not None:
+                    trow = conn.execute(
+                        "SELECT bvid, page, up_name, title, pub_date, line_count, subtitle_status, is_visible "
+                        "FROM videos WHERE bvid = ? AND page = ?",
+                        (tbv, tpage),
+                    ).fetchone()
+                else:
+                    trow = conn.execute(
+                        "SELECT bvid, page, up_name, title, pub_date, line_count, subtitle_status, is_visible "
+                        "FROM videos WHERE bvid = ? ORDER BY page ASC LIMIT 1",
+                        (tbv,),
+                    ).fetchone()
+                out.append(
+                    {
+                        "source_bvid": r["bvid"],
+                        "source_page": int(r["page"]),
+                        "source_up_name": r["up_name"],
+                        "source_title": r["title"],
+                        "source_pub_date": r["pub_date"],
+                        "source_line_count": int(r["line_count"] or 0),
+                        "source_is_visible": int(r["is_visible"] if r["is_visible"] is not None else 1),
+                        "target_bvid": tbv,
+                        "target_page": tpage,
+                        "target_exists": trow is not None,
+                        "target_up_name": trow["up_name"] if trow else "",
+                        "target_title": trow["title"] if trow else "",
+                        "target_pub_date": trow["pub_date"] if trow else "",
+                        "target_line_count": int(trow["line_count"] or 0) if trow else 0,
+                        "target_status": trow["subtitle_status"] if trow else "",
+                        "reason": str(rep.get("reason") or ""),
+                        "updated_at": str(rep.get("updated_at") or r["updated_at"] or ""),
+                    }
+                )
+            return out
 
     def delete_video(
         self,

@@ -1961,6 +1961,10 @@ mark {
   font-size: 13.5px;
 }
 
+.info-row > span {
+  flex-shrink: 0;
+}
+
 .info-row a {
   color: var(--accent-ink);
   font-weight: 600;
@@ -1970,6 +1974,36 @@ mark {
 
 .info-row a:hover {
   text-decoration: underline;
+}
+
+.info-value-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.info-copy-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--control-bg);
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.info-copy-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--control-hover-bg);
+  color: var(--ink);
 }
 
 .modal-note {

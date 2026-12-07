@@ -1554,3 +1554,317 @@ def test_hot_searches_recording_dedup_blocklist_and_nginx_backfill(tmp_path: Pat
     assert hot_data["items"][0]["badge"] == "热"
 
 
+def test_manual_bvid_ingest_preview_and_admin_api(tmp_path: Path, monkeypatch) -> None:
+    import time as _time
+    from fastapi.testclient import TestClient
+    from zhijiang_corpus.ingest import parse_bvid_inputs, preview_bvid_info
+
+    # 1. URL / 混合分隔符 BV 提取与去重
+    parsed = parse_bvid_inputs(
+        [
+            "https://www.bilibili.com/video/bv1Ab411c7mD/?p=2&t=30",
+            "BV1Ab411c7mD, BV1Xy411z9kQ，https://www.bilibili.com/video/BV1MN411p7rS/",
+            "无效文本",
+        ]
+    )
+    assert parsed == ["BV1Ab411c7mD", "BV1Xy411z9kQ", "BV1MN411p7rS"]
+
+    db_file = tmp_path / "bvid_manual.db"
+    db = CorpusDB(db_file)
+    db.init_db()
+    cfg = load_config(db_path=db_file)
+
+    class FakeThirdPartyBili:
+        has_sessdata = True
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def close(self) -> None:
+            pass
+
+        def get_video_info(self, bvid: str) -> VideoInfo:
+            return VideoInfo(
+                bvid=bvid,
+                aid=778899,
+                title="【第三方补档】2021年08月15日 A-SOUL 晚间团播回放",
+                desc="热心粉丝补档",
+                up_uid=99999999,
+                raw_up_name="枝江录播搬运组",
+                pub_ts=1735689600,
+                pub_date="2025-01-01",
+                duration_sec=3600,
+                pages=[
+                    VideoPageInfo(page=1, cid=5001, part_title="P1 正片", duration_sec=3000),
+                    VideoPageInfo(page=2, cid=5002, part_title="P2 无字幕花絮", duration_sec=600),
+                ],
+            )
+
+        def list_subtitle_tracks(self, bvid: str, cid: int) -> list[SubtitleTrack]:
+            if cid == 5001:
+                return [SubtitleTrack(lan="ai-zh", lan_doc="中文（自动生成）", subtitle_url="https://mock/sub", ai_type=1)]
+            return []
+
+        @staticmethod
+        def pick_subtitle_track(tracks, prefer_lans=()):
+            return tracks[0] if tracks else None
+
+        def fetch_subtitle_json(self, url: str) -> dict:
+            return {
+                "body": [
+                    {"from": 10.0, "to": 14.0, "content": "欢迎来到今晚的枝江团播特别场！"},
+                    {"from": 15.0, "to": 19.0, "content": "小作文环节开始啦。"},
+                ]
+            }
+
+    fake = FakeThirdPartyBili()
+
+    # 2. 预检接口：识别为第三方上传、提取标题日期、检测在库状态
+    prev = preview_bvid_info(db, cfg, "https://www.bilibili.com/video/BV1Ab411c7mD/?p=1", client=fake)  # type: ignore[arg-type]
+    assert prev["bvid"] == "BV1Ab411c7mD"
+    assert prev["is_official_member"] is False
+    assert prev["suggested_up_name"] == "A-SOUL"
+    assert prev["pub_date"] == "2025-01-01"
+    assert prev["inferred_stream_date"] == "2021-08-15"
+    assert prev["page_count"] == 2
+    assert prev["existing_parts"] == 0
+
+    # 3. 通过 ingest_bvids 指定直播间/日期/锁定场景/分P入库
+    summary = ingest_bvids(
+        db,
+        cfg,
+        ["https://www.bilibili.com/video/BV1Ab411c7mD/"],
+        up_name_override="未区分直播间",
+        pub_date_override="2021-08-15",
+        scene_type_override="group",
+        pages_filter=[1, 2],
+        client=fake,  # type: ignore[arg-type]
+    )
+    assert summary.parts_ok == 1
+    assert summary.parts_no_subtitle == 1
+    assert summary.lines_inserted == 2
+    assert summary.ingested_bvids == ["BV1Ab411c7mD"]
+    assert summary.no_subtitle_bvids == ["BV1Ab411c7mD"]
+
+    v1 = db.get_video("BV1Ab411c7mD", 1)
+    assert v1 is not None
+    assert v1["up_name"] == "A-SOUL"
+    assert v1["pub_date"] == "2021-08-15"
+    assert v1["scene_type"] == "group"
+    assert v1["scene_locked"] == 1
+    v2 = db.get_video("BV1Ab411c7mD", 2)
+    assert v2 is not None
+    assert v2["subtitle_status"] == "no_subtitle"
+    assert v2["scene_type"] == "group"
+
+    # A-SOUL 第三方场次在任意成员直播间下都能搜到
+    svc = SearchService(db)
+    sr = svc.search(SearchQuery(q="团播特别场", up_names=["嘉然"]))
+    assert sr["pagination"]["total"] == 1
+    assert sr["items"][0]["bvid"] == "BV1Ab411c7mD"
+    assert sr["items"][0]["pub_date"] == "2021-08-15"
+
+    # 4. 本地管理后台 API：预检 + 参数校验 + 启动指定 BV 抓取
+    monkeypatch.setattr("zhijiang_corpus.ingest.BilibiliClient", FakeThirdPartyBili)
+    admin_app = create_app(db_path=db_file, enable_admin=True)
+    client = TestClient(admin_app)
+
+    r_prev = client.get("/api/v1/admin/ingest/preview-bvid", params={"bvid": "BV1Ab411c7mD"})
+    assert r_prev.status_code == 200
+    assert r_prev.json()["existing_parts"] == 2
+
+    # 无效 BV / 无效日期应直接返回 400
+    assert client.post("/api/v1/admin/ingest/start", json={"bvids": ["not_a_bv"]}).status_code == 400
+    assert (
+        client.post(
+            "/api/v1/admin/ingest/start",
+            json={"bvids": ["BV1Xy411z9kQ"], "pub_date_override": "2025/01/01"},
+        ).status_code
+        == 400
+    )
+
+    r_start = client.post(
+        "/api/v1/admin/ingest/start",
+        json={
+            "target": "bvid",
+            "bvids": ["https://www.bilibili.com/video/BV1Xy411z9kQ/?p=1"],
+            "up_name_override": "嘉然",
+            "pages": [1],
+            "pub_date_override": "2024-06-01",
+            "scene_type_override": "solo",
+        },
+    )
+    assert r_start.status_code == 200
+    assert r_start.json()["bvids"] == ["BV1Xy411z9kQ"]
+
+    for _ in range(50):
+        st = client.get("/api/v1/admin/ingest/status").json()
+        if not st["running"]:
+            break
+        _time.sleep(0.05)
+
+    assert st["running"] is False
+    assert st["last_bvids"] == ["BV1Xy411z9kQ"]
+    v_new = db.get_video("BV1Xy411z9kQ", 1)
+    assert v_new is not None
+    assert v_new["up_name"] == "嘉然"
+    assert v_new["pub_date"] == "2024-06-01"
+    assert v_new["scene_type"] == "solo"
+    assert v_new["scene_locked"] == 1
+    assert db.get_video("BV1Xy411z9kQ", 2) is None
+
+
+def test_replace_video_source_redirect_sync_and_restore(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord
+    from zhijiang_corpus.sync_delta import apply_delta, build_manifest, export_delta
+
+    local_path = tmp_path / "local_rep.db"
+    cloud_path = tmp_path / "cloud_rep.db"
+    local_db = CorpusDB(local_path)
+    cloud_db = CorpusDB(cloud_path)
+    local_db.init_db()
+    cloud_db.init_db()
+
+    # 1. 初始状态：旧场次已入库并同步到云端（嘉然 2023-05-20 锁定 solo）
+    old_vid = VideoRecord(
+        bvid="BV1OLD000001",
+        page=1,
+        up_name="嘉然",
+        title="【直播回放】2023年5月20日 嘉然晚间杂谈",
+        pub_date="2023-05-20",
+        subtitle_lan="ai-zh",
+        subtitle_status="ok",
+        scene_type="solo",
+        scene_confidence=1.0,
+        scene_locked=1,
+    )
+    old_rows = [
+        SubtitleRow(
+            up_name="嘉然",
+            bvid="BV1OLD000001",
+            page=1,
+            pub_date="2023-05-20",
+            start_sec=10.0,
+            end_sec=14.0,
+            content="旧源测试台词：今天晚上特别开心呀",
+            scene_type="solo",
+        )
+    ]
+    local_db.save_video_and_subtitles(old_vid, old_rows, replace_existing=True)
+    cloud_db.save_video_and_subtitles(old_vid, old_rows, replace_existing=True)
+
+    # 2. 新换的第三方补档 BV 入库（上传日期较晚且归属第三方）
+    new_vid = VideoRecord(
+        bvid="BV1NEW000002",
+        page=1,
+        up_name="A-SOUL",
+        title="【补档】2023.5.20 嘉然录播",
+        pub_date="2025-11-01",
+        subtitle_lan="ai-zh",
+        subtitle_status="ok",
+        scene_type="unknown",
+    )
+    new_rows = [
+        SubtitleRow(
+            up_name="A-SOUL",
+            bvid="BV1NEW000002",
+            page=1,
+            pub_date="2025-11-01",
+            start_sec=12.0,
+            end_sec=16.0,
+            content="新源测试台词：今天晚上特别开心呀",
+            scene_type="unknown",
+        )
+    ]
+    local_db.save_video_and_subtitles(new_vid, new_rows, replace_existing=True)
+
+    # 3. 通过 Admin API 隐藏旧场次并换源重定向至新 BV
+    app = create_app(db_path=local_path, enable_admin=True)
+    client = TestClient(app)
+
+    # 目标不存在时应报 400
+    assert (
+        client.post(
+            "/api/v1/admin/videos/BV1OLD000001/replace",
+            json={"target_bvid": "BV1MISSING999"},
+        ).status_code
+        == 400
+    )
+
+    r_rep = client.post(
+        "/api/v1/admin/videos/BV1OLD000001/replace",
+        json={
+            "target_bvid": "https://www.bilibili.com/video/BV1NEW000002/",
+            "inherit_meta": True,
+            "reason": "官方原回放已隐藏",
+        },
+    )
+    assert r_rep.status_code == 200
+    rep_data = r_rep.json()
+    assert rep_data["hidden_parts"] == 1
+    assert rep_data["updated_target_parts"] == 1
+
+    # 旧场次被隐藏，新场次继承原直播间/日期/锁定场景
+    v_old = local_db.get_video("BV1OLD000001", 1)
+    v_new = local_db.get_video("BV1NEW000002", 1)
+    assert v_old is not None and v_old["is_visible"] == 0
+    assert v_new is not None and v_new["is_visible"] == 1
+    assert v_new["up_name"] == "嘉然"
+    assert v_new["pub_date"] == "2023-05-20"
+    assert v_new["scene_type"] == "solo"
+    assert v_new["scene_locked"] == 1
+
+    # 常规检索不重复，只命中新源
+    sr_kw = client.get("/api/v1/search", params={"q": "特别开心"}).json()
+    assert sr_kw["pagination"]["total"] == 1
+    assert sr_kw["items"][0]["bvid"] == "BV1NEW000002"
+    assert sr_kw["items"][0]["up_name"] == "嘉然"
+    assert sr_kw["items"][0]["pub_date"] == "2023-05-20"
+
+    # 按旧 BV 检索与上下文读取自动重定向到新 BV
+    sr_old = client.get("/api/v1/search", params={"bvid": "BV1OLD000001"}).json()
+    assert sr_old["pagination"]["total"] == 1
+    assert sr_old["items"][0]["bvid"] == "BV1NEW000002"
+    assert sr_old["redirected_from"]["source_bvid"] == "BV1OLD000001"
+    assert sr_old["redirected_from"]["target_bvid"] == "BV1NEW000002"
+
+    ctx_old = client.get("/api/v1/videos/BV1OLD000001/subtitles", params={"page": 1}).json()
+    assert ctx_old["video"]["bvid"] == "BV1NEW000002"
+    assert ctx_old["redirected_from"]["target_bvid"] == "BV1NEW000002"
+    assert ctx_old["count"] == 1
+
+    # 管理后台接口可查看已隐藏/已换源列表及映射清单
+    adm_vids = client.get("/api/v1/admin/videos", params={"include_hidden": "true"}).json()
+    by_bv = {x["bvid"]: x for x in adm_vids["items"]}
+    assert by_bv["BV1OLD000001"]["replaced_by"]["bvid"] == "BV1NEW000002"
+    assert by_bv["BV1NEW000002"]["replaces"][0]["bvid"] == "BV1OLD000001"
+
+    reps = client.get("/api/v1/admin/replacements").json()["items"]
+    assert len(reps) == 1
+    assert reps[0]["source_bvid"] == "BV1OLD000001"
+    assert reps[0]["target_bvid"] == "BV1NEW000002"
+
+    # 4. 增量同步到云端后，云端同样隐藏旧场次并自动重定向至新场次
+    delta_file = tmp_path / "rep_delta.json.gz"
+    exp = export_delta(local_db, build_manifest(cloud_db), delta_file)
+    assert exp["parts_changed"] == 2
+    apply_delta(cloud_db, delta_file)
+
+    cloud_svc = SearchService(cloud_db)
+    cloud_kw = cloud_svc.search(SearchQuery(q="特别开心"))
+    assert cloud_kw["pagination"]["total"] == 1
+    assert cloud_kw["items"][0]["bvid"] == "BV1NEW000002"
+    cloud_old = cloud_svc.search(SearchQuery(bvid="BV1OLD000001"))
+    assert cloud_old["pagination"]["total"] == 1
+    assert cloud_old["items"][0]["bvid"] == "BV1NEW000002"
+
+    # 5. 取消换源并恢复旧场次可见性
+    r_unrep = client.delete("/api/v1/admin/videos/BV1OLD000001/replace")
+    assert r_unrep.status_code == 200
+    assert local_db.get_video("BV1OLD000001", 1)["is_visible"] == 1
+    assert client.get("/api/v1/admin/replacements").json()["items"] == []
+
+
+
+

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from typing import Any, Dict, List, Optional, Sequence
 
 from .db import CorpusDB
@@ -195,9 +196,27 @@ class SearchService:
                 where_clauses.append(f"s.scene_type IN ({placeholders})")
                 params.extend(cleaned_scenes)
 
+        redirected_from: Optional[Dict[str, Any]] = None
         if req.bvid:
+            req_bv = req.bvid.strip()
+            eff_bv = req_bv
+            eff_page: Optional[int] = None
+            if not req.include_hidden:
+                resolved = self.db.resolve_replaced_bvid(req_bv)
+                if resolved and resolved.get("target_bvid"):
+                    eff_bv = str(resolved["target_bvid"])
+                    eff_page = resolved.get("target_page")
+                    redirected_from = {
+                        "source_bvid": resolved["source_bvid"],
+                        "target_bvid": eff_bv,
+                        "target_page": eff_page,
+                        "reason": resolved.get("reason", ""),
+                    }
             where_clauses.append("s.bvid = ?")
-            params.append(req.bvid.strip())
+            params.append(eff_bv)
+            if eff_page is not None:
+                where_clauses.append("s.page = ?")
+                params.append(int(eff_page))
 
         # 用户输入了纯标点等无法转为 FTS token 的字符串时，回退 LIKE 匹配
         use_fts = bool(fts_expr)
@@ -360,6 +379,7 @@ class SearchService:
                 "total_pages": ((total + limit - 1) // limit) if (total > 0 and limit > 0) else 0,
                 "has_more": (offset + len(items)) < total,
             },
+            "redirected_from": redirected_from,
             "items": items,
         }
 
@@ -403,7 +423,8 @@ class SearchService:
                 f"""
                 SELECT bvid, page, up_name, title, part_title, pub_date,
                        duration_sec, subtitle_lan, subtitle_status, line_count,
-                       scene_type, scene_confidence, scene_locked, is_visible
+                       scene_type, scene_confidence, scene_locked, is_visible,
+                       extra_meta
                   FROM videos
                 {where_sql}
                  ORDER BY pub_date DESC, bvid DESC, page ASC
@@ -411,11 +432,28 @@ class SearchService:
                 """,
                 [*params, max(1, min(200, limit)), max(0, offset)],
             ).fetchall()
+        out_items: List[Dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            raw_meta = d.pop("extra_meta", None)
+            meta: Dict[str, Any] = {}
+            if raw_meta:
+                try:
+                    parsed_m = json.loads(str(raw_meta))
+                    if isinstance(parsed_m, dict):
+                        meta = parsed_m
+                except Exception:
+                    meta = {}
+            rep_by = meta.get("replaced_by")
+            d["replaced_by"] = rep_by if isinstance(rep_by, dict) and rep_by.get("bvid") else None
+            replaces = meta.get("replaces")
+            d["replaces"] = replaces if isinstance(replaces, list) and replaces else []
+            out_items.append(d)
         return {
             "total": total,
             "limit": limit,
             "offset": offset,
-            "items": [dict(r) for r in rows],
+            "items": out_items,
         }
 
     def get_subtitle_window(
@@ -427,9 +465,25 @@ class SearchService:
         end_sec: Optional[float] = None,
         limit: int = 200,
     ) -> Dict[str, Any]:
-        """读取指定视频时间窗口内的连续字幕（供剪辑师微调切片入出点）."""
+        """读取指定视频时间窗口内的连续字幕（若原场次已隐藏换源则自动重定向至新场次）."""
+        eff_bvid = bvid
+        eff_page = int(page)
+        redirected_from: Optional[Dict[str, Any]] = None
+        resolved = self.db.resolve_replaced_bvid(bvid, eff_page)
+        if resolved and resolved.get("target_bvid"):
+            eff_bvid = str(resolved["target_bvid"])
+            if resolved.get("target_page") is not None:
+                eff_page = int(resolved["target_page"])
+            redirected_from = {
+                "source_bvid": resolved["source_bvid"],
+                "source_page": resolved.get("source_page"),
+                "target_bvid": eff_bvid,
+                "target_page": eff_page,
+                "reason": resolved.get("reason", ""),
+            }
+
         clauses = ["bvid = ?", "page = ?"]
-        params: List[Any] = [bvid, page]
+        params: List[Any] = [eff_bvid, eff_page]
         if start_sec is not None:
             clauses.append("end_sec >= ?")
             params.append(float(start_sec))
@@ -441,7 +495,7 @@ class SearchService:
             vid = conn.execute(
                 "SELECT bvid, page, up_name, title, part_title, pub_date, duration_sec, scene_type, subtitle_lan "
                 "FROM videos WHERE bvid = ? AND page = ?",
-                (bvid, page),
+                (eff_bvid, eff_page),
             ).fetchone()
             rows = conn.execute(
                 f"""
@@ -455,7 +509,8 @@ class SearchService:
             ).fetchall()
 
         return {
-            "video": dict(vid) if vid else {"bvid": bvid, "page": page},
+            "video": dict(vid) if vid else {"bvid": eff_bvid, "page": eff_page},
+            "redirected_from": redirected_from,
             "count": len(rows),
             "items": [dict(r) for r in rows],
         }

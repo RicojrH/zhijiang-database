@@ -17,7 +17,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261204g" />
+  <link rel="stylesheet" href="./styles.css?v=20261204h" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -326,7 +326,7 @@
             <span>数据多久更新一次？遇到错词或 Bug 在哪反馈？</span>
           </summary>
           <div class="qa-a">
-            新回放与高精度 ASR 字幕会定期增量同步（通常不超过三天）。如发现识别错词、场景误差或功能问题，欢迎点此查看 <button type="button" class="qa-inline-link" id="qaToAboutBtn">关于与作者</button>，通过 B 站私信或 GitHub Issue 反馈。
+            新回放与高精度 ASR 字幕会定期增量同步（通常不超过三天）。如发现识别错词、场景误差或功能问题，欢迎点此查看 <button type="button" class="qa-inline-link" id="qaToAboutBtn">关于与作者</button>，通过 B 站私信、反馈邮箱或 GitHub Issue 反馈。
           </div>
         </details>
       </div>
@@ -345,6 +345,13 @@
           <span>项目作者</span>
           <a id="modalAuthorLink" href="https://space.bilibili.com/396896138" target="_blank" rel="noopener noreferrer">B站 @没品人类之一</a>
         </div>
+        <div class="info-row" id="modalEmailRow">
+          <span>反馈邮箱</span>
+          <div class="info-value-actions">
+            <a id="modalEmailLink" href="mailto:ricohejr@gmail.com">ricohejr@gmail.com</a>
+            <button type="button" class="info-copy-btn" id="copyEmailBtn" data-copy="ricohejr@gmail.com" title="复制邮箱地址">复制</button>
+          </div>
+        </div>
         <div class="info-row">
           <span>GitHub 项目</span>
           <a id="modalGithubLink" href="#" target="_blank" rel="noopener noreferrer">待配置</a>
@@ -353,7 +360,7 @@
       <p class="modal-note">
         本项目由 <strong>@没品人类之一</strong> 搭建，面向二创剪辑师与粉丝提供直播回放台词与名场面快速检索。
         字幕数据定期更新（主要看我什么时候有时间更新，一般不会超过三天）。
-        如果你在使用过程中发现识别错词、功能 Bug、场景标签误差，或有新的热梗词条与功能建议，<strong>非常欢迎通过 B 站私信 / 评论或 GitHub Issue 反馈交流！</strong>
+        如果你在使用过程中发现识别错词、功能 Bug、场景标签误差，或有新的热梗词条与功能建议，<strong>非常欢迎通过 B 站私信 / 评论、邮件或 GitHub Issue 反馈交流！</strong>
       </p>
       <p class="modal-note" style="margin-top:10px;">
         程序源码、纠错词表与前后端架构均已开源（2 GB 级完整 SQLite 语料文件体量较大，托管于云端只读接口，不包含在 Git 代码仓库内）。
@@ -368,7 +375,7 @@
     </svg>
   </button>
 
-  <script src="./config.js?v=20261128a"></script>
-  <script src="./app.js?v=20261204g"></script>
+  <script src="./config.js?v=20261204h"></script>
+  <script src="./app.js?v=20261204h"></script>
 </body>
 </html>

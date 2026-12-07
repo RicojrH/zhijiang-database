@@ -39,9 +39,15 @@ from zhijiang_corpus.cloud_ops import (
 )
 from zhijiang_corpus.config import PROJECT_ROOT, VALID_SCENE_TYPES, load_config, save_cookie_to_env
 from zhijiang_corpus.db import CorpusDB
-from zhijiang_corpus.ingest import ingest_bvids, ingest_from_up
+from zhijiang_corpus.ingest import (
+    ingest_bvids,
+    ingest_from_up,
+    parse_bvid_inputs,
+    preview_bvid_info,
+)
 from zhijiang_corpus.metrics import SiteMetricsDB
 from zhijiang_corpus.scene_tagger import run_scene_tagging
+from zhijiang_corpus.search import SearchService
 
 
 class ScenePatchRequest(BaseModel):
@@ -76,6 +82,14 @@ class VideoSpeakersBatchPatchRequest(BaseModel):
     end_sec: Optional[float] = Field(default=None, ge=0.0, description="可选结束秒数（含）")
 
 
+class VideoReplaceSourceRequest(BaseModel):
+    target_bvid: str = Field(min_length=4, description="替换后的新 BV 号（或 B 站链接，须已入库）")
+    source_page: Optional[int] = Field(default=None, ge=1, description="为空则隐藏并重定向原 BV 全部分 P")
+    target_page: Optional[int] = Field(default=None, ge=1, description="可选：限定重定向至新 BV 的指定分 P")
+    inherit_meta: bool = Field(default=True, description="是否将原场次的直播间、直播日期与场景标签继承给新场次")
+    reason: str = Field(default="原回放已隐藏，已换源至新数据", description="换源备注")
+
+
 class CookieSaveRequest(BaseModel):
     cookie: str = Field(min_length=1, description="B 站 Cookie 字符串或单独的 SESSDATA 值")
 
@@ -85,9 +99,14 @@ class IngestStartRequest(BaseModel):
     limit: int = Field(default=5, ge=0, le=5000, description="每位 UP 抓取条数，0 表示抓取该合集全部")
     since_date: Optional[str] = Field(default=None, description="起始日期 YYYY-MM-DD")
     until_date: Optional[str] = Field(default=None, description="截止日期 YYYY-MM-DD")
-    bvids: List[str] = Field(default_factory=list, description="可选：直接指定若干 BV 号抓取")
+    bvids: List[str] = Field(default_factory=list, description="可选：直接指定若干 BV 号或 B 站视频链接抓取")
+    up_name_override: Optional[str] = Field(default=None, description="按 BV 抓取时手动指定归属直播间（如 嘉然 / A-SOUL）")
+    pages: Optional[List[int]] = Field(default=None, description="按 BV 抓取时仅抓取指定分 P 列表")
+    pub_date_override: Optional[str] = Field(default=None, description="按 BV 抓取时覆盖直播日期 YYYY-MM-DD")
+    scene_type_override: Optional[str] = Field(default=None, description="按 BV 抓取时直接指定并锁定场景标签")
     auto_tag_scenes: bool = Field(default=True, description="抓取结束后自动执行轻量场景初筛")
     force: bool = Field(default=False, description="是否覆盖已入库分 P")
+    retry_no_sub: bool = Field(default=False, description="是否重试此前无字幕分 P")
 
 
 class ClipPlanRequest(BaseModel):
@@ -206,6 +225,8 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         "logs": [],
         "last_summary": "",
         "last_finished_at": None,
+        "last_bvids": [],
+        "last_no_subtitle_bvids": [],
     }
 
     def _append_log(msg: str) -> None:
@@ -270,15 +291,58 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             "status_text": status_map.get(code, res.get("message", "")),
         }
 
+    @router.get("/ingest/preview-bvid", summary="预检指定 BV 号或 B 站链接的视频详情、分 P 与入库状态")
+    def preview_bvid(bvid: str = Query(..., min_length=4, description="BV 号或 B 站视频链接")) -> Dict[str, Any]:
+        cfg = load_config(db_path=db.db_path)
+        try:
+            return preview_bvid_info(db, cfg, bvid)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"获取 B 站视频信息失败: {exc}")
+
     @router.post("/ingest/start", summary="启动后台增量抓取任务")
     def start_ingest(body: IngestStartRequest) -> Dict[str, Any]:
+        parsed_bvids: List[str] = []
+        if body.bvids:
+            parsed_bvids = parse_bvid_inputs(body.bvids)
+            if not parsed_bvids:
+                raise HTTPException(
+                    status_code=400,
+                    detail="未从输入中识别出有效 BV 号，请检查格式（如 BV1xx411c7mD 或完整 B 站视频链接）",
+                )
+        if body.scene_type_override and body.scene_type_override.strip():
+            if body.scene_type_override.strip() not in VALID_SCENE_TYPES:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"无效 scene_type_override，可选值: {VALID_SCENE_TYPES}",
+                )
+        if body.pub_date_override and body.pub_date_override.strip():
+            import re as _re
+            if not _re.match(r"^\d{4}-\d{2}-\d{2}$", body.pub_date_override.strip()):
+                raise HTTPException(
+                    status_code=400,
+                    detail="pub_date_override 格式无效，请使用 YYYY-MM-DD",
+                )
+        clean_pages: Optional[List[int]] = None
+        if body.pages:
+            clean_pages = sorted({int(p) for p in body.pages if int(p) >= 1})
+            if not clean_pages:
+                clean_pages = None
+
         with ingest_lock:
             if ingest_state["running"]:
                 raise HTTPException(status_code=409, detail="当前已有抓取任务正在运行")
             ingest_state["running"] = True
             ingest_state["logs"] = []
-            ingest_state["current_target"] = body.target
+            ingest_state["current_target"] = (
+                f"指定 BV ({', '.join(parsed_bvids[:3])}{'...' if len(parsed_bvids) > 3 else ''})"
+                if parsed_bvids
+                else body.target
+            )
             ingest_state["last_summary"] = ""
+            ingest_state["last_bvids"] = list(parsed_bvids)
+            ingest_state["last_no_subtitle_bvids"] = []
 
         def _worker() -> None:
             try:
@@ -286,23 +350,47 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                 total_ok = 0
                 total_lines = 0
                 total_skip = 0
+                total_no_sub = 0
                 total_pending_login = 0
                 total_fail = 0
+                no_sub_bvids: List[str] = []
 
-                if body.bvids:
-                    _append_log(f"开始按指定 BV 号抓取 ({len(body.bvids)} 个)...")
+                if parsed_bvids:
+                    meta_hints = []
+                    if body.up_name_override:
+                        meta_hints.append(f"直播间={body.up_name_override}")
+                    if clean_pages:
+                        meta_hints.append(f"分P={','.join(map(str, clean_pages))}")
+                    if body.pub_date_override:
+                        meta_hints.append(f"日期={body.pub_date_override}")
+                    if body.scene_type_override:
+                        meta_hints.append(f"场景={body.scene_type_override}")
+                    if body.force:
+                        meta_hints.append("强制覆盖")
+                    if body.retry_no_sub:
+                        meta_hints.append("重试无字幕")
+                    hint_str = f"（{'，'.join(meta_hints)}）" if meta_hints else ""
+                    _append_log(f"开始按指定 BV 号抓取 ({len(parsed_bvids)} 个){hint_str}...")
                     s = ingest_bvids(
                         db,
                         cfg,
-                        body.bvids,
+                        parsed_bvids,
+                        up_name_override=body.up_name_override,
+                        pages_filter=clean_pages,
+                        pub_date_override=body.pub_date_override,
+                        scene_type_override=body.scene_type_override,
+                        auto_tag_scenes=body.auto_tag_scenes,
                         force=body.force,
+                        retry_no_sub=body.retry_no_sub,
                         progress_cb=_append_log,
                     )
                     total_ok += s.parts_ok
                     total_lines += s.lines_inserted
                     total_skip += s.parts_skipped
+                    total_no_sub += s.parts_no_subtitle
                     total_pending_login += s.parts_pending_login
                     total_fail += s.parts_failed
+                    no_sub_bvids.extend(s.no_subtitle_bvids)
                 else:
                     targets = (
                         [m.up_name for m in cfg.members]
@@ -322,26 +410,31 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                             since_date=body.since_date,
                             until_date=body.until_date,
                             force=body.force,
+                            retry_no_sub=body.retry_no_sub,
                             progress_cb=_append_log,
                         )
                         total_ok += s.parts_ok
                         total_lines += s.lines_inserted
                         total_skip += s.parts_skipped
+                        total_no_sub += s.parts_no_subtitle
                         total_pending_login += s.parts_pending_login
                         total_fail += s.parts_failed
+                        no_sub_bvids.extend(s.no_subtitle_bvids)
 
-                if body.auto_tag_scenes and total_ok > 0:
-                    _append_log("正在执行轻量场景初筛...")
-                    tagged = run_scene_tagging(db, cfg, only_unknown=True, dry_run=False)
-                    _append_log(f"场景初筛完成，更新 {len(tagged)} 个分 P。")
+                    if body.auto_tag_scenes and total_ok > 0:
+                        _append_log("正在执行轻量场景初筛...")
+                        tagged = run_scene_tagging(db, cfg, only_unknown=True, dry_run=False)
+                        _append_log(f"场景初筛完成，更新 {len(tagged)} 个分 P。")
 
                 summary_str = (
                     f"成功分P {total_ok}，新增字幕 {total_lines} 条，"
-                    f"跳过 {total_skip}，待登录 {total_pending_login}，失败 {total_fail}"
+                    f"无字幕(待ASR) {total_no_sub}，跳过 {total_skip}，"
+                    f"待登录 {total_pending_login}，失败 {total_fail}"
                 )
                 _append_log(f"任务结束：{summary_str}")
                 with ingest_lock:
                     ingest_state["last_summary"] = summary_str
+                    ingest_state["last_no_subtitle_bvids"] = list(dict.fromkeys(no_sub_bvids))
             except Exception as exc:
                 _append_log(f"抓取任务异常中止：{exc}")
                 with ingest_lock:
@@ -353,7 +446,12 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                     ingest_state["last_finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
 
         threading.Thread(target=_worker, daemon=True).start()
-        return {"started": True, "target": body.target, "limit": body.limit}
+        return {
+            "started": True,
+            "target": body.target,
+            "limit": body.limit,
+            "bvids": parsed_bvids,
+        }
 
     @router.get("/ingest/status", summary="查询后台抓取实时进度与日志")
     def ingest_status() -> Dict[str, Any]:
@@ -439,6 +537,63 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             raise HTTPException(status_code=400, detail=str(exc))
         if not res.get("found"):
             scope = f" P{page}" if page is not None else ""
+            raise HTTPException(status_code=404, detail=f"未找到视频记录: {bvid}{scope}")
+        return {"status": "ok", **res}
+
+    @router.get("/videos", summary="管理后台浏览场次列表（支持查看已隐藏/已换源旧场次）")
+    def admin_list_videos(
+        up_name: Optional[str] = None,
+        scene_type: Optional[str] = None,
+        status: Optional[str] = Query(default=None),
+        q: Optional[str] = Query(default=None),
+        include_hidden: bool = Query(default=False, description="是否包含已隐藏/已换源场次"),
+        limit: int = Query(default=100, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> Dict[str, Any]:
+        return SearchService(db).list_videos(
+            up_name=up_name or None,
+            scene_type=scene_type or None,
+            status=status or None,
+            q=q,
+            include_hidden=include_hidden,
+            limit=limit,
+            offset=offset,
+        )
+
+    @router.get("/replacements", summary="列出所有已隐藏并换源重定向的旧场次映射")
+    def api_list_replacements() -> Dict[str, Any]:
+        return {"items": db.list_video_replacements()}
+
+    @router.post("/videos/{bvid}/replace", summary="隐藏旧场次数据并重定向至新 BV 数据")
+    def api_replace_video_source(bvid: str, body: VideoReplaceSourceRequest) -> Dict[str, Any]:
+        try:
+            return db.replace_video_source(
+                source_bvid=bvid,
+                target_bvid=body.target_bvid,
+                source_page=body.source_page,
+                target_page=body.target_page,
+                inherit_meta=body.inherit_meta,
+                reason=body.reason,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @router.delete("/videos/{bvid}/replace", summary="取消旧场次的换源重定向并恢复可见性")
+    def api_restore_replaced_video(
+        bvid: str,
+        source_page: Optional[int] = Query(default=None, ge=1, description="为空则恢复该 BV 全部分 P"),
+        restore_visibility: bool = Query(default=True, description="是否同步恢复旧场次 is_visible=1"),
+    ) -> Dict[str, Any]:
+        try:
+            res = db.restore_replaced_video(
+                source_bvid=bvid,
+                source_page=source_page,
+                restore_visibility=restore_visibility,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not res.get("found"):
+            scope = f" P{source_page}" if source_page is not None else ""
             raise HTTPException(status_code=404, detail=f"未找到视频记录: {bvid}{scope}")
         return {"status": "ok", **res}
 

@@ -1772,6 +1772,9 @@ def list_asr_targets(
     if bvid:
         clauses.append("bvid = ?")
         params.append(bvid.strip())
+    else:
+        # 批量自动补录跳过已隐藏/已换源的旧场次，避免重复请求已失效视频
+        clauses.append("is_visible = 1")
     if page is not None:
         clauses.append("page = ?")
         params.append(int(page))

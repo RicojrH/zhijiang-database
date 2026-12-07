@@ -3,18 +3,175 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from .bilibili_client import BilibiliAPIError, BilibiliClient, DEFAULT_LAN_PRIORITY
 from .cleaner import clean_bcc_payload, clean_srt_text
-from .config import AppConfig
+from .config import VALID_SCENE_TYPES, AppConfig
 from .db import CorpusDB, SubtitleRow, VideoRecord
+from .scene_tagger import run_scene_tagging
 
 ProgressCallback = Callable[[str], None]
+
+_BVID_EXTRACT_RE = re.compile(r"(?<![0-9A-Za-z])(BV[0-9A-Za-z]{8,14})(?![0-9A-Za-z])", re.IGNORECASE)
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_TITLE_DATE_RE = re.compile(
+    r"(20[12]\d)\s*[年./\-]\s*(\d{1,2})\s*[月./\-]\s*(\d{1,2})日?"
+    r"|(?<!\d)(20[12]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)"
+)
+
+
+def parse_bvid_inputs(raw_inputs: Sequence[str] | str) -> List[str]:
+    """从 BV 号、B 站视频链接或混合文本中提取去重后的标准 BV 号列表.
+
+    支持直接传入单个字符串（逗号/空格/换行分隔）或字符串序列，自动将前缀统一为大写 BV，
+    同时保留后续 Base58 字符的原始大小写。
+    """
+    if isinstance(raw_inputs, str):
+        items: Sequence[str] = [raw_inputs]
+    else:
+        items = raw_inputs
+
+    result: List[str] = []
+    seen: set[str] = set()
+    for raw in items:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        matches = _BVID_EXTRACT_RE.findall(text)
+        for m in matches:
+            normalized = "BV" + m[2:]
+            if normalized not in seen:
+                seen.add(normalized)
+                result.append(normalized)
+    return result
+
+
+def _validate_iso_date(date_str: Optional[str]) -> Optional[str]:
+    if date_str is None:
+        return None
+    text = str(date_str).strip()
+    if not text:
+        return None
+    if not _ISO_DATE_RE.match(text):
+        raise ValueError(f"日期格式无效: {date_str!r}，请使用 YYYY-MM-DD（如 2025-03-09）")
+    try:
+        datetime.strptime(text, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError(f"日期不合法: {date_str!r}") from exc
+    return text
+
+
+def _infer_date_from_title(title: str) -> Optional[str]:
+    m = _TITLE_DATE_RE.search(title or "")
+    if not m:
+        return None
+    if m.group(1):
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    else:
+        y, mo, d = int(m.group(4)), int(m.group(5)), int(m.group(6))
+    try:
+        return datetime(y, mo, d).strftime("%Y-%m-%d")
+    except ValueError:
+        return None
+
+
+def _normalize_up_override(config: AppConfig, up_name_override: Optional[str]) -> Optional[str]:
+    if up_name_override is None:
+        return None
+    text = str(up_name_override).strip()
+    if not text:
+        return None
+    if text in ("未区分直播间", "A-SOUL", "a-soul", "asoul", "未知", "unknown"):
+        return "A-SOUL"
+    return config.resolve_up_name(raw_name=text)
+
+
+def preview_bvid_info(
+    db: CorpusDB,
+    config: AppConfig,
+    raw_bvid: str,
+    *,
+    client: Optional[BilibiliClient] = None,
+) -> Dict[str, Any]:
+    """查询单个 BV 号的 B 站视频详情与本地入库状态，供人工确认分 P、归属直播间与日期."""
+    bvids = parse_bvid_inputs(raw_bvid)
+    if not bvids:
+        raise ValueError("未能识别有效的 BV 号，请检查输入（如 BV1xx411c7mD 或完整 B 站视频链接）")
+    bvid = bvids[0]
+
+    own_client = client is None
+    bili = client or BilibiliClient(
+        cookie=config.bilibili_cookie,
+        delay=0.0,
+        jitter=0.0,
+        max_retries=config.max_retries,
+    )
+    try:
+        vinfo = bili.get_video_info(bvid)
+    finally:
+        if own_client:
+            bili.close()
+
+    db.init_db()
+    member = config.members_by_uid.get(vinfo.up_uid)
+    if member is None:
+        member = config.resolve_member(vinfo.raw_up_name)
+    is_official_member = member is not None
+    resolved_up = member.up_name if member is not None else config.resolve_up_name(
+        uid=vinfo.up_uid, raw_name=vinfo.raw_up_name
+    )
+
+    if is_official_member:
+        suggested_up = member.up_name
+    else:
+        # 第三方录播号：若标题只提到 1 位成员则作为参考，否则默认建议「A-SOUL（未区分直播间）」
+        title_hits = [m.up_name for m in config.members if m.up_name in (vinfo.title or "")]
+        suggested_up = title_hits[0] if len(title_hits) == 1 else "A-SOUL"
+
+    inferred_date = _infer_date_from_title(vinfo.title)
+    pages_out: List[Dict[str, Any]] = []
+    existing_parts = 0
+    for p in vinfo.pages:
+        ex = db.get_video(vinfo.bvid, p.page)
+        if ex:
+            existing_parts += 1
+        pages_out.append(
+            {
+                "page": p.page,
+                "cid": p.cid,
+                "part_title": p.part_title,
+                "duration_sec": p.duration_sec,
+                "in_db": ex is not None,
+                "existing_status": ex.get("subtitle_status", "") if ex else "",
+                "existing_line_count": int(ex.get("line_count") or 0) if ex else 0,
+                "existing_up_name": ex.get("up_name", "") if ex else "",
+                "existing_scene_type": ex.get("scene_type", "") if ex else "",
+            }
+        )
+
+    return {
+        "bvid": vinfo.bvid,
+        "aid": vinfo.aid,
+        "title": vinfo.title,
+        "up_uid": vinfo.up_uid,
+        "raw_up_name": vinfo.raw_up_name,
+        "resolved_up_name": resolved_up,
+        "is_official_member": is_official_member,
+        "suggested_up_name": suggested_up,
+        "pub_date": vinfo.pub_date,
+        "inferred_stream_date": inferred_date,
+        "duration_sec": vinfo.duration_sec,
+        "page_count": len(pages_out),
+        "existing_parts": existing_parts,
+        "pages": pages_out,
+    }
 
 
 @dataclass
@@ -29,16 +186,21 @@ class IngestSummary:
     parts_failed: int = 0
     lines_inserted: int = 0
     lines_duplicate: int = 0
+    ingested_bvids: List[str] = field(default_factory=list)
+    no_subtitle_bvids: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
 
 
 def ingest_bvids(
     db: CorpusDB,
     config: AppConfig,
-    bvids: Sequence[str],
+    bvids: Sequence[str] | str,
     *,
     up_name_override: Optional[str] = None,
     pages_filter: Optional[Sequence[int]] = None,
+    pub_date_override: Optional[str] = None,
+    scene_type_override: Optional[str] = None,
+    auto_tag_scenes: bool = False,
     prefer_lans: Sequence[str] = DEFAULT_LAN_PRIORITY,
     force: bool = False,
     retry_no_sub: bool = False,
@@ -51,7 +213,18 @@ def ingest_bvids(
     db.init_db()
     run_id = uuid.uuid4().hex[:12]
     summary = IngestSummary(run_id=run_id)
-    page_allow = set(pages_filter) if pages_filter else None
+    page_allow = set(int(p) for p in pages_filter) if pages_filter else None
+
+    eff_up_override = _normalize_up_override(config, up_name_override)
+    eff_pub_date_override = _validate_iso_date(pub_date_override)
+    eff_scene_override: Optional[str] = None
+    if scene_type_override is not None and str(scene_type_override).strip():
+        sc = str(scene_type_override).strip()
+        if sc not in VALID_SCENE_TYPES:
+            raise ValueError(f"无效场景类型 {sc!r}，可选值: {', '.join(VALID_SCENE_TYPES)}")
+        eff_scene_override = sc
+
+    normalized_bvids = parse_bvid_inputs(bvids)
 
     def emit(msg: str) -> None:
         if progress_cb:
@@ -67,16 +240,17 @@ def ingest_bvids(
 
     fetched_network_videos = 0
     try:
-        total_bvids = len(bvids)
-        for idx, raw_bvid in enumerate(bvids, start=1):
-            bvid = raw_bvid.strip()
-            if not bvid:
-                continue
+        total_bvids = len(normalized_bvids)
+        for idx, bvid in enumerate(normalized_bvids, start=1):
             summary.videos_seen += 1
 
-            # 断点续抓秒级预判：整部视频全部分 P 均已入库（且无强制/指定分 P）时直接跳过，不发任何 HTTP 请求
+            # 断点续抓秒级预判：整部视频全部分 P 均已入库（且无强制/指定分 P/显式覆盖字段）时直接跳过，不发任何 HTTP 请求
+            has_meta_override = bool(
+                eff_up_override or eff_pub_date_override or eff_scene_override
+            )
             if (
                 not force
+                and not has_meta_override
                 and page_allow is None
                 and db.is_bvid_completed(bvid, allow_no_subtitle=not retry_no_sub)
             ):
@@ -99,14 +273,24 @@ def ingest_bvids(
                 db.log_ingest(run_id, bvid, 0, "failed", msg)
                 continue
 
-            up_name = up_name_override or config.resolve_up_name(
+            up_name = eff_up_override or config.resolve_up_name(
                 uid=vinfo.up_uid, raw_name=vinfo.raw_up_name
             )
-            extra_meta = {
+            eff_pub_date = eff_pub_date_override or vinfo.pub_date
+            rec_scene = eff_scene_override or "unknown"
+            rec_scene_conf = 1.0 if eff_scene_override and eff_scene_override != "unknown" else 0.0
+            rec_scene_reason = "manual_bvid_ingest" if eff_scene_override and eff_scene_override != "unknown" else ""
+            rec_scene_locked = 1 if eff_scene_override and eff_scene_override != "unknown" else 0
+
+            extra_meta: Dict[str, Any] = {
                 "aid": vinfo.aid,
                 "desc_snippet": (vinfo.desc or "")[:500],
             }
+            if eff_pub_date_override:
+                extra_meta["upload_pub_date"] = vinfo.pub_date
 
+            bvid_saved_ok = False
+            bvid_has_no_sub = False
             for p in vinfo.pages:
                 if page_allow is not None and p.page not in page_allow:
                     continue
@@ -118,7 +302,7 @@ def ingest_bvids(
                     if st == "ok":
                         summary.parts_skipped += 1
                         emit(
-                            f"[{idx}/{total_bvids}] 跳过已入库: {up_name} {vinfo.bvid} P{p.page} ({vinfo.pub_date})"
+                            f"[{idx}/{total_bvids}] 跳过已入库: {up_name} {vinfo.bvid} P{p.page} ({eff_pub_date})"
                         )
                         db.log_ingest(run_id, vinfo.bvid, p.page, "skipped", "already ok")
                         continue
@@ -144,15 +328,28 @@ def ingest_bvids(
                                 raw_up_name=vinfo.raw_up_name,
                                 title=vinfo.title,
                                 part_title=p.part_title,
-                                pub_date=vinfo.pub_date,
+                                pub_date=eff_pub_date,
                                 pub_ts=vinfo.pub_ts,
                                 duration_sec=p.duration_sec or vinfo.duration_sec,
                                 subtitle_lan="",
                                 subtitle_status="pending",
                                 line_count=0,
+                                scene_type=rec_scene,
+                                scene_confidence=rec_scene_conf,
+                                scene_reason=rec_scene_reason,
+                                scene_locked=rec_scene_locked,
                                 extra_meta=extra_meta,
                             )
                             db.save_video_and_subtitles(vid_rec, [], replace_existing=False)
+                            if eff_scene_override:
+                                db.update_scene_type(
+                                    vinfo.bvid,
+                                    p.page,
+                                    eff_scene_override,
+                                    confidence=rec_scene_conf,
+                                    reason=rec_scene_reason,
+                                    lock=bool(rec_scene_locked),
+                                )
                             summary.parts_pending_login += 1
                             msg = (
                                 f"[{idx}/{total_bvids}] {up_name} {vinfo.bvid} P{p.page} "
@@ -171,16 +368,30 @@ def ingest_bvids(
                             raw_up_name=vinfo.raw_up_name,
                             title=vinfo.title,
                             part_title=p.part_title,
-                            pub_date=vinfo.pub_date,
+                            pub_date=eff_pub_date,
                             pub_ts=vinfo.pub_ts,
                             duration_sec=p.duration_sec or vinfo.duration_sec,
                             subtitle_lan="",
                             subtitle_status="no_subtitle",
                             line_count=0,
+                            scene_type=rec_scene,
+                            scene_confidence=rec_scene_conf,
+                            scene_reason=rec_scene_reason,
+                            scene_locked=rec_scene_locked,
                             extra_meta=extra_meta,
                         )
                         db.save_video_and_subtitles(vid_rec, [], replace_existing=False)
+                        if eff_scene_override:
+                            db.update_scene_type(
+                                vinfo.bvid,
+                                p.page,
+                                eff_scene_override,
+                                confidence=rec_scene_conf,
+                                reason=rec_scene_reason,
+                                lock=bool(rec_scene_locked),
+                            )
                         summary.parts_no_subtitle += 1
+                        bvid_has_no_sub = True
                         emit(
                             f"[{idx}/{total_bvids}] 无字幕轨: {up_name} {vinfo.bvid} P{p.page} {vinfo.title[:30]}"
                         )
@@ -191,7 +402,7 @@ def ingest_bvids(
 
                     raw_sub = bili.fetch_subtitle_json(chosen.subtitle_url)
                     cleaned_items = clean_bcc_payload(
-                        raw_sub, up_name=up_name, pub_date=vinfo.pub_date
+                        raw_sub, up_name=up_name, pub_date=eff_pub_date
                     )
                     source_tag = (
                         "bilibili_ai"
@@ -203,11 +414,11 @@ def ingest_bvids(
                             up_name=up_name,
                             bvid=vinfo.bvid,
                             page=p.page,
-                            pub_date=vinfo.pub_date,
+                            pub_date=eff_pub_date,
                             start_sec=item.start_sec,
                             end_sec=item.end_sec,
                             content=item.content,
-                            scene_type="unknown",
+                            scene_type=rec_scene,
                             is_visible=1,
                             source=source_tag,
                         )
@@ -222,24 +433,38 @@ def ingest_bvids(
                         raw_up_name=vinfo.raw_up_name,
                         title=vinfo.title,
                         part_title=p.part_title,
-                        pub_date=vinfo.pub_date,
+                        pub_date=eff_pub_date,
                         pub_ts=vinfo.pub_ts,
                         duration_sec=p.duration_sec or vinfo.duration_sec,
                         subtitle_lan=chosen.lan,
                         subtitle_status="ok" if rows else "no_subtitle",
                         line_count=len(rows),
+                        scene_type=rec_scene,
+                        scene_confidence=rec_scene_conf,
+                        scene_reason=rec_scene_reason,
+                        scene_locked=rec_scene_locked,
                         extra_meta=extra_meta,
                     )
                     inserted, dup = db.save_video_and_subtitles(
                         vid_rec, rows, replace_existing=force
                     )
+                    if eff_scene_override:
+                        db.update_scene_type(
+                            vinfo.bvid,
+                            p.page,
+                            eff_scene_override,
+                            confidence=rec_scene_conf,
+                            reason=rec_scene_reason,
+                            lock=bool(rec_scene_locked),
+                        )
                     summary.lines_inserted += inserted
                     summary.lines_duplicate += dup
                     if rows:
                         summary.parts_ok += 1
+                        bvid_saved_ok = True
                         emit(
                             f"[{idx}/{total_bvids}] 入库成功: {up_name} {vinfo.bvid} P{p.page} "
-                            f"({vinfo.pub_date}) [{chosen.lan}] +{inserted}条 | {vinfo.title[:28]}"
+                            f"({eff_pub_date}) [{chosen.lan}] +{inserted}条 | {vinfo.title[:28]}"
                         )
                         db.log_ingest(
                             run_id,
@@ -250,6 +475,7 @@ def ingest_bvids(
                         )
                     else:
                         summary.parts_no_subtitle += 1
+                        bvid_has_no_sub = True
                         db.log_ingest(
                             run_id, vinfo.bvid, p.page, "no_subtitle", "cleaned lines=0"
                         )
@@ -259,6 +485,18 @@ def ingest_bvids(
                     summary.errors.append(msg)
                     emit(msg)
                     db.log_ingest(run_id, vinfo.bvid, p.page, "failed", msg)
+
+            if bvid_saved_ok and vinfo.bvid not in summary.ingested_bvids:
+                summary.ingested_bvids.append(vinfo.bvid)
+            if bvid_has_no_sub and vinfo.bvid not in summary.no_subtitle_bvids:
+                summary.no_subtitle_bvids.append(vinfo.bvid)
+            if auto_tag_scenes and not eff_scene_override and (bvid_saved_ok or bvid_has_no_sub):
+                tagged = run_scene_tagging(
+                    db, config, bvid=vinfo.bvid, only_unknown=True, dry_run=False
+                )
+                if tagged:
+                    labels = ", ".join(f"P{r.page}={r.new_scene_type}" for r in tagged)
+                    emit(f"[{idx}/{total_bvids}] 场景初筛完成: {vinfo.bvid} ({labels})")
     finally:
         if own_client:
             bili.close()
