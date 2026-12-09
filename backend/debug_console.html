@@ -586,12 +586,14 @@
             <option value="20">Top 20</option>
             <option value="30" selected>Top 30</option>
             <option value="50">Top 50</option>
+            <option value="100">Top 100</option>
+            <option value="0">全部</option>
           </select>
           <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="loadAdminHotSearches()">刷新热搜</button>
         </div>
       </div>
       <div id="adminHotSummary" style="font-size:12.5px;color:var(--muted);margin-bottom:8px;">点击「刷新热搜」或切换周期拉取线上真实热搜...</div>
-      <div id="adminHotList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 10px;"></div>
+      <div id="adminHotList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 10px;max-height:480px;overflow-y:auto;padding-right:2px;"></div>
     </div>
 
     <div class="panel">
@@ -1078,6 +1080,7 @@ async function runSearch(page) {
         <div>${esc(it.title)}${it.part_title && it.part_title !== it.title ? ' · ' + esc(it.part_title) : ''}</div>
         <div class="card-actions">
           <button class="link-btn" onclick="toggleContext(${it.id}, '${esc(it.bvid)}', ${it.page}, ${it.start_sec})">查看前后上下文</button>
+          <button class="link-btn" onclick="viewSessionFromSearch('${esc(it.bvid)}')">查本场</button>
           <button class="link-btn" onclick="copyText('${esc(it.jump_url)}', this)">复制空降链接</button>
           <a class="link-btn" href="${esc(it.jump_url)}" target="_blank" rel="noopener noreferrer" title="若播放器被历史进度覆盖，打开后按 F5 或手动拖至 ${esc(it.start_hms)}">打开 B 站 (${esc(it.start_hms)}) ↗</a>
         </div>
@@ -1442,8 +1445,18 @@ async function submitBatchSpeakers() {
 }
 
 function searchByBvid(bvid) {
+  document.getElementById('qInput').value = '';
   document.getElementById('bvidFilter').value = bvid;
   switchTab('search');
+  runSearch(1);
+}
+
+function viewSessionFromSearch(bvid) {
+  document.getElementById('qInput').value = '';
+  document.getElementById('dateFrom').value = '';
+  document.getElementById('dateTo').value = '';
+  document.getElementById('sceneFilter').value = '';
+  document.getElementById('bvidFilter').value = bvid;
   runSearch(1);
 }
 
@@ -1854,8 +1867,12 @@ async function loadAdminHotSearches() {
     const v = data.visitors || {};
     const periodLabel = period === 'today' ? '今日' : (period === 'all' ? '总榜' : '近7天');
     const items = data.items || [];
+    const totalTerms = Number(data.total_terms || items.length);
+    const countLabel = (Number(limit) === 0 || totalTerms <= items.length)
+      ? `共 ${items.length.toLocaleString()} 条`
+      : `显示 ${items.length.toLocaleString()} / 共 ${totalTerms.toLocaleString()} 条`;
     sumEl.innerHTML =
-      `来源：<b>${source === 'cloud' ? '云端线上' : '本地库'}</b> ｜ 周期：<b>${periodLabel}</b>（共 ${items.length} 条）` +
+      `来源：<b>${source === 'cloud' ? '云端线上' : '本地库'}</b> ｜ 周期：<b>${periodLabel}</b>（${countLabel}）` +
       ` ｜ 访客：<b>${Number(v.total_uv || 0).toLocaleString()}</b> 人（今日 ${Number(v.today_uv || 0).toLocaleString()}）` +
       ` ｜ 访问：<b>${Number(v.total_pv || 0).toLocaleString()}</b> 次` +
       ` ｜ 检索：<b>${Number(v.total_searches || 0).toLocaleString()}</b> 次（今日 ${Number(v.today_searches || 0).toLocaleString()}）`;
@@ -1883,10 +1900,9 @@ async function loadAdminHotSearches() {
 }
 
 function searchHotFromAdmin(kw) {
-  const qEl = document.getElementById('q');
+  const qEl = document.getElementById('qInput');
   if (qEl) qEl.value = kw;
-  const searchTabBtn = document.querySelector('.tab-btn[data-tab="search"]');
-  if (searchTabBtn) searchTabBtn.click();
+  switchTab('search');
   if (typeof runSearch === 'function') runSearch(1);
 }
 

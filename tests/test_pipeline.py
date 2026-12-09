@@ -1558,6 +1558,30 @@ def test_hot_searches_recording_dedup_blocklist_and_nginx_backfill(tmp_path: Pat
     assert hot_data["items"][0]["count"] == 2
     assert hot_data["items"][0]["badge"] == "热"
 
+    # 5. 验证 limit=50 与 limit=0（展示全部）不被 30 条上限截断
+    mdb_many = SiteMetricsDB(tmp_path / "many_hot.db")
+    for idx in range(55):
+        mdb_many.record_search(
+            f"热词测试{idx:02d}",
+            f"203.0.113.{idx + 1}",
+            "Mozilla/5.0 Chrome/120",
+            hit_count=5,
+            blocklist=[],
+        )
+    res_50 = mdb_many.get_hot_searches(period="all", limit=50, blocklist=[])
+    assert len(res_50["items"]) == 50
+    assert res_50["total_terms"] == 55
+    res_all = mdb_many.get_hot_searches(period="all", limit=0, blocklist=[])
+    assert len(res_all["items"]) == 55
+    assert res_all["total_terms"] == 55
+    assert (
+        loc_client.get(
+            "/api/v1/admin/cloud/hot-searches",
+            params={"source": "local", "period": "all", "limit": 0},
+        ).status_code
+        == 200
+    )
+
 
 def test_manual_bvid_ingest_preview_and_admin_api(tmp_path: Path, monkeypatch) -> None:
     import time as _time

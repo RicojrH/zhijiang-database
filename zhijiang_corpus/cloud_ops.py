@@ -885,7 +885,8 @@ def fetch_cloud_hot_searches(
         raise RuntimeError("尚未配置云端服务器地址，请先在上方填写并保存。")
     app_dir = str(conf.get("cloud_app_dir") or "/opt/zhijiang").strip()
     eff_period = period if period in ("today", "7d", "all") else "7d"
-    eff_limit = max(1, min(100, int(limit or 30)))
+    raw_limit = 30 if limit is None else int(limit)
+    eff_limit = 0 if raw_limit <= 0 else max(1, min(5000, raw_limit))
 
     client = _open_ssh_client(cloud_host, password=password)
     try:

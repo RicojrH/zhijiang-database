@@ -17,7 +17,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261209a" />
+  <link rel="stylesheet" href="./styles.css?v=20261209b" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -224,6 +224,8 @@
 
     <!-- 检索结果态（含页面上方与下方双翻页/选页栏） -->
     <section class="results-section hidden" id="resultsSection" aria-label="检索结果">
+      <div class="session-mode-bar hidden" id="sessionModeBar" role="status"></div>
+
       <div class="result-summary-bar">
         <span id="resultSummaryText">—</span>
         <span id="expandedHint" class="expanded-hint hidden"></span>
@@ -378,6 +380,6 @@
   </button>
 
   <script src="./config.js?v=20261204h"></script>
-  <script src="./app.js?v=20261209a"></script>
+  <script src="./app.js?v=20261209b"></script>
 </body>
 </html>

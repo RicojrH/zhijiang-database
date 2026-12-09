@@ -756,7 +756,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
     def api_admin_hot_searches(
         source: str = Query(default="cloud", pattern="^(cloud|local)$"),
         period: str = Query(default="7d", pattern="^(today|7d|all)$"),
-        limit: int = Query(default=30, ge=1, le=100),
+        limit: int = Query(default=30, ge=0, le=5000, description="返回条数，0 表示展示全部"),
     ) -> Dict[str, Any]:
         if source == "local":
             mdb = SiteMetricsDB(db.db_path.parent / "site_metrics.db")

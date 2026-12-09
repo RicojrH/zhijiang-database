@@ -50,6 +50,8 @@
     pageLimit: 20,
     hasSearched: false,
     announcementsExpanded: false,
+    prevSearchState: null,
+    activeSessionMeta: null,
     members: [],
     stats: null,
     site: {
@@ -783,6 +785,8 @@
         expEl.classList.add("hidden");
       }
 
+      renderSessionModeBar(bv, data.items || [], data.redirected_from || null);
+
       if (!data.items || !data.items.length) {
         $("hitList").innerHTML = `
           <div class="state-box">
@@ -849,6 +853,14 @@
             </span>`;
         }
         const links = buildJumpLinks(it);
+        const alreadyInFullSession = Boolean(bv && bv.toUpperCase() === String(it.bvid || "").toUpperCase() && !q);
+        const sessionBtnHtml = alreadyInFullSession
+          ? ""
+          : `<button type="button" class="act-link session-btn"
+              data-bvid="${esc(it.bvid)}" data-title="${esc(it.title || "")}" data-up="${esc(it.up_name || "")}" data-date="${esc(it.pub_date || "")}"
+              title="查看本场直播全部字幕（清空关键词并锁定此 BV 号）">
+              查本场
+            </button>`;
         return `
           <article class="hit-card" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};">
             <div class="hit-meta">
@@ -867,11 +879,12 @@
             ${asrNoticeHtml}
             <div class="hit-foot">
               <div class="hit-title">${esc(it.title)}${it.part_title && it.part_title !== it.title ? " · " + esc(it.part_title) : ""}</div>
-              <div class="hit-actions">
+              <div class="hit-actions${alreadyInFullSession ? " in-session" : ""}">
                 <button type="button" class="act-link ctx-btn"
                   data-id="${it.id}" data-bvid="${esc(it.bvid)}" data-page="${it.page}" data-start="${it.start_sec}">
                   前后上下文
                 </button>
+                ${sessionBtnHtml}
                 <button type="button" class="act-link copy-btn" data-copy="${esc(links.copyUrl)}">
                   复制链接
                 </button>
@@ -889,6 +902,16 @@
           </article>
         `;
       }).join("");
+
+      $("hitList").querySelectorAll(".session-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          viewEntireSession(btn.dataset.bvid || "", {
+            title: btn.dataset.title || "",
+            up_name: btn.dataset.up || "",
+            pub_date: btn.dataset.date || ""
+          });
+        });
+      });
 
       $("hitList").querySelectorAll(".ctx-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -936,6 +959,129 @@
       }
     } catch (err) {
       $("hitList").innerHTML = `<div class="state-box">检索请求失败：${esc(err.message)}。请确认后端 API 服务已正常运行。</div>`;
+    }
+  }
+
+  function renderSessionModeBar(bv, items, redirectedFrom) {
+    const bar = $("sessionModeBar");
+    if (!bar) return;
+    if (!bv) {
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      state.activeSessionMeta = null;
+      return;
+    }
+    const first = items && items.length ? items[0] : null;
+    const meta = {
+      bvid: (first && first.bvid) || bv,
+      title: (first && first.title) || (state.activeSessionMeta && state.activeSessionMeta.title) || "",
+      up_name: (first && first.up_name) || (state.activeSessionMeta && state.activeSessionMeta.up_name) || "",
+      pub_date: (first && first.pub_date) || (state.activeSessionMeta && state.activeSessionMeta.pub_date) || ""
+    };
+    state.activeSessionMeta = meta;
+    const isUnattr = !meta.up_name || meta.up_name === "A-SOUL" || meta.up_name === "unknown" || meta.up_name === "未知";
+    const roomPart = meta.up_name ? `[${isUnattr ? "未区分直播间" : meta.up_name}] ` : "";
+    const datePart = meta.pub_date ? `${meta.pub_date} · ` : "";
+    const redirNote = redirectedFrom && redirectedFrom.source_bvid
+      ? `<span class="session-mode-redir">（原场次 ${esc(redirectedFrom.source_bvid)} 已换源重定向）</span>`
+      : "";
+    const backBtn = state.prevSearchState
+      ? `<button type="button" class="session-mode-btn primary" id="backPrevSearchBtn">← 返回上次检索</button>`
+      : "";
+    bar.innerHTML = `
+      <div class="session-mode-info">
+        <span class="session-mode-tag">本场模式</span>
+        <span class="session-mode-title">${esc(roomPart)}${esc(meta.title || meta.bvid)}</span>
+        <span class="session-mode-meta">${esc(datePart)}${esc(meta.bvid)}${redirNote} · 上方搜索框可直接检索本场内台词</span>
+      </div>
+      <div class="session-mode-actions">
+        ${backBtn}
+        <button type="button" class="session-mode-btn" id="exitSessionBtn">退出本场</button>
+      </div>
+    `;
+    bar.classList.remove("hidden");
+    const backEl = $("backPrevSearchBtn");
+    if (backEl) backEl.addEventListener("click", restorePrevSearch);
+    const exitEl = $("exitSessionBtn");
+    if (exitEl) exitEl.addEventListener("click", exitSessionView);
+  }
+
+  function viewEntireSession(bvid, meta) {
+    const cleanBv = String(bvid || "").trim();
+    if (!cleanBv) return;
+    const curBv = $("bvidFilter").value.trim();
+    const curQ = $("qInput").value.trim();
+    if (!curBv || curBv.toUpperCase() !== cleanBv.toUpperCase() || curQ) {
+      state.prevSearchState = {
+        q: $("qInput").value,
+        dateFrom: $("dateFrom").value,
+        dateTo: $("dateTo").value,
+        bvid: $("bvidFilter").value,
+        sort: $("sortFilter").value,
+        fuzzy: $("fuzzyToggle").checked,
+        selectedUps: Array.from(state.selectedUps),
+        selectedSpeakers: Array.from(state.selectedSpeakers),
+        selectedScenes: Array.from(state.selectedScenes),
+        page: state.currentPage || 1
+      };
+    }
+    state.activeSessionMeta = { bvid: cleanBv, ...(meta || {}) };
+    $("qInput").value = "";
+    $("dateFrom").value = "";
+    $("dateTo").value = "";
+    $("bvidFilter").value = cleanBv;
+    state.selectedUps.clear();
+    state.selectedSpeakers.clear();
+    state.selectedScenes.clear();
+    applyThemeAccent();
+    renderMemberChips();
+    renderSpeakerChips();
+    renderSceneChips();
+    updateMobileFilterBadge();
+    setMobileFiltersOpen(false);
+    syncClearBtn();
+    runSearch(1, true);
+  }
+
+  function restorePrevSearch() {
+    const prev = state.prevSearchState;
+    state.prevSearchState = null;
+    state.activeSessionMeta = null;
+    if (!prev) {
+      exitSessionView();
+      return;
+    }
+    $("qInput").value = prev.q || "";
+    $("dateFrom").value = prev.dateFrom || "";
+    $("dateTo").value = prev.dateTo || "";
+    $("bvidFilter").value = prev.bvid || "";
+    $("sortFilter").value = prev.sort || "date_desc";
+    $("fuzzyToggle").checked = prev.fuzzy !== false;
+    state.selectedUps = new Set(prev.selectedUps || []);
+    state.selectedSpeakers = new Set(prev.selectedSpeakers || []);
+    state.selectedScenes = new Set(prev.selectedScenes || []);
+    applyThemeAccent();
+    renderMemberChips();
+    renderSpeakerChips();
+    renderSceneChips();
+    updateMobileFilterBadge();
+    syncClearBtn();
+    if (hasActiveQueryCondition()) {
+      runSearch(prev.page || 1, true);
+    } else {
+      showLandingMode();
+    }
+  }
+
+  function exitSessionView() {
+    state.prevSearchState = null;
+    state.activeSessionMeta = null;
+    $("bvidFilter").value = "";
+    updateMobileFilterBadge();
+    if (hasActiveQueryCondition()) {
+      runSearch(1, false);
+    } else {
+      showLandingMode();
     }
   }
 
@@ -1048,6 +1194,8 @@
     $("bvidFilter").value = "";
     $("sortFilter").value = "date_desc";
     $("fuzzyToggle").checked = true;
+    state.prevSearchState = null;
+    state.activeSessionMeta = null;
     state.selectedUps.clear();
     state.selectedSpeakers.clear();
     state.selectedScenes.clear();

@@ -1798,6 +1798,92 @@ mark {
   background: var(--m-bg, var(--accent-bg));
 }
 
+/* 本场模式横幅 */
+.session-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 11px 15px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent-bg);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+}
+
+.session-mode-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.session-mode-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.session-mode-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.session-mode-meta {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.session-mode-redir {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.session-mode-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.session-mode-btn {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.session-mode-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.session-mode-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.session-mode-btn.primary:hover {
+  opacity: 0.92;
+  color: #fff;
+}
+
 /* 唤起 App 按钮仅在移动端展示，桌面端隐藏 */
 .act-app-link {
   display: none;
@@ -2589,24 +2675,39 @@ mark {
     font-size: 12px;
     line-height: 1.45;
   }
-  /* 手机端两排按钮：上排 前后上下文/复制链接，下排整行直连 B 站 App */
+  /* 手机端两排按钮：上排 前后上下文/查本场/复制链接，下排整行直连 B 站 App */
   .hit-actions {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
+  }
+  .hit-actions.in-session {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .act-link {
     min-width: 0;
     justify-content: center;
     min-height: 36px;
-    padding: 4px 10px;
+    padding: 4px 6px;
     border-radius: 8px;
     background: var(--control-bg);
     border: 1px solid var(--border);
-    font-size: 12.5px;
+    font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .session-mode-bar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .session-mode-actions {
+    width: 100%;
+  }
+  .session-mode-btn {
+    flex: 1;
+    text-align: center;
+    padding: 6px 10px;
   }
   .act-web-link {
     display: none;

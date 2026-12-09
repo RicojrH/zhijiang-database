@@ -338,11 +338,13 @@ class SiteMetricsDB:
         limit: int = 10,
         blocklist: Optional[Iterable[str]] = None,
     ) -> Dict[str, Any]:
-        """按周期（today / 7d / all）查询真实热搜排行榜."""
+        """按周期（today / 7d / all）查询真实热搜排行榜（limit=0 表示返回全部）."""
         eff_period = str(period or "7d").strip().lower()
         if eff_period not in ("today", "7d", "all"):
             eff_period = "7d"
-        eff_limit = max(1, min(30, int(limit or 10)))
+        raw_limit = 10 if limit is None else int(limit)
+        unlimited = raw_limit <= 0
+        eff_limit = 0 if unlimited else max(1, min(5000, raw_limit))
 
         today = _today_cst()
         yesterday = _cst_date_offset(-1)
@@ -362,10 +364,22 @@ class SiteMetricsDB:
             if blocklist is not None
             else _load_hot_blocklist()
         )
-        fetch_cap = eff_limit + max(20, len(blocked_terms) * 2)
+        limit_sql = ""
+        query_params: List[Any] = list(params)
+        if not unlimited:
+            fetch_cap = eff_limit + max(20, len(blocked_terms) * 2)
+            limit_sql = "LIMIT ?"
+            query_params.append(fetch_cap)
 
         conn = self._connect()
         try:
+            total_distinct = int(
+                conn.execute(
+                    f"SELECT COUNT(DISTINCT term_key) FROM daily_search_terms {where_sql}",
+                    params,
+                ).fetchone()[0]
+                or 0
+            )
             rows = conn.execute(
                 f"""
                 SELECT
@@ -389,9 +403,9 @@ class SiteMetricsDB:
                   {where_sql}
                  GROUP BY t.term_key
                  ORDER BY total_count DESC, last_searched_at DESC
-                 LIMIT ?
+                 {limit_sql}
                 """,
-                (*params, fetch_cap),
+                query_params,
             ).fetchall()
         finally:
             conn.close()
@@ -422,11 +436,13 @@ class SiteMetricsDB:
                     "last_searched_at": str(row["last_searched_at"] or ""),
                 }
             )
-            if len(items) >= eff_limit:
+            if not unlimited and len(items) >= eff_limit:
                 break
 
         return {
             "period": eff_period,
+            "limit": eff_limit,
+            "total_terms": len(items) if unlimited else max(total_distinct, len(items)),
             "updated_at": _now_utc(),
             "items": items,
         }
