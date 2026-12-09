@@ -1085,6 +1085,7 @@ class CorpusDB:
                 """
                 SELECT COUNT(*) AS video_total,
                        COALESCE(SUM(CASE WHEN subtitle_status = 'ok' THEN 1 ELSE 0 END), 0) AS video_ok,
+                       COUNT(DISTINCT CASE WHEN subtitle_status = 'ok' AND is_visible = 1 THEN bvid END) AS video_sessions_ok,
                        COALESCE(SUM(line_count), 0) AS sub_total,
                        COALESCE(SUM(CASE WHEN is_visible = 1 THEN line_count ELSE 0 END), 0) AS sub_visible
                   FROM videos
@@ -1092,6 +1093,7 @@ class CorpusDB:
             ).fetchone()
             video_total = int(summary["video_total"] or 0)
             video_ok = int(summary["video_ok"] or 0)
+            video_sessions_ok = int(summary["video_sessions_ok"] or 0)
             sub_total = int(summary["sub_total"] or 0)
             sub_visible = int(summary["sub_visible"] or 0)
 
@@ -1176,6 +1178,7 @@ class CorpusDB:
             "db_size_mb": round(db_size_bytes / (1024 * 1024), 3),
             "video_parts_total": video_total,
             "video_parts_ok": video_ok,
+            "video_sessions_ok": video_sessions_ok,
             "subtitles_total": sub_total,
             "subtitles_visible": sub_visible,
             "date_min": date_range["min_date"] if date_range else None,

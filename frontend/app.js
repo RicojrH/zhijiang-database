@@ -512,11 +512,28 @@
       `<span>累计访客 <strong>${formatNumber(v.total_uv)}</strong> 人（今日 <strong>${formatNumber(v.today_uv)}</strong>）· 累计访问 <strong>${formatNumber(v.total_pv)}</strong> 次${searchPart}</span>`;
   }
 
+  function formatDbSize(mbVal) {
+    const mb = Number(mbVal);
+    if (!Number.isFinite(mb) || mb <= 0) return "";
+    if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`;
+    return `${mb.toFixed(1)} MB`;
+  }
+
   function renderLandingStatsAndCards() {
     const st = state.stats;
     if (st) {
       $("statTotalLines").textContent = formatNumber(st.subtitles_total);
+      const dbSizeEl = $("statDbSize");
+      if (dbSizeEl) {
+        const sz = formatDbSize(st.db_size_mb);
+        dbSizeEl.textContent = sz ? `数据库大小：${sz}` : "";
+      }
       $("statTotalParts").textContent = `${formatNumber(st.video_parts_ok)} 个分P`;
+      const sessionsEl = $("statTotalSessions");
+      if (sessionsEl) {
+        const sess = Number(st.video_sessions_ok || 0);
+        sessionsEl.textContent = sess > 0 ? `共 ${formatNumber(sess)} 场直播` : "";
+      }
       $("statDateRange").textContent = st.date_min && st.date_max
         ? `${st.date_min} ~ ${st.date_max}`
         : "—";

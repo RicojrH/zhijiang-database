@@ -135,6 +135,7 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
             "db_size_mb": raw["db_size_mb"],
             "video_parts_total": raw["video_parts_total"],
             "video_parts_ok": raw["video_parts_ok"],
+            "video_sessions_ok": raw.get("video_sessions_ok", 0),
             "subtitles_total": raw["subtitles_total"],
             "subtitles_visible": raw["subtitles_visible"],
             "date_min": raw["date_min"],
