@@ -116,8 +116,8 @@ class AntiScrapeConfig:
     block_scraper_ua: bool = True
     require_search_filter: bool = True
     max_search_limit: int = 100
-    max_search_offset: int = 50000
-    max_session_offset: int = 50000
+    max_search_offset: int = 0  # 0 表示不限制搜索翻页深度，避免截断早期记录
+    max_session_offset: int = 0  # 0 表示不限制查本场翻页深度
     max_videos_limit: int = 50
     max_videos_offset: int = 200
     require_subtitle_window: bool = True
@@ -150,8 +150,8 @@ class AntiScrapeConfig:
             block_scraper_ua=_env_bool("ZJ_BLOCK_SCRAPER_UA", True),
             require_search_filter=_env_bool("ZJ_REQUIRE_SEARCH_FILTER", True),
             max_search_limit=_env_int("ZJ_MAX_SEARCH_LIMIT", 100, minimum=1),
-            max_search_offset=_env_int("ZJ_MAX_SEARCH_OFFSET", 50000, minimum=0),
-            max_session_offset=_env_int("ZJ_MAX_SESSION_OFFSET", 50000, minimum=0),
+            max_search_offset=_env_int("ZJ_MAX_SEARCH_OFFSET", 0, minimum=0),
+            max_session_offset=_env_int("ZJ_MAX_SESSION_OFFSET", 0, minimum=0),
             max_videos_limit=_env_int("ZJ_MAX_VIDEOS_LIMIT", 50, minimum=1),
             max_videos_offset=_env_int("ZJ_MAX_VIDEOS_OFFSET", 200, minimum=0),
             require_subtitle_window=_env_bool("ZJ_REQUIRE_SUBTITLE_WINDOW", True),

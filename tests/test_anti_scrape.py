@@ -193,7 +193,17 @@ def test_public_parameter_guards_vs_local_mode(tmp_path: Path) -> None:
     assert r_win.status_code == 200
     assert len(r_win.json()["items"]) <= 3
 
-    # 5. 本地运维模式不受以上限制
+    # 5. 默认公网配置不限制搜索翻页深度（用户可以正常翻到第 1000+ 页看早期记录）
+    default_pub_client = TestClient(create_app(db_path=db_file, enable_admin=False))
+    r_deep = default_pub_client.get(
+        "/api/v1/search",
+        params={"q": "小作文", "offset": 20000},
+        headers=_BROWSER_HEADERS,
+    )
+    assert r_deep.status_code == 200
+    assert "capped" not in r_deep.json()["pagination"]
+
+    # 6. 本地运维模式不受以上限制
     loc_client = TestClient(create_app(db_path=db_file, enable_admin=True))
     assert loc_client.get("/api/v1/search").status_code == 200
     assert (

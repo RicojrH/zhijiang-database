@@ -190,17 +190,19 @@ def build_public_router(
                     detail="请至少输入关键词、BV号或日期范围后再进行检索。",
                 )
             effective_limit = min(limit, guard.max_search_limit)
-            effective_max_offset = (
+            raw_max_offset = (
                 guard.max_session_offset if has_bvid else guard.max_search_offset
             )
-            if offset > effective_max_offset:
-                raise HTTPException(
-                    status_code=400,
-                    detail=(
-                        f"单次检索最多支持翻阅前 {effective_max_offset} 条结果，"
-                        "请通过关键词、直播间、发言人或日期缩小筛选范围。"
-                    ),
-                )
+            if raw_max_offset > 0:
+                effective_max_offset = raw_max_offset
+                if offset > effective_max_offset:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"单次检索最多支持翻阅前 {effective_max_offset} 条结果，"
+                            "请通过关键词、直播间、发言人或日期缩小筛选范围。"
+                        ),
+                    )
 
         up_list = [x.strip() for x in up_name.split(",") if x.strip()] if up_name else None
         speaker_list = [x.strip() for x in speaker.split(",") if x.strip()] if speaker else None
