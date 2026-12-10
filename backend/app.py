@@ -18,12 +18,17 @@ from typing import Optional
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from zhijiang_corpus.config import PROJECT_ROOT, load_config
 from zhijiang_corpus.db import CorpusDB
 
+from .anti_scrape import (
+    ROBOTS_TXT_CONTENT,
+    AntiScrapeConfig,
+    AntiScrapeMiddleware,
+)
 from .routers.public import build_public_router
 
 DEBUG_CONSOLE_PATH = Path(__file__).resolve().parent / "debug_console.html"
@@ -41,6 +46,8 @@ def create_app(
     db_path: Optional[str | Path] = None,
     *,
     enable_admin: Optional[bool] = None,
+    anti_scrape: Optional[bool] = None,
+    anti_scrape_config: Optional[AntiScrapeConfig] = None,
 ) -> FastAPI:
     if enable_admin is None:
         enable_admin = os.getenv("ZJ_ENABLE_ADMIN", "1").strip().lower() not in (
@@ -48,6 +55,17 @@ def create_app(
             "false",
             "no",
         )
+
+    enable_docs_env = os.getenv("ZJ_ENABLE_DOCS", "").strip().lower()
+    if enable_docs_env:
+        enable_docs = enable_docs_env not in ("0", "false", "no", "off")
+    else:
+        enable_docs = bool(enable_admin)
+
+    anti_scrape_cfg = anti_scrape_config or AntiScrapeConfig.from_env(
+        default_enabled=not enable_admin,
+        enabled_override=anti_scrape,
+    )
 
     cfg = load_config(db_path=db_path)
     db = CorpusDB(cfg.db_path)
@@ -61,8 +79,13 @@ def create_app(
             "公网部署时请使用 public_app（仅暴露 /api/v1/* 只读检索接口）；"
             "本地数据入库运维时启用 admin 路由（/api/v1/admin/*）与 /debug 调试台。"
         ),
+        docs_url="/docs" if enable_docs else None,
+        redoc_url="/redoc" if enable_docs else None,
+        openapi_url="/openapi.json" if enable_docs else None,
     )
 
+    # 先挂反爬虫/限流中间件，再挂 CORSMiddleware（后挂的在最外层，保证 429/403 响应同样带有 CORS 头）
+    app.add_middleware(AntiScrapeMiddleware, config=anti_scrape_cfg)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_parse_cors_origins(),
@@ -71,8 +94,12 @@ def create_app(
         allow_headers=["*"],
     )
 
+    @app.get("/robots.txt", include_in_schema=False)
+    def robots_txt() -> PlainTextResponse:
+        return PlainTextResponse(ROBOTS_TXT_CONTENT, media_type="text/plain; charset=utf-8")
+
     # 1. 公网只读检索 API（始终挂载）
-    app.include_router(build_public_router(db, cfg))
+    app.include_router(build_public_router(db, cfg, anti_scrape_cfg=anti_scrape_cfg))
 
     # 2. 本地私有管理 API 与运维调试台（仅本地模式挂载，云端部署默认彻底关闭且不加载 admin 依赖）
     if enable_admin:
@@ -119,7 +146,7 @@ def create_app(
             return {
                 "service": "zhijiang-subtitle-backend",
                 "mode": "public_read_only" if not enable_admin else "local_admin",
-                "docs": "/docs",
+                "docs": "/docs" if enable_docs else "",
                 "health": "/api/v1/health",
             }
 

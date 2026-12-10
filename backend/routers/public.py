@@ -7,12 +7,14 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from zhijiang_corpus.config import AppConfig, PROJECT_ROOT, VALID_SCENE_TYPES
 from zhijiang_corpus.db import CorpusDB
 from zhijiang_corpus.metrics import SiteMetricsDB
 from zhijiang_corpus.search import SearchQuery, SearchService
+
+from ..anti_scrape import AntiScrapeConfig, extract_client_ip
 
 
 def _load_announcements() -> List[Dict[str, Any]]:
@@ -55,21 +57,19 @@ def _load_announcements() -> List[Dict[str, Any]]:
 
 
 def _extract_client_ip(request: Request) -> str:
-    xff = request.headers.get("x-forwarded-for", "").strip()
-    if xff:
-        return xff.split(",")[0].strip()
-    xri = request.headers.get("x-real-ip", "").strip()
-    if xri:
-        return xri
-    if request.client and request.client.host:
-        return str(request.client.host)
-    return "unknown"
+    return extract_client_ip(request)
 
 
-def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
+def build_public_router(
+    db: CorpusDB,
+    cfg: AppConfig,
+    *,
+    anti_scrape_cfg: Optional[AntiScrapeConfig] = None,
+) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["Public Read-Only API"])
     search_svc = SearchService(db)
     metrics_db = SiteMetricsDB(db.db_path.parent / "site_metrics.db")
+    guard = anti_scrape_cfg or AntiScrapeConfig(enabled=False)
 
     @router.get("/health", summary="服务健康检查")
     def health() -> Dict[str, Any]:
@@ -178,6 +178,30 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
         limit: int = Query(default=20, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> Dict[str, Any]:
+        effective_limit = limit
+        effective_max_offset: Optional[int] = None
+        if guard.enabled:
+            has_q = bool(q and q.strip())
+            has_bvid = bool(bvid and bvid.strip())
+            has_date = bool((date_from and date_from.strip()) or (date_to and date_to.strip()))
+            if guard.require_search_filter and not (has_q or has_bvid or has_date):
+                raise HTTPException(
+                    status_code=400,
+                    detail="请至少输入关键词、BV号或日期范围后再进行检索。",
+                )
+            effective_limit = min(limit, guard.max_search_limit)
+            effective_max_offset = (
+                guard.max_session_offset if has_bvid else guard.max_search_offset
+            )
+            if offset > effective_max_offset:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"单次检索最多支持翻阅前 {effective_max_offset} 条结果，"
+                        "请通过关键词、直播间、发言人或日期缩小筛选范围。"
+                    ),
+                )
+
         up_list = [x.strip() for x in up_name.split(",") if x.strip()] if up_name else None
         speaker_list = [x.strip() for x in speaker.split(",") if x.strip()] if speaker else None
         scene_list = (
@@ -196,10 +220,18 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
             speaker_filter=speaker_filter,
             context_lines=context_lines,
             sort=sort,
-            limit=limit,
+            limit=effective_limit,
             offset=offset,
         )
         result = search_svc.search(req)
+        if effective_max_offset is not None:
+            pg = result.get("pagination")
+            if isinstance(pg, dict):
+                max_page = (effective_max_offset // max(1, effective_limit)) + 1
+                total_pages = int(pg.get("total_pages") or 0)
+                pg["max_offset"] = effective_max_offset
+                pg["max_page"] = max_page
+                pg["capped"] = total_pages > max_page
         if offset == 0 and (q.strip() or (bvid and bvid.strip())):
             total_hits = int((result.get("pagination") or {}).get("total") or 0)
             try:
@@ -223,13 +255,24 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> Dict[str, Any]:
+        effective_limit = limit
+        if guard.enabled:
+            effective_limit = min(limit, guard.max_videos_limit)
+            if offset > guard.max_videos_offset:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"公网列表最多支持翻阅前 {guard.max_videos_offset} 条记录，"
+                        "请通过关键词或直播间条件筛选。"
+                    ),
+                )
         return search_svc.list_videos(
             up_name=up_name,
             scene_type=scene_type,
             status=status or None,
             q=q,
             include_hidden=False,
-            limit=limit,
+            limit=effective_limit,
             offset=offset,
         )
 
@@ -241,12 +284,31 @@ def build_public_router(db: CorpusDB, cfg: AppConfig) -> APIRouter:
         end_sec: Optional[float] = Query(default=None, ge=0.0),
         limit: int = Query(default=200, ge=1, le=1000),
     ) -> Dict[str, Any]:
+        effective_limit = limit
+        if guard.enabled:
+            if guard.require_subtitle_window and (start_sec is None or end_sec is None):
+                raise HTTPException(
+                    status_code=400,
+                    detail="公网接口仅支持按时间窗口读取前后上下文，请同时指定 start_sec 与 end_sec。",
+                )
+            if start_sec is not None and end_sec is not None:
+                if end_sec < start_sec:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="end_sec 不能小于 start_sec。",
+                    )
+                if (end_sec - start_sec) > guard.max_subtitle_window_sec:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"单次上下文时间窗口不能超过 {int(guard.max_subtitle_window_sec)} 秒。",
+                    )
+            effective_limit = min(limit, guard.max_subtitle_window_limit)
         return search_svc.get_subtitle_window(
             bvid=bvid,
             page=page,
             start_sec=start_sec,
             end_sec=end_sec,
-            limit=limit,
+            limit=effective_limit,
         )
 
     return router

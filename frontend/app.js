@@ -758,14 +758,29 @@
     try {
       const t0 = performance.now();
       const resp = await fetch(`${API_BASE}/api/v1/search?${params.toString()}`);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (!resp.ok) {
+        let detail = "";
+        try {
+          const errBody = await resp.json();
+          if (errBody && typeof errBody.detail === "string") detail = errBody.detail;
+        } catch (_) {}
+        if (resp.status === 429) {
+          throw new Error(detail || "请求过于频繁，请稍候片刻再试。");
+        }
+        if (resp.status === 400 || resp.status === 403) {
+          throw new Error(detail || `请求受限（HTTP ${resp.status}）`);
+        }
+        throw new Error(detail || `HTTP ${resp.status}`);
+      }
       const data = await resp.json();
       const elapsedMs = Math.round(performance.now() - t0);
 
       const p = data.pagination || {};
       state.totalHits = p.total || 0;
       state.currentPage = p.page || targetPage;
-      state.totalPages = p.total_pages || (state.totalHits > 0 ? Math.ceil(state.totalHits / state.pageLimit) : 0);
+      const rawTotalPages = p.total_pages || (state.totalHits > 0 ? Math.ceil(state.totalHits / state.pageLimit) : 0);
+      const isCapped = Boolean(p.capped && p.max_page);
+      state.totalPages = isCapped ? Math.min(rawTotalPages, p.max_page) : rawTotalPages;
 
       const startIdx = state.totalHits === 0 ? 0 : offset + 1;
       const endIdx = offset + (data.items ? data.items.length : 0);
@@ -773,8 +788,9 @@
       if (state.selectedUps.size > 0) scopeParts.push(`直播间: ${Array.from(state.selectedUps).join("、")}`);
       if (state.selectedSpeakers.size > 0) scopeParts.push(`发言人: ${Array.from(state.selectedSpeakers).join("、")}`);
       const scopePrefix = scopeParts.length ? `【${scopeParts.join(" · ")}】` : "";
+      const capHint = isCapped ? ` · 最多可翻前 ${formatNumber(state.totalPages)} 页，建议补充条件缩小范围` : "";
       $("resultSummaryText").textContent =
-        `${scopePrefix}共命中 ${formatNumber(state.totalHits)} 条字幕（第 ${state.currentPage} / ${Math.max(1, state.totalPages)} 页，显示 ${formatNumber(startIdx)}-${formatNumber(endIdx)}，耗时 ${elapsedMs}ms）`;
+        `${scopePrefix}共命中 ${formatNumber(state.totalHits)} 条字幕（第 ${state.currentPage} / ${Math.max(1, state.totalPages)} 页，显示 ${formatNumber(startIdx)}-${formatNumber(endIdx)}，耗时 ${elapsedMs}ms${capHint}）`;
 
       const expEl = $("expandedHint");
       const expEntries = Object.entries(data.fuzzy_expanded || {});
@@ -958,7 +974,7 @@
         window.scrollTo({ top: Math.max(0, topY), behavior: "smooth" });
       }
     } catch (err) {
-      $("hitList").innerHTML = `<div class="state-box">检索请求失败：${esc(err.message)}。请确认后端 API 服务已正常运行。</div>`;
+      $("hitList").innerHTML = `<div class="state-box">检索提示：${esc(err.message)}</div>`;
     }
   }
 
@@ -1102,6 +1118,15 @@
         limit: "30"
       });
       const r = await fetch(`${API_BASE}/api/v1/videos/${encodeURIComponent(bvid)}/subtitles?${qs.toString()}`);
+      if (!r.ok) {
+        let detail = "";
+        try {
+          const errBody = await r.json();
+          if (errBody && typeof errBody.detail === "string") detail = errBody.detail;
+        } catch (_) {}
+        box.textContent = detail || (r.status === 429 ? "请求过于频繁，请稍后再试。" : `加载上下文失败（HTTP ${r.status}）。`);
+        return;
+      }
       const data = await r.json();
       if (!data.items || !data.items.length) {
         box.textContent = "暂无上下文记录。";

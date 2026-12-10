@@ -86,17 +86,82 @@ systemctl daemon-reload
 systemctl enable zhijiang-api
 systemctl restart zhijiang-api
 
-echo "==> [7/7] 配置 Nginx 80 端口反向代理（开启 gzip 压缩提速）"
+echo "==> [7/7] 配置 Nginx 80 端口反向代理（开启 gzip 压缩与基础限流防爬）"
+cat > /etc/nginx/conf.d/zhijiang_ratelimit.conf <<'EOF'
+# 单 IP 限流与并发连接限制（按真实来源 IP 计费；本机回环不限流）
+geo $zj_is_local {
+    default 0;
+    127.0.0.1/32 1;
+    ::1/128 1;
+}
+
+map $zj_is_local $zj_limit_key {
+    1 "";
+    0 $binary_remote_addr;
+}
+
+# 拦截明显用于批量抓取数据接口的脚本/爬虫 UA
+map $http_user_agent $zj_bad_scraper_ua {
+    default 0;
+    "" 1;
+    ~*(scrapy|python-requests|python-urllib|python-httpx|aiohttp|pycurl|curl/|wget/|go-http-client|okhttp|node-fetch|axios/|headlesschrome|phantomjs|selenium|playwright|puppeteer|gptbot|claudebot|ccbot|bytespider|amazonbot|petalbot|semrush|ahrefs|mj12bot|zgrab|masscan|nmap|nikto|sqlmap|censys) 1;
+}
+
+limit_req_zone $zj_limit_key zone=zj_search_zone:10m rate=1r/s;
+limit_req_zone $zj_limit_key zone=zj_api_zone:10m rate=3r/s;
+limit_conn_zone $zj_limit_key zone=zj_conn_zone:10m;
+EOF
+
 cat > /etc/nginx/sites-available/zhijiang <<'EOF'
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
     server_name _;
 
+    server_tokens off;
+    limit_req_status 429;
+    limit_conn_status 429;
+    limit_conn zj_conn_zone 20;
+
     gzip on;
     gzip_min_length 512;
     gzip_comp_level 5;
     gzip_types text/plain text/css application/json application/javascript text/xml application/xml;
+
+    # 核心数据检索 / 字幕上下文 / 视频列表接口：叠加网关限流 + 爬虫 UA 拦截
+    location ~ ^/api/v1/(search|videos) {
+        set $zj_block_flag "";
+        if ($zj_is_local = 0) {
+            set $zj_block_flag "A";
+        }
+        if ($zj_bad_scraper_ua = 1) {
+            set $zj_block_flag "${zj_block_flag}B";
+        }
+        if ($zj_block_flag = "AB") {
+            default_type application/json;
+            return 403 '{"detail":"Automated scraping blocked"}';
+        }
+
+        limit_req zone=zj_search_zone burst=15 nodelay;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+
+    location /api/v1/ {
+        limit_req zone=zj_api_zone burst=30 nodelay;
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
 
     location / {
         proxy_pass http://127.0.0.1:8000;
