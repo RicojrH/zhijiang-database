@@ -1,7 +1,7 @@
 ﻿param(
     [int]$Limit = 10,
     [int]$OfficialCheckDays = 30,
-    [int]$ChunkParts = 200,
+    [int]$ChunkParts = 100,
     [switch]$SkipIngest,
     [switch]$SkipOfficialCheck,
     [switch]$SkipAsr,

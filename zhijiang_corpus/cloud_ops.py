@@ -716,8 +716,8 @@ def sync_database_to_cloud(
             finally:
                 sftp_tag.close()
 
-        # 分批差量导出与热合并（每批最多 200 个分P，防止全库批量纠错/清洗后单包 JSON 在低配云主机反序列化 OOM）
-        delta_chunk_limit = 200
+        # 分批差量导出与热合并（每批最多 100 个分P，适配 1.7GB~2GB 轻量云主机，防止单包 JSON 反序列化 OOM/Swap 抖动）
+        delta_chunk_limit = 100
         batch_round = 0
         total_parts_applied = 0
         total_parts_deleted = 0
