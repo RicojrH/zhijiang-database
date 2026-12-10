@@ -409,7 +409,7 @@
     <div class="panel" id="bvidIngestPanel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
         <div>
-          <h3 style="margin:0;">2.5 按指定 BV 号添加数据（支持单个 / 批量 BV 号或 B 站链接）</h3>
+          <h3 style="margin:0;">3. 按指定 BV 号添加数据（支持单个 / 批量 BV 号或 B 站链接）</h3>
           <span style="font-size:12px;color:var(--muted);">自动抓取视频分 P 与 B 站字幕并入库；无官方字幕的分 P 会记为 no_subtitle，入库后可直接跳转 GPU ASR 补录。</span>
         </div>
       </div>
@@ -476,7 +476,7 @@
     <div class="panel" id="officialSubUpgradePanel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;">2.8 检测过往无字幕 / ASR 分P并覆盖 B 站官方字幕</h3>
+          <h3 style="margin:0;">4. 检测过往无字幕 / ASR 分P并覆盖 B 站官方字幕</h3>
           <span style="font-size:12px;color:var(--muted);">按直播日期从新到旧扫描过往用本地 ASR 补录或标记无字幕的分 P，若 B 站已生成官方字幕（ai-zh / CC），则自动用官方字幕完整覆盖旧 ASR 字幕（保留场景标签/归档元数据，并重置声纹状态待重标）。</span>
         </div>
         <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollOfficialSubStatus()">刷新统计</button>
@@ -522,7 +522,7 @@
     <div class="panel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;">3. 二创计画合集补漏 / 标签校准 &amp; 飞书早期录播补全</h3>
+          <h3 style="margin:0;">5. 二创计画合集补漏 / 标签校准 &amp; 飞书早期录播补全</h3>
           <span style="font-size:12px;color:var(--muted);">自动优先无弹幕/纯净版分P、无纯净版再回退弹幕版，并剔除防撞车末尾分P；同时以二创计画 10 个合集分类校准存量场次标签。</span>
         </div>
         <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollArchiveStatus()">刷新状态</button>
@@ -615,7 +615,7 @@
     <div class="panel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;">2.5 站长私密热搜榜（仅本地后台可见，公网已隐藏）</h3>
+          <h3 style="margin:0;">3. 站长私密热搜榜（仅本地后台可见，公网已隐藏）</h3>
           <span style="font-size:12px;color:var(--muted);">实时拉取线上 site_metrics.db 的真实有效搜索排行（已去重防刷、仅统计命中字幕>0的词），点击词条可在检索页直接试搜。</span>
         </div>
         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
@@ -645,7 +645,7 @@
     <div class="panel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;">3. 站点公告与更新动态管理（config/announcements.json）</h3>
+          <h3 style="margin:0;">4. 站点公告与更新动态管理（config/announcements.json）</h3>
           <span style="font-size:12px;color:var(--muted);">在线编辑、增删、置顶或隐藏首页公告；点击「保存并立即发布」3 秒生效于公网首页。</span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;">
@@ -661,7 +661,7 @@
     <div class="panel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;">4. 本地 GPU 语音识别（ASR）控制台</h3>
+          <h3 style="margin:0;">5. 本地 GPU 语音识别（ASR）控制台</h3>
           <span style="font-size:12px;color:var(--muted);">查看实时重录/补录进度，或直接从本后台启停本地 RTX GPU 识别任务（支持断点续跑）。</span>
         </div>
         <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollAsrStatus()">刷新实时进度</button>
@@ -714,7 +714,7 @@
     <div class="panel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;">5. 声纹发言人标注控制台（CAM++ + WeSpeaker 跨时期融合）</h3>
+          <h3 style="margin:0;">6. 声纹发言人标注控制台（CAM++ + WeSpeaker 跨时期融合）</h3>
           <span style="font-size:12px;color:var(--muted);">为多人场与影厅/观影反应回逐行标注实际发言人（嘉然/贝拉/乃琳/向晚/心宜/思诺/双人重叠/其他原声），支持断点续跑。</span>
         </div>
         <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollVpStatus()">刷新声纹进度</button>

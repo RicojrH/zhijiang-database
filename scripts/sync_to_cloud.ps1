@@ -87,36 +87,38 @@ try {
 
 # ── 第 1 步：本地增量追新 + 语音补录 + 词表纠错 + 场景打标 ──
 if (-not $SyncOnly -and -not $SkipIngest) {
-    Write-Host "`n==> [1/4] 增量抓取 6 位成员最新直播回放 AI 字幕（每人检查最近 $EffLimit 场）..." -ForegroundColor Cyan
+    Write-Host "`n==> [1/6] 增量抓取 6 位成员最新直播回放 AI 字幕（每人检查最近 $EffLimit 场）..." -ForegroundColor Cyan
     & $Py run.py ingest-up all --limit $EffLimit
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[WARN] 抓取阶段返回非零状态（可能是 B 站 Cookie 过期，可运行 python run.py login 续期）" -ForegroundColor Yellow
     }
 
     if (-not $SkipOfficialCheck -and $OfficialCheckDays -gt 0) {
-        Write-Host "`n==> [1.5/4] 复检近 $OfficialCheckDays 天过往无字幕 / ASR 分P是否已新生成 B 站官方字幕..." -ForegroundColor Cyan
+        Write-Host "`n==> [2/6] 复检近 $OfficialCheckDays 天过往无字幕 / ASR 分P是否已新生成 B 站官方字幕..." -ForegroundColor Cyan
         & $Py run.py check-official-subtitles --days $OfficialCheckDays
         if ($LASTEXITCODE -ne 0) {
             Write-Host "[WARN] 官方字幕复检阶段返回非零状态，继续后续流程..." -ForegroundColor Yellow
         }
+    } else {
+        Write-Host "`n==> [2/6] 已按参数跳过过往无字幕/ASR官方字幕复检 (-SkipOfficialCheck)" -ForegroundColor DarkGray
     }
 
     if (-not $SkipAsr) {
-        Write-Host "`n==> [2/4] 检查无自带字幕的新分 P，调用本地 GPU ASR（自动优先 Qwen3-ASR）补录..." -ForegroundColor Cyan
+        Write-Host "`n==> [3/6] 检查无自带字幕的新分 P，调用本地 GPU ASR（自动优先 Qwen3-ASR）补录..." -ForegroundColor Cyan
         & $Py run.py backfill-asr --engine auto --limit 0 --workers 1 --prefetch 1
     } else {
-        Write-Host "`n==> [2/4] 已按参数跳过本地 GPU 语音补录 (-SkipAsr)" -ForegroundColor DarkGray
+        Write-Host "`n==> [3/6] 已按参数跳过本地 GPU 语音补录 (-SkipAsr)" -ForegroundColor DarkGray
     }
 
-    Write-Host "`n==> [3/4] 执行枝江专有名词纠错与新视频场景初筛..." -ForegroundColor Cyan
+    Write-Host "`n==> [4/6] 执行枝江专有名词纠错与新视频场景初筛..." -ForegroundColor Cyan
     & $Py run.py normalize-corpus
     & $Py run.py tag-scenes --only-unknown
 } else {
-    Write-Host "`n==> [1-3/4] 已跳过本地抓取，直接比对并同步本地与云端的差异数据..." -ForegroundColor DarkGray
+    Write-Host "`n==> [1-4/6] 已跳过本地抓取，直接比对并同步本地与云端的差异数据..." -ForegroundColor DarkGray
 }
 
 # ── 第 2 步：远程拉取最新代码 + 清单比对 + 全量增量同步（字幕 + 场景标签 + 声纹 + 公告） ──
-Write-Host "`n==> [4/5] 拉取云端清单并同步全部增量内容..." -ForegroundColor Cyan
+Write-Host "`n==> [5/6] 拉取云端清单并同步全部增量内容..." -ForegroundColor Cyan
 $ManifestFile = Join-Path $Root "data\tmp_asr\remote_manifest.json"
 $DeltaFile    = Join-Path $Root "data\tmp_asr\zhijiang_delta.json.gz"
 $TagsFile     = Join-Path $Root "data\tmp_asr\zhijiang_scene_tags.json.gz"
@@ -210,8 +212,8 @@ if (-not $SyncOnly) {
         }
     }
 
-    # ── 第 5 步：全部内容同步完成后重启云端服务 ──
-    Write-Host "`n==> [5/5] 正在重启云端 API 服务以确保最新代码、规则、公告与数据全部生效..." -ForegroundColor Cyan
+    # ── 第 6 步：全部内容同步完成后重启云端服务 ──
+    Write-Host "`n==> [6/6] 正在重启云端 API 服务以确保最新代码、规则、公告与数据全部生效..." -ForegroundColor Cyan
     $RestartCmd = @"
 set -e
 SVC=`$(systemctl list-unit-files --type=service --no-legend | awk '{print `$1}' | grep -iE 'zhijiang|zjdb' | head -n 1 || true)

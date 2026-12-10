@@ -621,7 +621,7 @@ def sync_database_to_cloud(
 
     if run_ingest:
         cfg = load_config(db_path=db.db_path)
-        log_cb(f"==> [1/5] 增量抓取 6 位成员最新直播回放（每人检查最近 {ingest_limit} 场）...")
+        log_cb(f"==> [1/6] 增量抓取 6 位成员最新直播回放（每人检查最近 {ingest_limit} 场）...")
         for m in cfg.members:
             s = ingest_from_up(
                 db,
@@ -634,7 +634,7 @@ def sync_database_to_cloud(
             if s.parts_ok > 0:
                 log_cb(f"  [{m.up_name}] 新增 {s.parts_ok} 个分P / {s.lines_inserted:,} 条字幕")
 
-        log_cb("==> [1.5/5] 复检近 30 天过往无字幕 / ASR 分P是否已生成 B 站官方字幕...")
+        log_cb("==> [2/6] 复检近 30 天过往无字幕 / ASR 分P是否已生成 B 站官方字幕...")
         try:
             off_sum = upgrade_asr_with_official_subtitles(
                 db,
@@ -657,7 +657,7 @@ def sync_database_to_cloud(
             from .asr_backfill import normalize_asr_engine, run_asr_backfill
 
             eff_eng = normalize_asr_engine("auto")
-            log_cb(f"==> [2/5] 检查无字幕新分P，调用本地 GPU ASR（{eff_eng}）自动补录...")
+            log_cb(f"==> [3/6] 检查无字幕新分P，调用本地 GPU ASR（{eff_eng}）自动补录...")
             os.environ["HF_HOME"] = str(PROJECT_ROOT / "data" / "cache" / "huggingface")
             os.environ["TMP"] = str(TMP_SYNC_DIR)
             os.environ["TEMP"] = str(TMP_SYNC_DIR)
@@ -672,9 +672,9 @@ def sync_database_to_cloud(
                 progress_cb=log_cb,
             )
         else:
-            log_cb("==> [2/5] 按选项跳过本地 GPU 补录")
+            log_cb("==> [3/6] 按选项跳过本地 GPU 补录")
 
-        log_cb("==> [3/5] 执行枝江专有名词纠错与新视频场景初筛...")
+        log_cb("==> [4/6] 执行枝江专有名词纠错与新视频场景初筛...")
         norm_stats = run_corpus_normalization(db, dry_run=False)
         log_cb(
             f"  词表纠错完成：命中候选 {norm_stats.get('candidates', 0):,} 条，"
@@ -683,7 +683,7 @@ def sync_database_to_cloud(
         tagged = run_scene_tagging(db, cfg, only_unknown=True, dry_run=False)
         log_cb(f"  场景初筛完成：处理 {len(tagged)} 个分P。")
 
-    log_cb("==> [4/5] 连接云端并同步全部增量内容..." if run_ingest else "==> 拉取云端清单并增量热同步数据库差异（零停服、不重启）...")
+    log_cb("==> [5/6] 连接云端并同步全部增量内容..." if run_ingest else "==> 拉取云端清单并增量热同步数据库差异（零停服、不重启）...")
     TMP_SYNC_DIR.mkdir(parents=True, exist_ok=True)
     delta_file = TMP_SYNC_DIR / "web_admin_delta.json.gz"
     tags_file = TMP_SYNC_DIR / "web_admin_scene_tags.json.gz"
@@ -803,7 +803,7 @@ def sync_database_to_cloud(
             else:
                 log_cb("✅ 云端声纹发言人标注已与本地 100% 一致。")
 
-            log_cb("==> [5/5] 正在重启云端 API 服务以确保最新代码、规则、公告与数据全部生效...")
+            log_cb("==> [6/6] 正在重启云端 API 服务以确保最新代码、规则、公告与数据全部生效...")
             _restart_remote_service(client, log_cb)
     finally:
         client.close()
