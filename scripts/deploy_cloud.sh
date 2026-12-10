@@ -104,7 +104,7 @@ map $zj_is_local $zj_limit_key {
 map $http_user_agent $zj_bad_scraper_ua {
     default 0;
     "" 1;
-    ~*(scrapy|python-requests|python-urllib|python-httpx|aiohttp|pycurl|curl/|wget/|go-http-client|okhttp|node-fetch|axios/|headlesschrome|phantomjs|selenium|playwright|puppeteer|gptbot|claudebot|ccbot|bytespider|amazonbot|petalbot|semrush|ahrefs|mj12bot|zgrab|masscan|nmap|nikto|sqlmap|censys) 1;
+    "~*(scrapy|python-requests|python-urllib|python-httpx|aiohttp|pycurl|curl/|wget/|go-http-client|okhttp|node-fetch|axios/|headlesschrome|phantomjs|selenium|playwright|puppeteer|gptbot|claudebot|ccbot|bytespider|amazonbot|petalbot|semrush|ahrefs|mj12bot|zgrab|masscan|nmap|nikto|sqlmap|censys)" 1;
 }
 
 limit_req_zone $zj_limit_key zone=zj_search_zone:10m rate=1r/s;
@@ -130,6 +130,7 @@ server {
 
     # 核心数据检索 / 字幕上下文 / 视频列表接口：叠加网关限流 + 爬虫 UA 拦截
     location ~ ^/api/v1/(search|videos) {
+        default_type application/json;
         set $zj_block_flag "";
         if ($zj_is_local = 0) {
             set $zj_block_flag "A";
@@ -138,7 +139,6 @@ server {
             set $zj_block_flag "${zj_block_flag}B";
         }
         if ($zj_block_flag = "AB") {
-            default_type application/json;
             return 403 '{"detail":"Automated scraping blocked"}';
         }
 
