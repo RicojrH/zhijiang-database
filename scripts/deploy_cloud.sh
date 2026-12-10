@@ -100,15 +100,16 @@ map $zj_is_local $zj_limit_key {
     0 $binary_remote_addr;
 }
 
-# 拦截明显用于批量抓取数据接口的脚本/爬虫 UA
+# 拦截明显用于批量抓取数据接口的脚本/爬虫/极简伪造 UA
 map $http_user_agent $zj_bad_scraper_ua {
     default 0;
     "" 1;
+    "~*^Mozilla/[45]\.0$" 1;
     "~*(scrapy|python-requests|python-urllib|python-httpx|aiohttp|pycurl|curl/|wget/|go-http-client|okhttp|node-fetch|axios/|headlesschrome|phantomjs|selenium|playwright|puppeteer|gptbot|claudebot|ccbot|bytespider|amazonbot|petalbot|semrush|ahrefs|mj12bot|zgrab|masscan|nmap|nikto|sqlmap|censys)" 1;
 }
 
-limit_req_zone $zj_limit_key zone=zj_search_zone:10m rate=1r/s;
-limit_req_zone $zj_limit_key zone=zj_api_zone:10m rate=3r/s;
+limit_req_zone $zj_limit_key zone=zj_search_zone:10m rate=5r/s;
+limit_req_zone $zj_limit_key zone=zj_api_zone:10m rate=10r/s;
 limit_conn_zone $zj_limit_key zone=zj_conn_zone:10m;
 EOF
 
@@ -121,7 +122,7 @@ server {
     server_tokens off;
     limit_req_status 429;
     limit_conn_status 429;
-    limit_conn zj_conn_zone 20;
+    limit_conn zj_conn_zone 40;
 
     gzip on;
     gzip_min_length 512;
@@ -142,7 +143,7 @@ server {
             return 403 '{"detail":"Automated scraping blocked"}';
         }
 
-        limit_req zone=zj_search_zone burst=15 nodelay;
+        limit_req zone=zj_search_zone burst=40 nodelay;
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -153,7 +154,7 @@ server {
     }
 
     location /api/v1/ {
-        limit_req zone=zj_api_zone burst=30 nodelay;
+        limit_req zone=zj_api_zone burst=60 nodelay;
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

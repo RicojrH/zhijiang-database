@@ -38,6 +38,9 @@ _SCRAPER_UA_RE = re.compile(
     re.IGNORECASE,
 )
 
+# 极简伪造浏览器 UA（如孤零零一个 "Mozilla/5.0"，真实浏览器必带平台/内核信息）
+_BARE_MOZILLA_UA_RE = re.compile(r"^Mozilla/[45]\.0$", re.IGNORECASE)
+
 _LOCALHOST_IPS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 ROBOTS_TXT_CONTENT = (
@@ -113,20 +116,20 @@ class AntiScrapeConfig:
     block_scraper_ua: bool = True
     require_search_filter: bool = True
     max_search_limit: int = 100
-    max_search_offset: int = 2000
-    max_session_offset: int = 10000
+    max_search_offset: int = 50000
+    max_session_offset: int = 50000
     max_videos_limit: int = 50
     max_videos_offset: int = 200
     require_subtitle_window: bool = True
     max_subtitle_window_limit: int = 60
     max_subtitle_window_sec: float = 180.0
-    search_quota: RateQuota = RateQuota(per_minute=40, per_hour=360)
-    subtitles_quota: RateQuota = RateQuota(per_minute=30, per_hour=240)
-    videos_quota: RateQuota = RateQuota(per_minute=10, per_hour=60)
-    general_quota: RateQuota = RateQuota(per_minute=90, per_hour=1200)
-    strike_threshold: int = 3
+    search_quota: RateQuota = RateQuota(per_minute=120, per_hour=2000)
+    subtitles_quota: RateQuota = RateQuota(per_minute=90, per_hour=1200)
+    videos_quota: RateQuota = RateQuota(per_minute=15, per_hour=100)
+    general_quota: RateQuota = RateQuota(per_minute=240, per_hour=5000)
+    strike_threshold: int = 6
     strike_window_seconds: int = 600
-    ban_seconds: int = 300
+    ban_seconds: int = 60
     max_tracked_keys: int = 20000
 
     @classmethod
@@ -147,32 +150,32 @@ class AntiScrapeConfig:
             block_scraper_ua=_env_bool("ZJ_BLOCK_SCRAPER_UA", True),
             require_search_filter=_env_bool("ZJ_REQUIRE_SEARCH_FILTER", True),
             max_search_limit=_env_int("ZJ_MAX_SEARCH_LIMIT", 100, minimum=1),
-            max_search_offset=_env_int("ZJ_MAX_SEARCH_OFFSET", 2000, minimum=0),
-            max_session_offset=_env_int("ZJ_MAX_SESSION_OFFSET", 10000, minimum=0),
+            max_search_offset=_env_int("ZJ_MAX_SEARCH_OFFSET", 50000, minimum=0),
+            max_session_offset=_env_int("ZJ_MAX_SESSION_OFFSET", 50000, minimum=0),
             max_videos_limit=_env_int("ZJ_MAX_VIDEOS_LIMIT", 50, minimum=1),
             max_videos_offset=_env_int("ZJ_MAX_VIDEOS_OFFSET", 200, minimum=0),
             require_subtitle_window=_env_bool("ZJ_REQUIRE_SUBTITLE_WINDOW", True),
             max_subtitle_window_limit=_env_int("ZJ_MAX_SUBTITLE_WINDOW_LIMIT", 60, minimum=1),
             max_subtitle_window_sec=_env_float("ZJ_MAX_SUBTITLE_WINDOW_SEC", 180.0, minimum=10.0),
             search_quota=RateQuota(
-                per_minute=_env_int("ZJ_RL_SEARCH_PER_MIN", 40, minimum=1),
-                per_hour=_env_int("ZJ_RL_SEARCH_PER_HOUR", 360, minimum=1),
+                per_minute=_env_int("ZJ_RL_SEARCH_PER_MIN", 120, minimum=1),
+                per_hour=_env_int("ZJ_RL_SEARCH_PER_HOUR", 2000, minimum=1),
             ),
             subtitles_quota=RateQuota(
-                per_minute=_env_int("ZJ_RL_SUBTITLES_PER_MIN", 30, minimum=1),
-                per_hour=_env_int("ZJ_RL_SUBTITLES_PER_HOUR", 240, minimum=1),
+                per_minute=_env_int("ZJ_RL_SUBTITLES_PER_MIN", 90, minimum=1),
+                per_hour=_env_int("ZJ_RL_SUBTITLES_PER_HOUR", 1200, minimum=1),
             ),
             videos_quota=RateQuota(
-                per_minute=_env_int("ZJ_RL_VIDEOS_PER_MIN", 10, minimum=1),
-                per_hour=_env_int("ZJ_RL_VIDEOS_PER_HOUR", 60, minimum=1),
+                per_minute=_env_int("ZJ_RL_VIDEOS_PER_MIN", 15, minimum=1),
+                per_hour=_env_int("ZJ_RL_VIDEOS_PER_HOUR", 100, minimum=1),
             ),
             general_quota=RateQuota(
-                per_minute=_env_int("ZJ_RL_GENERAL_PER_MIN", 90, minimum=1),
-                per_hour=_env_int("ZJ_RL_GENERAL_PER_HOUR", 1200, minimum=1),
+                per_minute=_env_int("ZJ_RL_GENERAL_PER_MIN", 240, minimum=1),
+                per_hour=_env_int("ZJ_RL_GENERAL_PER_HOUR", 5000, minimum=1),
             ),
-            strike_threshold=_env_int("ZJ_RL_STRIKE_THRESHOLD", 3, minimum=1),
+            strike_threshold=_env_int("ZJ_RL_STRIKE_THRESHOLD", 6, minimum=1),
             strike_window_seconds=_env_int("ZJ_RL_STRIKE_WINDOW_SEC", 600, minimum=60),
-            ban_seconds=_env_int("ZJ_RL_BAN_SECONDS", 300, minimum=10),
+            ban_seconds=_env_int("ZJ_RL_BAN_SECONDS", 60, minimum=10),
         )
 
     def quota_for_bucket(self, bucket: str) -> RateQuota:
@@ -213,9 +216,11 @@ def extract_client_ip(request: Request) -> str:
 
 
 def is_scraper_user_agent(user_agent: str) -> bool:
-    """判断是否为数据接口需要拦截的自动化抓取工具 / 爬虫 / 空 UA."""
+    """判断是否为数据接口需要拦截的自动化抓取工具 / 爬虫 / 极简假 UA / 空 UA."""
     ua = (user_agent or "").strip()
     if not ua:
+        return True
+    if _BARE_MOZILLA_UA_RE.match(ua):
         return True
     return bool(_SCRAPER_UA_RE.search(ua))
 

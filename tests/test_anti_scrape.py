@@ -53,8 +53,8 @@ def test_scraper_ua_blocking_on_data_endpoints(tmp_path: Path) -> None:
     db_file = _seed_db(tmp_path)
     client = TestClient(create_app(db_path=db_file, enable_admin=False))
 
-    # 明显脚本/爬虫 UA 或空 UA 访问数据接口 -> 403
-    for bad_ua in ("python-requests/2.31.0", "curl/8.5.0", "Scrapy/2.11", "GPTBot/1.0", ""):
+    # 明显脚本/爬虫 UA、极简伪造 UA 或空 UA 访问数据接口 -> 403
+    for bad_ua in ("python-requests/2.31.0", "curl/8.5.0", "Scrapy/2.11", "GPTBot/1.0", "Mozilla/5.0", ""):
         headers = {"User-Agent": bad_ua, "X-Forwarded-For": "203.0.113.55"}
         assert client.get("/api/v1/search", params={"q": "小作文"}, headers=headers).status_code == 403
         assert client.get("/api/v1/videos", headers=headers).status_code == 403
