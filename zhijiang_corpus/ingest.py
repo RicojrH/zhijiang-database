@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from .bilibili_client import BilibiliAPIError, BilibiliClient, DEFAULT_LAN_PRIORITY
 from .cleaner import clean_bcc_payload, clean_srt_text
 from .config import VALID_SCENE_TYPES, AppConfig
-from .db import CorpusDB, SubtitleRow, VideoRecord
+from .db import CorpusDB, SubtitleRow, VideoRecord, _parse_extra_meta
 from .scene_tagger import run_scene_tagging
 
 ProgressCallback = Callable[[str], None]
@@ -838,3 +839,530 @@ def seed_demo_data(db: CorpusDB) -> Dict[str, Any]:
         "lines_inserted": total_inserted,
         "lines_duplicate": total_dup,
     }
+
+
+VALID_OFFICIAL_SUB_SCOPES = ("all", "asr_only", "no_sub_only")
+
+
+def get_official_subtitle_upgrade_stats(
+    db: CorpusDB,
+    *,
+    include_hidden: bool = False,
+) -> Dict[str, Any]:
+    """统计库中所有历史无官方字幕分 P（已 ASR 补录 / 无字幕 / 空语音）的数量分布."""
+    db.init_db()
+    vis_clause = "" if include_hidden else "AND is_visible = 1"
+    recent_30d = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+
+    with db.session() as conn:
+        row = conn.execute(
+            f"""
+            SELECT COUNT(*) AS total_candidates,
+                   COALESCE(SUM(CASE WHEN subtitle_status = 'ok' AND subtitle_lan LIKE 'asr%' THEN 1 ELSE 0 END), 0) AS asr_ok_parts,
+                   COALESCE(SUM(CASE WHEN subtitle_status = 'ok' AND subtitle_lan LIKE 'asr%' THEN line_count ELSE 0 END), 0) AS asr_ok_lines,
+                   COALESCE(SUM(CASE WHEN subtitle_status = 'no_subtitle' THEN 1 ELSE 0 END), 0) AS no_subtitle_parts,
+                   COALESCE(SUM(CASE WHEN subtitle_status = 'asr_empty' THEN 1 ELSE 0 END), 0) AS asr_empty_parts,
+                   COALESCE(SUM(CASE WHEN pub_date >= ? THEN 1 ELSE 0 END), 0) AS recent_30d_candidates
+              FROM videos
+             WHERE (subtitle_status IN ('no_subtitle', 'asr_empty') OR subtitle_lan LIKE 'asr%')
+               {vis_clause}
+            """,
+            (recent_30d,),
+        ).fetchone()
+        by_lan_rows = conn.execute(
+            f"""
+            SELECT subtitle_status,
+                   subtitle_lan,
+                   COUNT(*) AS parts,
+                   COALESCE(SUM(line_count), 0) AS lines
+              FROM videos
+             WHERE (subtitle_status IN ('no_subtitle', 'asr_empty') OR subtitle_lan LIKE 'asr%')
+               {vis_clause}
+             GROUP BY subtitle_status, subtitle_lan
+             ORDER BY parts DESC
+            """
+        ).fetchall()
+
+    return {
+        "total_candidates": int(row["total_candidates"] or 0),
+        "asr_ok_parts": int(row["asr_ok_parts"] or 0),
+        "asr_ok_lines": int(row["asr_ok_lines"] or 0),
+        "no_subtitle_parts": int(row["no_subtitle_parts"] or 0),
+        "asr_empty_parts": int(row["asr_empty_parts"] or 0),
+        "recent_30d_candidates": int(row["recent_30d_candidates"] or 0),
+        "by_lan": [
+            {
+                "subtitle_status": str(r["subtitle_status"] or ""),
+                "subtitle_lan": str(r["subtitle_lan"] or ""),
+                "parts": int(r["parts"] or 0),
+                "lines": int(r["lines"] or 0),
+            }
+            for r in by_lan_rows
+        ],
+    }
+
+
+def list_official_subtitle_upgrade_targets(
+    db: CorpusDB,
+    *,
+    scope: str = "all",
+    bvid: Optional[str] = None,
+    page: Optional[int] = None,
+    up_name: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    days: Optional[int] = None,
+    limit: Optional[int] = None,
+    include_hidden: bool = False,
+) -> List[Dict[str, Any]]:
+    """查询过往无官方字幕分 P 候选清单（按发布日期倒序，优先检测近期回放）."""
+    db.init_db()
+    eff_scope = str(scope or "all").strip().lower()
+    if eff_scope not in VALID_OFFICIAL_SUB_SCOPES:
+        raise ValueError(
+            f"无效检测范围 scope={scope!r}，可选值: {', '.join(VALID_OFFICIAL_SUB_SCOPES)}"
+        )
+
+    eff_date_from = _validate_iso_date(date_from)
+    eff_date_to = _validate_iso_date(date_to)
+    if eff_date_from is None and days is not None and int(days) > 0:
+        eff_date_from = (datetime.now() - timedelta(days=int(days))).strftime("%Y-%m-%d")
+
+    clauses: List[str] = []
+    params: List[Any] = []
+
+    if eff_scope == "asr_only":
+        clauses.append("(subtitle_status = 'ok' AND subtitle_lan LIKE 'asr%')")
+    elif eff_scope == "no_sub_only":
+        clauses.append("subtitle_status IN ('no_subtitle', 'asr_empty')")
+    else:
+        clauses.append("(subtitle_status IN ('no_subtitle', 'asr_empty') OR subtitle_lan LIKE 'asr%')")
+
+    if not include_hidden:
+        clauses.append("is_visible = 1")
+
+    if bvid and str(bvid).strip():
+        parsed_bvids = parse_bvid_inputs(str(bvid))
+        if not parsed_bvids:
+            raise ValueError(f"未能识别有效的 BV 号: {bvid!r}")
+        ph = ",".join("?" for _ in parsed_bvids)
+        clauses.append(f"bvid IN ({ph})")
+        params.extend(parsed_bvids)
+
+    if page is not None:
+        clauses.append("page = ?")
+        params.append(int(page))
+
+    if up_name and str(up_name).strip():
+        clauses.append("up_name = ?")
+        params.append(str(up_name).strip())
+
+    if eff_date_from:
+        clauses.append("pub_date >= ?")
+        params.append(eff_date_from)
+
+    if eff_date_to:
+        clauses.append("pub_date <= ?")
+        params.append(eff_date_to)
+
+    where_sql = " AND ".join(clauses)
+    sql = f"""
+        SELECT bvid, page, cid, up_uid, up_name, raw_up_name,
+               title, part_title, pub_date, pub_ts, duration_sec,
+               subtitle_lan, subtitle_status, line_count,
+               scene_type, scene_confidence, scene_reason, scene_locked,
+               voiceprint_status, is_visible, extra_meta
+          FROM videos
+         WHERE {where_sql}
+         ORDER BY pub_date DESC, bvid DESC, page ASC
+    """
+    if limit is not None and int(limit) > 0:
+        sql += " LIMIT ?"
+        params.append(int(limit))
+
+    with db.session() as conn:
+        rows = conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+
+@dataclass
+class OfficialSubtitleUpgradeSummary:
+    run_id: str
+    scope: str = "all"
+    dry_run: bool = False
+    candidates: int = 0
+    checked: int = 0
+    found_official: int = 0
+    upgraded_from_asr: int = 0
+    filled_from_empty: int = 0
+    still_no_subtitle: int = 0
+    empty_cleaned: int = 0
+    failed: int = 0
+    stopped_early: bool = False
+    old_lines_replaced: int = 0
+    new_lines_inserted: int = 0
+    voiceprint_reset_parts: int = 0
+    upgraded_items: List[Dict[str, Any]] = field(default_factory=list)
+    upgraded_bvids: List[str] = field(default_factory=list)
+    errors: List[str] = field(default_factory=list)
+    elapsed_sec: float = 0.0
+
+
+def _sleep_interruptible(seconds: float, stop_event: Optional[threading.Event]) -> bool:
+    """可响应 stop_event 中断的睡眠，返回 True 表示收到停止信号."""
+    if seconds <= 0:
+        return bool(stop_event and stop_event.is_set())
+    if stop_event is None:
+        time.sleep(seconds)
+        return False
+    return stop_event.wait(timeout=seconds)
+
+
+def upgrade_asr_with_official_subtitles(
+    db: CorpusDB,
+    config: AppConfig,
+    *,
+    scope: str = "all",
+    bvid: Optional[str] = None,
+    page: Optional[int] = None,
+    up_name: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    days: Optional[int] = None,
+    limit: Optional[int] = None,
+    include_hidden: bool = False,
+    dry_run: bool = False,
+    auto_tag_scenes: bool = True,
+    prefer_lans: Sequence[str] = DEFAULT_LAN_PRIORITY,
+    delay: Optional[float] = None,
+    jitter: Optional[float] = None,
+    cooldown_every: int = 40,
+    cooldown_sec: float = 6.0,
+    verify_login: bool = True,
+    client: Optional[BilibiliClient] = None,
+    progress_cb: Optional[ProgressCallback] = None,
+    stop_event: Optional[threading.Event] = None,
+) -> OfficialSubtitleUpgradeSummary:
+    """检测过往无字幕分 P（含已 ASR 补录 / no_subtitle / asr_empty）是否已生成 B 站官方字幕，
+    若有则用官方字幕（ai-zh / zh-CN 等）完整覆盖原有 ASR 字幕，并保留人工标注与归档元数据.
+    """
+    db.init_db()
+    run_id = uuid.uuid4().hex[:12]
+    t0 = time.perf_counter()
+
+    eff_up = _normalize_up_override(config, up_name) if up_name else None
+    targets = list_official_subtitle_upgrade_targets(
+        db,
+        scope=scope,
+        bvid=bvid,
+        page=page,
+        up_name=eff_up,
+        date_from=date_from,
+        date_to=date_to,
+        days=days,
+        limit=limit,
+        include_hidden=include_hidden,
+    )
+    summary = OfficialSubtitleUpgradeSummary(
+        run_id=run_id,
+        scope=str(scope or "all").strip().lower(),
+        dry_run=bool(dry_run),
+        candidates=len(targets),
+    )
+
+    def emit(msg: str) -> None:
+        if progress_cb:
+            progress_cb(msg)
+
+    if not targets:
+        emit("当前没有符合条件的过往无字幕 / ASR 分 P 需要检测。")
+        summary.elapsed_sec = round(time.perf_counter() - t0, 2)
+        return summary
+
+    own_client = client is None
+    eff_delay = config.request_delay if delay is None else max(0.0, float(delay))
+    eff_jitter = config.request_jitter if jitter is None else max(0.0, float(jitter))
+    bili = client or BilibiliClient(
+        cookie=config.bilibili_cookie,
+        delay=eff_delay,
+        jitter=eff_jitter,
+        max_retries=config.max_retries,
+    )
+
+    try:
+        if not bili.has_sessdata:
+            raise RuntimeError(
+                "未配置 B 站登录 Cookie (SESSDATA)，无法检测 B 站 AI 字幕 (ai-zh)。"
+                "请先运行 `python run.py login` 或在本地后台「抓取入库」页扫码登录。"
+            )
+        if verify_login and own_client:
+            login_info = bili.verify_login()
+            if not login_info.get("is_login"):
+                raise RuntimeError(
+                    "当前 B 站登录 Cookie 已失效，无法拉取 AI 字幕 (ai-zh)。"
+                    "请先重新扫码登录（`python run.py login` 或后台登录管理）。"
+                )
+            emit(
+                f"B 站登录态有效：{login_info.get('uname') or '已登录'} (UID: {login_info.get('mid')})"
+            )
+
+        mode_label = "仅预览检测 (dry-run)" if dry_run else "检测并覆盖写入"
+        emit(
+            f"开始{mode_label}：共 {len(targets)} 个候选分 P（scope={summary.scope}，"
+            f"按直播日期从新到旧扫描）..."
+        )
+
+        vinfo_cache: Dict[str, Any] = {}
+        consecutive_risk_errors = 0
+        net_calls = 0
+
+        for idx, v in enumerate(targets, start=1):
+            if stop_event is not None and stop_event.is_set():
+                summary.stopped_early = True
+                emit(f"[已停止] 收到停止信号，已检测 {summary.checked}/{len(targets)} 个分 P。")
+                break
+
+            if cooldown_every > 0 and net_calls > 0 and net_calls % cooldown_every == 0:
+                emit(
+                    f"[限速冷却] 已连续检测 {net_calls} 个分 P，休息 {cooldown_sec:.0f} 秒降低风控风险..."
+                )
+                if _sleep_interruptible(cooldown_sec, stop_event):
+                    summary.stopped_early = True
+                    emit(f"[已停止] 冷却期间收到停止信号，已检测 {summary.checked}/{len(targets)} 个分 P。")
+                    break
+
+            cur_bvid = str(v["bvid"])
+            cur_page = int(v["page"])
+            cur_cid = int(v.get("cid") or 0)
+            cur_up = str(v["up_name"])
+            cur_pub_date = str(v["pub_date"])
+            cur_title = str(v.get("title") or "")
+            old_status = str(v.get("subtitle_status") or "")
+            old_lan = str(v.get("subtitle_lan") or "")
+            old_lines = int(v.get("line_count") or 0)
+            old_scene = str(v.get("scene_type") or "unknown")
+            old_scene_locked = int(v.get("scene_locked") or 0)
+            old_vp = str(v.get("voiceprint_status") or "")
+            old_visible = int(v.get("is_visible") if v.get("is_visible") is not None else 1)
+
+            try:
+                if cur_cid <= 0:
+                    if cur_bvid not in vinfo_cache:
+                        vinfo_cache[cur_bvid] = bili.get_video_info(cur_bvid)
+                    vinfo = vinfo_cache[cur_bvid]
+                    matched = [p for p in vinfo.pages if p.page == cur_page]
+                    if not matched:
+                        raise RuntimeError(f"视频详情中未找到分 P {cur_page}")
+                    cur_cid = int(matched[0].cid)
+
+                net_calls += 1
+                tracks = bili.list_subtitle_tracks(cur_bvid, cur_cid)
+                consecutive_risk_errors = 0
+                summary.checked += 1
+
+                chosen = bili.pick_subtitle_track(tracks, prefer_lans=prefer_lans)
+                if chosen is None:
+                    summary.still_no_subtitle += 1
+                    if len(targets) <= 20 or idx % 20 == 0 or idx == len(targets):
+                        emit(
+                            f"[{idx}/{len(targets)}] 仍无官方字幕: {cur_up} {cur_bvid} P{cur_page} "
+                            f"({cur_pub_date}, 当前={old_lan or old_status}) | 已发现 {summary.found_official} 个"
+                        )
+                    continue
+
+                raw_sub = bili.fetch_subtitle_json(chosen.subtitle_url)
+                cleaned_items = clean_bcc_payload(
+                    raw_sub, up_name=cur_up, pub_date=cur_pub_date
+                )
+                if not cleaned_items:
+                    summary.empty_cleaned += 1
+                    emit(
+                        f"[{idx}/{len(targets)}] 官方轨 [{chosen.lan}] 清洗后为空，保留原有数据: "
+                        f"{cur_up} {cur_bvid} P{cur_page} ({cur_pub_date})"
+                    )
+                    continue
+
+                summary.found_official += 1
+                source_tag = (
+                    "bilibili_ai"
+                    if chosen.lan.startswith("ai-") or chosen.ai_type > 0
+                    else "bilibili_cc"
+                )
+                was_asr_ok = old_status == "ok" and old_lan.startswith("asr")
+                item_info: Dict[str, Any] = {
+                    "bvid": cur_bvid,
+                    "page": cur_page,
+                    "up_name": cur_up,
+                    "pub_date": cur_pub_date,
+                    "title": cur_title,
+                    "old_status": old_status,
+                    "old_lan": old_lan,
+                    "old_lines": old_lines,
+                    "new_lan": chosen.lan,
+                    "new_source": source_tag,
+                    "new_lines": len(cleaned_items),
+                    "had_voiceprint": old_vp == "ok",
+                    "action": (
+                        ("would_upgrade" if was_asr_ok else "would_fill")
+                        if dry_run
+                        else ("upgraded" if was_asr_ok else "filled")
+                    ),
+                }
+
+                if dry_run:
+                    summary.upgraded_items.append(item_info)
+                    if cur_bvid not in summary.upgraded_bvids:
+                        summary.upgraded_bvids.append(cur_bvid)
+                    emit(
+                        f"[{idx}/{len(targets)}] [预览发现官方字幕] {cur_up} {cur_bvid} P{cur_page} "
+                        f"({cur_pub_date}) [{old_lan or old_status} {old_lines}条 -> "
+                        f"{chosen.lan} {len(cleaned_items)}条] | {cur_title[:28]}"
+                    )
+                    continue
+
+                rows = [
+                    SubtitleRow(
+                        up_name=cur_up,
+                        bvid=cur_bvid,
+                        page=cur_page,
+                        pub_date=cur_pub_date,
+                        start_sec=it.start_sec,
+                        end_sec=it.end_sec,
+                        content=it.content,
+                        scene_type=old_scene,
+                        is_visible=old_visible,
+                        source=source_tag,
+                    )
+                    for it in cleaned_items
+                ]
+
+                meta_dict = _parse_extra_meta(v.get("extra_meta"))
+                meta_dict["official_upgrade"] = {
+                    "from_status": old_status,
+                    "from_lan": old_lan,
+                    "from_lines": old_lines,
+                    "to_lan": chosen.lan,
+                    "to_source": source_tag,
+                    "upgraded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                }
+                vid_rec = VideoRecord(
+                    bvid=cur_bvid,
+                    page=cur_page,
+                    cid=cur_cid,
+                    up_uid=v.get("up_uid"),
+                    up_name=cur_up,
+                    raw_up_name=str(v.get("raw_up_name") or ""),
+                    title=cur_title,
+                    part_title=str(v.get("part_title") or ""),
+                    pub_date=cur_pub_date,
+                    pub_ts=int(v.get("pub_ts") or 0),
+                    duration_sec=int(v.get("duration_sec") or 0),
+                    subtitle_lan=chosen.lan,
+                    subtitle_status="ok",
+                    line_count=len(rows),
+                    scene_type=old_scene,
+                    scene_confidence=float(v.get("scene_confidence") or 0.0),
+                    scene_reason=str(v.get("scene_reason") or ""),
+                    scene_locked=old_scene_locked,
+                    voiceprint_status="",
+                    is_visible=old_visible,
+                    extra_meta=meta_dict,
+                )
+
+                inserted, dup = db.save_video_and_subtitles(
+                    vid_rec, rows, replace_existing=True
+                )
+                item_info["new_lines"] = inserted
+                if was_asr_ok:
+                    summary.upgraded_from_asr += 1
+                    summary.old_lines_replaced += old_lines
+                else:
+                    summary.filled_from_empty += 1
+                summary.new_lines_inserted += inserted
+                if old_vp == "ok":
+                    summary.voiceprint_reset_parts += 1
+                summary.upgraded_items.append(item_info)
+                if cur_bvid not in summary.upgraded_bvids:
+                    summary.upgraded_bvids.append(cur_bvid)
+
+                db.log_ingest(
+                    run_id,
+                    cur_bvid,
+                    cur_page,
+                    "ok",
+                    f"official_upgrade prev={old_status}/{old_lan}({old_lines}) "
+                    f"-> lan={chosen.lan} inserted={inserted} dup={dup}",
+                )
+                vp_note = "（已重置声纹状态待重标）" if old_vp == "ok" else ""
+                tag_action = "覆盖ASR" if was_asr_ok else "补齐无字幕"
+                emit(
+                    f"[{idx}/{len(targets)}] [{tag_action}成功] {cur_up} {cur_bvid} P{cur_page} "
+                    f"({cur_pub_date}) [{old_lan or old_status} {old_lines}条 -> "
+                    f"{chosen.lan} {inserted}条]{vp_note} | {cur_title[:28]}"
+                )
+
+                if auto_tag_scenes and old_scene == "unknown" and not old_scene_locked:
+                    tagged = run_scene_tagging(
+                        db, config, bvid=cur_bvid, only_unknown=True, dry_run=False
+                    )
+                    if tagged:
+                        labels = ", ".join(f"P{r.page}={r.new_scene_type}" for r in tagged)
+                        emit(f"    -> 场景初筛完成: {cur_bvid} ({labels})")
+            except BilibiliAPIError as exc:
+                summary.failed += 1
+                msg = f"[{idx}/{len(targets)}] {cur_bvid} P{cur_page} 检测官方字幕失败: {exc}"
+                summary.errors.append(msg)
+                emit(msg)
+                db.log_ingest(run_id, cur_bvid, cur_page, "failed", f"official_check: {msg}")
+                if exc.code in (-352, -412, -509, -799):
+                    consecutive_risk_errors += 1
+                    if consecutive_risk_errors >= 3:
+                        summary.stopped_early = True
+                        emit(
+                            f"[风控保护] 连续触发 {consecutive_risk_errors} 次 B 站风控/限流 ({exc.code})，"
+                            "已提前暂停扫描，请稍后再继续。"
+                        )
+                        break
+                else:
+                    consecutive_risk_errors = 0
+            except Exception as exc:
+                summary.failed += 1
+                msg = f"[{idx}/{len(targets)}] {cur_bvid} P{cur_page} 检测官方字幕异常: {exc}"
+                summary.errors.append(msg)
+                emit(msg)
+                db.log_ingest(run_id, cur_bvid, cur_page, "failed", f"official_check: {msg}")
+                if "HTTP 412" in str(exc) or "HTTP 429" in str(exc):
+                    consecutive_risk_errors += 1
+                    if consecutive_risk_errors >= 3:
+                        summary.stopped_early = True
+                        emit(
+                            f"[风控保护] 连续触发 {consecutive_risk_errors} 次限流，"
+                            "已提前暂停扫描，请稍后再继续。"
+                        )
+                        break
+                else:
+                    consecutive_risk_errors = 0
+    finally:
+        if own_client:
+            bili.close()
+        summary.elapsed_sec = round(time.perf_counter() - t0, 2)
+
+    if dry_run:
+        emit(
+            f"预览检测完成：检查 {summary.checked}/{summary.candidates} 个分 P，"
+            f"发现 {summary.found_official} 个已有 B 站官方字幕，"
+            f"仍无字幕 {summary.still_no_subtitle}，失败 {summary.failed}（耗时 {summary.elapsed_sec:.1f}s）"
+        )
+    else:
+        vp_tip = (
+            f"，其中 {summary.voiceprint_reset_parts} 个分 P 已重置声纹状态可重新标注"
+            if summary.voiceprint_reset_parts > 0
+            else ""
+        )
+        emit(
+            f"官方字幕检测完成：检查 {summary.checked}/{summary.candidates} 个分 P，"
+            f"覆盖 ASR {summary.upgraded_from_asr} 个，补齐无字幕 {summary.filled_from_empty} 个，"
+            f"写入 {summary.new_lines_inserted:,} 条官方字幕（替换旧 ASR {summary.old_lines_replaced:,} 条），"
+            f"仍无字幕 {summary.still_no_subtitle}，失败 {summary.failed}{vp_tip}（耗时 {summary.elapsed_sec:.1f}s）"
+        )
+    return summary

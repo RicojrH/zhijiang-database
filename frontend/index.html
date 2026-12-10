@@ -290,7 +290,7 @@
             <span>字幕数据从哪来？为什么有不同的来源标签？</span>
           </summary>
           <div class="qa-a">
-            优先采集 B 站直播回放自带的<strong>官方 AI 字幕</strong>；缺失官方字幕的场次使用本地 <strong>ASR（自动语音识别）</strong>补录。目前正逐步用更高精度的 <strong>Qwen3-ASR</strong> 替换早期旧版 ASR，命中卡片上的来源标签可点击/悬停查看详情，遇到旧版 ASR 建议结合原片核对。
+            优先采集 B 站直播回放自带的<strong>官方 AI 字幕</strong>；缺失官方字幕的场次使用本地 <strong>Qwen3-ASR（自动语音识别）</strong>补录（早期 Whisper 补录已全部替换）。但由于直播间常伴随 BGM、游戏音效或多人混杂，本地 ASR 的识别误差仍较 B 站官方字幕更大，命中卡片上标注 <strong>ASR</strong> 来源的场次会给出醒目提示，建议结合原片核对；若后续 B 站补齐官方字幕，本站也会定期检测并用官方字幕覆盖原 ASR 结果。
           </div>
         </details>
 

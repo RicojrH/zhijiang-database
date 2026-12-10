@@ -1432,14 +1432,14 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
 
     assert by_bv["BV1LEGAC0001"]["is_asr"] is True
     assert by_bv["BV1LEGAC0001"]["asr_tier"] == "legacy"
-    assert by_bv["BV1LEGAC0001"]["source_label"] == "源：旧ASR语音识别（正逐步由新技术覆盖）"
+    assert by_bv["BV1LEGAC0001"]["source_label"] == "源：旧ASR语音识别"
     assert "误差较大" in by_bv["BV1LEGAC0001"]["asr_notice"]
-    assert "逐步" in by_bv["BV1LEGAC0001"]["asr_notice"]
 
     assert by_bv["BV1WHISP0001"]["is_asr"] is True
     assert by_bv["BV1WHISP0001"]["asr_tier"] == "new"
-    assert by_bv["BV1WHISP0001"]["source_label"] == "源：新ASR语音识别（Qwen3）"
-    assert "误差较大" not in by_bv["BV1WHISP0001"]["asr_notice"]
+    assert by_bv["BV1WHISP0001"]["source_label"] == "源：本地ASR语音识别（Qwen3）"
+    assert "误差较大" in by_bv["BV1WHISP0001"]["asr_notice"]
+    assert "官方字幕" in by_bv["BV1WHISP0001"]["asr_notice"]
     assert "自动语音识别" in by_bv["BV1WHISP0001"]["asr_notice"]
 
 
@@ -1893,6 +1893,390 @@ def test_replace_video_source_redirect_sync_and_restore(tmp_path: Path) -> None:
     assert r_unrep.status_code == 200
     assert local_db.get_video("BV1OLD000001", 1)["is_visible"] == 1
     assert client.get("/api/v1/admin/replacements").json()["items"] == []
+
+
+def test_upgrade_asr_with_official_subtitles_and_sync(tmp_path: Path) -> None:
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord
+    from zhijiang_corpus.ingest import (
+        get_official_subtitle_upgrade_stats,
+        upgrade_asr_with_official_subtitles,
+    )
+    from zhijiang_corpus.sync_delta import apply_delta, build_manifest, export_delta
+
+    local_path = tmp_path / "local_off.db"
+    cloud_path = tmp_path / "cloud_off.db"
+    cfg = load_config(db_path=local_path)
+    local_db = CorpusDB(local_path)
+    cloud_db = CorpusDB(cloud_path)
+    local_db.init_db()
+    cloud_db.init_db()
+
+    # 1) 已有 ASR 字幕 + 人工锁定双播 + 已跑声纹 + 归档元数据（待被官方 ai-zh 覆盖）
+    local_db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1ASR000001",
+            page=1,
+            cid=1001,
+            up_uid=672328094,
+            up_name="嘉然",
+            raw_up_name="二创计画",
+            title="【直播回放】双人联动测试回 2026年12月08日",
+            part_title="P1",
+            pub_date="2026-12-08",
+            duration_sec=3600,
+            subtitle_lan="asr-qwen3-1.7b",
+            subtitle_status="ok",
+            scene_type="duo",
+            scene_confidence=1.0,
+            scene_reason="manual_locked",
+            scene_locked=1,
+            voiceprint_status="ok",
+            is_visible=1,
+            extra_meta={"archive_source": "erchuang_missing"},
+        ),
+        [
+            SubtitleRow(
+                up_name="嘉然",
+                bvid="BV1ASR000001",
+                page=1,
+                pub_date="2026-12-08",
+                start_sec=10.0,
+                end_sec=13.0,
+                content="烂掉的ASR错别字幻觉字幕",
+                scene_type="duo",
+                speaker_name="嘉然",
+                speaker_conf=0.95,
+                source="asr_qwen3",
+            )
+        ],
+    )
+    with local_db.session() as conn:
+        conn.execute(
+            "UPDATE videos SET voiceprint_status = 'ok' WHERE bvid = 'BV1ASR000001' AND page = 1"
+        )
+
+    # 2) 此前无字幕分 P（cid=0，验证自动反查 view 接口补全 cid + 自动场景初筛）
+    local_db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1NOSUB0002",
+            page=1,
+            cid=0,
+            up_uid=672353429,
+            up_name="贝拉",
+            raw_up_name="贝拉kira",
+            title="【直播回放】贝拉单播练舞杂谈 2026年12月07日",
+            part_title="P1",
+            pub_date="2026-12-07",
+            duration_sec=2400,
+            subtitle_lan="",
+            subtitle_status="no_subtitle",
+            scene_type="unknown",
+        ),
+        [],
+    )
+
+    # 3) 此前 asr_empty，B站返回了空内容字幕轨（不得误覆盖）
+    local_db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1EMPTY0003",
+            page=1,
+            cid=3003,
+            up_name="乃琳",
+            title="【直播回放】纯音乐测试",
+            pub_date="2026-12-06",
+            duration_sec=600,
+            subtitle_lan="asr-large-v3-turbo",
+            subtitle_status="asr_empty",
+        ),
+        [],
+    )
+
+    # 4) 此前 ASR 补录，但 B 站至今仍无官方字幕（必须保留原 ASR 字幕）
+    local_db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1STILL0004",
+            page=1,
+            cid=4004,
+            up_name="向晚",
+            title="【直播回放】仍无官方字幕测试",
+            pub_date="2026-12-05",
+            duration_sec=1800,
+            subtitle_lan="asr-qwen3-1.7b",
+            subtitle_status="ok",
+        ),
+        [
+            SubtitleRow(
+                up_name="向晚",
+                bvid="BV1STILL0004",
+                page=1,
+                pub_date="2026-12-05",
+                start_sec=5.0,
+                end_sec=8.0,
+                content="保留的ASR字幕不能丢",
+                source="asr_qwen3",
+            )
+        ],
+    )
+
+    # 5) 原本就是官方 ai-zh 字幕（不应被纳入扫描）
+    local_db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1OFFCL0005",
+            page=1,
+            cid=5005,
+            up_name="心宜",
+            title="【直播回放】原本就是官方字幕",
+            pub_date="2026-12-09",
+            duration_sec=1800,
+            subtitle_lan="ai-zh",
+            subtitle_status="ok",
+        ),
+        [
+            SubtitleRow(
+                up_name="心宜",
+                bvid="BV1OFFCL0005",
+                page=1,
+                pub_date="2026-12-09",
+                start_sec=1.0,
+                end_sec=4.0,
+                content="原官方字幕",
+                source="bilibili_ai",
+            )
+        ],
+    )
+
+    # 6) 已软隐藏的 ASR 分 P（默认不包含）
+    local_db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1HIDDN0006",
+            page=1,
+            cid=6006,
+            up_name="思诺",
+            title="【直播回放】已隐藏ASR",
+            pub_date="2026-12-04",
+            duration_sec=1200,
+            subtitle_lan="asr-qwen3-1.7b",
+            subtitle_status="ok",
+            is_visible=0,
+        ),
+        [
+            SubtitleRow(
+                up_name="思诺",
+                bvid="BV1HIDDN0006",
+                page=1,
+                pub_date="2026-12-04",
+                start_sec=1.0,
+                end_sec=3.0,
+                content="隐藏分P旧ASR",
+                is_visible=0,
+                source="asr_qwen3",
+            )
+        ],
+    )
+
+    # 先同步初始状态到云端，验证后续覆盖可热同步上云
+    init_delta = tmp_path / "init_off.json.gz"
+    export_delta(local_db, build_manifest(cloud_db), init_delta)
+    apply_delta(cloud_db, init_delta)
+
+    stats = get_official_subtitle_upgrade_stats(local_db)
+    assert stats["total_candidates"] == 4
+    assert stats["asr_ok_parts"] == 2
+    assert stats["no_subtitle_parts"] == 1
+    assert stats["asr_empty_parts"] == 1
+
+    class FakeUpgradeClient:
+        has_sessdata = True
+
+        def __init__(self) -> None:
+            self.queried_bvids: List[str] = []
+
+        def get_video_info(self, bvid: str) -> VideoInfo:
+            assert bvid == "BV1NOSUB0002"
+            return VideoInfo(
+                bvid=bvid,
+                aid=2222,
+                title="【直播回放】贝拉单播练舞杂谈 2026年12月07日",
+                desc="",
+                up_uid=672353429,
+                raw_up_name="贝拉kira",
+                pub_ts=1796600000,
+                pub_date="2026-12-07",
+                duration_sec=2400,
+                pages=[VideoPageInfo(page=1, cid=2002, part_title="P1", duration_sec=2400)],
+            )
+
+        def list_subtitle_tracks(self, bvid: str, cid: int) -> List[SubtitleTrack]:
+            self.queried_bvids.append(bvid)
+            if bvid == "BV1ASR000001" and cid == 1001:
+                return [
+                    SubtitleTrack(
+                        lan="ai-zh",
+                        lan_doc="中文（自动生成）",
+                        subtitle_url="https://example.com/asr1_official.json",
+                        ai_type=1,
+                    )
+                ]
+            if bvid == "BV1NOSUB0002" and cid == 2002:
+                return [
+                    SubtitleTrack(
+                        lan="zh-CN",
+                        lan_doc="中文（中国）",
+                        subtitle_url="https://example.com/nosub2_cc.json",
+                        ai_type=0,
+                    )
+                ]
+            if bvid == "BV1EMPTY0003" and cid == 3003:
+                return [
+                    SubtitleTrack(
+                        lan="ai-zh",
+                        lan_doc="中文（自动生成）",
+                        subtitle_url="https://example.com/empty3.json",
+                        ai_type=1,
+                    )
+                ]
+            return []
+
+        @staticmethod
+        def pick_subtitle_track(tracks: Any, prefer_lans: Any = None) -> Any:
+            return tracks[0] if tracks else None
+
+        def fetch_subtitle_json(self, subtitle_url: str) -> Dict[str, Any]:
+            if "asr1_official" in subtitle_url:
+                return {
+                    "body": [
+                        {"from": 10.0, "to": 14.0, "content": "哈喽大家好这是清晰的B站官方AI字幕"},
+                        {"from": 15.0, "to": 18.5, "content": "嘉心糖们晚上好呀！"},
+                    ]
+                }
+            if "nosub2_cc" in subtitle_url:
+                return {
+                    "body": [
+                        {"from": 20.0, "to": 24.0, "content": "大家好我是贝拉今天一个人练舞聊天"},
+                        {"from": 25.0, "to": 29.0, "content": "贝极星们晚上好呀今天来跳新舞"},
+                        {"from": 30.0, "to": 34.0, "content": "大家吃晚饭了吗待会儿我们继续杂谈"},
+                    ]
+                }
+            return {"body": [{"from": 1.0, "to": 2.0, "content": "[音乐]"}]}
+
+    # 无 Cookie 时必须直接拒绝，不静默误判无字幕
+    class NoCookieClient(FakeUpgradeClient):
+        has_sessdata = False
+
+    with pytest.raises(RuntimeError, match="SESSDATA"):
+        upgrade_asr_with_official_subtitles(
+            local_db, cfg, client=NoCookieClient(), verify_login=False  # type: ignore[arg-type]
+        )
+
+    # 先跑 Dry-Run：只检测不写库
+    fake_dry = FakeUpgradeClient()
+    dry_sum = upgrade_asr_with_official_subtitles(
+        local_db,
+        cfg,
+        dry_run=True,
+        client=fake_dry,  # type: ignore[arg-type]
+        verify_login=False,
+    )
+    assert dry_sum.candidates == 4
+    assert dry_sum.checked == 4
+    assert dry_sum.found_official == 2
+    assert dry_sum.upgraded_from_asr == 0
+    assert dry_sum.filled_from_empty == 0
+    assert dry_sum.empty_cleaned == 1
+    assert dry_sum.still_no_subtitle == 1
+    assert "BV1OFFCL0005" not in fake_dry.queried_bvids
+    assert "BV1HIDDN0006" not in fake_dry.queried_bvids
+    assert local_db.get_video("BV1ASR000001", 1)["subtitle_lan"] == "asr-qwen3-1.7b"
+
+    # 正式执行覆盖
+    fake_real = FakeUpgradeClient()
+    real_sum = upgrade_asr_with_official_subtitles(
+        local_db,
+        cfg,
+        dry_run=False,
+        auto_tag_scenes=True,
+        client=fake_real,  # type: ignore[arg-type]
+        verify_login=False,
+    )
+    assert real_sum.candidates == 4
+    assert real_sum.checked == 4
+    assert real_sum.found_official == 2
+    assert real_sum.upgraded_from_asr == 1
+    assert real_sum.filled_from_empty == 1
+    assert real_sum.empty_cleaned == 1
+    assert real_sum.still_no_subtitle == 1
+    assert real_sum.old_lines_replaced == 1
+    assert real_sum.new_lines_inserted == 5
+    assert real_sum.voiceprint_reset_parts == 1
+
+    # 验证 BV1ASR000001：官方字幕完整覆盖 ASR、保留归档/场景元数据、重置声纹状态
+    v1 = local_db.get_video("BV1ASR000001", 1)
+    assert v1 is not None
+    assert v1["subtitle_lan"] == "ai-zh"
+    assert v1["subtitle_status"] == "ok"
+    assert v1["line_count"] == 2
+    assert v1["scene_type"] == "duo"
+    assert v1["scene_locked"] == 1
+    assert v1["up_name"] == "嘉然"
+    assert v1["pub_date"] == "2026-12-08"
+    assert v1["voiceprint_status"] == ""
+    meta1 = json.loads(v1["extra_meta"])
+    assert meta1["archive_source"] == "erchuang_missing"
+    assert meta1["official_upgrade"]["from_lan"] == "asr-qwen3-1.7b"
+    assert meta1["official_upgrade"]["to_lan"] == "ai-zh"
+
+    svc = SearchService(local_db)
+    assert svc.search(SearchQuery(q="错别字幻觉"))["pagination"]["total"] == 0
+    r_new = svc.search(SearchQuery(q="清晰的B站官方AI字幕"))
+    assert r_new["pagination"]["total"] == 1
+    assert r_new["items"][0]["source"] == "bilibili_ai"
+
+    # 验证 BV1NOSUB0002：自动补全 cid、写入 bilibili_cc、自动场景初筛
+    v2 = local_db.get_video("BV1NOSUB0002", 1)
+    assert v2 is not None
+    assert v2["cid"] == 2002
+    assert v2["subtitle_lan"] == "zh-CN"
+    assert v2["subtitle_status"] == "ok"
+    assert v2["line_count"] == 3
+    assert v2["scene_type"] == "solo"
+
+    # 验证 BV1EMPTY0003 与 BV1STILL0004 未被破坏
+    assert local_db.get_video("BV1EMPTY0003", 1)["subtitle_status"] == "asr_empty"
+    assert local_db.get_video("BV1STILL0004", 1)["subtitle_lan"] == "asr-qwen3-1.7b"
+    assert svc.search(SearchQuery(q="保留的ASR字幕不能丢"))["pagination"]["total"] == 1
+
+    # 验证增量同步上云能自动检测 subtitle_lan 变动并覆盖云端旧 ASR
+    up_delta = tmp_path / "upgrade_delta.json.gz"
+    exp = export_delta(local_db, build_manifest(cloud_db), up_delta)
+    assert exp["parts_changed"] == 2
+    apply_delta(cloud_db, up_delta)
+    cloud_v1 = cloud_db.get_video("BV1ASR000001", 1)
+    assert cloud_v1 is not None and cloud_v1["subtitle_lan"] == "ai-zh"
+    assert cloud_v1["voiceprint_status"] == ""
+    cloud_svc = SearchService(cloud_db)
+    assert cloud_svc.search(SearchQuery(q="错别字幻觉"))["pagination"]["total"] == 0
+    assert cloud_svc.search(SearchQuery(q="清晰的B站官方AI字幕"))["pagination"]["total"] == 1
+
+    # 验证 Admin API 端点与公网隔离
+    admin_client = TestClient(create_app(db_path=local_path, enable_admin=True))
+    st_resp = admin_client.get("/api/v1/admin/official-subtitles/status")
+    assert st_resp.status_code == 200
+    st_json = st_resp.json()
+    assert st_json["stats"]["total_candidates"] == 2
+    assert st_json["stats"]["asr_ok_parts"] == 1
+    assert st_json["job"]["running"] is False
+    assert (
+        admin_client.post(
+            "/api/v1/admin/official-subtitles/start",
+            json={"date_from": "bad-date"},
+        ).status_code
+        == 400
+    )
+    assert admin_client.post("/api/v1/admin/official-subtitles/stop").status_code == 200
+
+    pub_client = TestClient(create_app(db_path=local_path, enable_admin=False))
+    assert pub_client.get("/api/v1/admin/official-subtitles/status").status_code == 404
+
 
 
 

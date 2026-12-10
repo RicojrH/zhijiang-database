@@ -23,7 +23,7 @@ import httpx
 
 from .config import PROJECT_ROOT, load_config
 from .db import CorpusDB
-from .ingest import ingest_from_up
+from .ingest import ingest_from_up, upgrade_asr_with_official_subtitles
 from .normalizer import run_corpus_normalization
 from .scene_tagger import run_scene_tagging
 from .sync_delta import export_delta, export_scene_tags, export_speakers
@@ -633,6 +633,25 @@ def sync_database_to_cloud(
             )
             if s.parts_ok > 0:
                 log_cb(f"  [{m.up_name}] 新增 {s.parts_ok} 个分P / {s.lines_inserted:,} 条字幕")
+
+        log_cb("==> [1.5/5] 复检近 30 天过往无字幕 / ASR 分P是否已生成 B 站官方字幕...")
+        try:
+            off_sum = upgrade_asr_with_official_subtitles(
+                db,
+                cfg,
+                scope="all",
+                days=30,
+                dry_run=False,
+                auto_tag_scenes=True,
+                progress_cb=log_cb,
+            )
+            if off_sum.upgraded_from_asr > 0 or off_sum.filled_from_empty > 0:
+                log_cb(
+                    f"  官方字幕覆盖完成：替换 ASR {off_sum.upgraded_from_asr} 个分P，"
+                    f"补齐无字幕 {off_sum.filled_from_empty} 个分P（写入 {off_sum.new_lines_inserted:,} 条）"
+                )
+        except Exception as exc:
+            log_cb(f"  [WARN] 官方字幕复检跳过（{exc}）")
 
         if run_asr:
             from .asr_backfill import normalize_asr_engine, run_asr_backfill

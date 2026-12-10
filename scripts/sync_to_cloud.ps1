@@ -1,6 +1,8 @@
 ﻿param(
     [int]$Limit = 10,
+    [int]$OfficialCheckDays = 30,
     [switch]$SkipIngest,
+    [switch]$SkipOfficialCheck,
     [switch]$SkipAsr,
     [switch]$SyncOnly
 )
@@ -89,6 +91,14 @@ if (-not $SyncOnly -and -not $SkipIngest) {
     & $Py run.py ingest-up all --limit $EffLimit
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[WARN] 抓取阶段返回非零状态（可能是 B 站 Cookie 过期，可运行 python run.py login 续期）" -ForegroundColor Yellow
+    }
+
+    if (-not $SkipOfficialCheck -and $OfficialCheckDays -gt 0) {
+        Write-Host "`n==> [1.5/4] 复检近 $OfficialCheckDays 天过往无字幕 / ASR 分P是否已新生成 B 站官方字幕..." -ForegroundColor Cyan
+        & $Py run.py check-official-subtitles --days $OfficialCheckDays
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[WARN] 官方字幕复检阶段返回非零状态，继续后续流程..." -ForegroundColor Yellow
+        }
     }
 
     if (-not $SkipAsr) {

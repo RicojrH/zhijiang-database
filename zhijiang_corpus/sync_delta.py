@@ -52,7 +52,7 @@ def build_manifest(db: CorpusDB) -> Dict[str, Dict[str, Any]]:
         rows = conn.execute(
             """
             SELECT bvid, page, updated_at, line_count,
-                   subtitle_status, scene_type, voiceprint_status, is_visible
+                   subtitle_status, subtitle_lan, scene_type, voiceprint_status, is_visible
               FROM videos
             """
         ).fetchall()
@@ -61,6 +61,7 @@ def build_manifest(db: CorpusDB) -> Dict[str, Dict[str, Any]]:
                 "updated_at": str(r["updated_at"] or ""),
                 "line_count": int(r["line_count"] or 0),
                 "subtitle_status": str(r["subtitle_status"] or ""),
+                "subtitle_lan": str(r["subtitle_lan"] or ""),
                 "scene_type": str(r["scene_type"] or ""),
                 "voiceprint_status": str(r["voiceprint_status"] or ""),
                 "is_visible": int(r["is_visible"] if r["is_visible"] is not None else 1),
@@ -74,6 +75,11 @@ def _is_part_changed(local_entry: Dict[str, Any], remote_entry: Dict[str, Any] |
     for field in ("line_count", "subtitle_status", "scene_type", "voiceprint_status", "is_visible"):
         if local_entry.get(field) != remote_entry.get(field):
             return True
+    if (
+        remote_entry.get("subtitle_lan") is not None
+        and local_entry.get("subtitle_lan") != remote_entry.get("subtitle_lan")
+    ):
+        return True
     if str(local_entry.get("updated_at") or "") > str(remote_entry.get("updated_at") or ""):
         return True
     return False

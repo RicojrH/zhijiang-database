@@ -66,30 +66,30 @@ def format_sec_hms(sec: float) -> str:
 
 
 def classify_subtitle_asr(source: str, subtitle_lan: str) -> Dict[str, Any]:
-    """判定字幕数据来源（B站官方AI字幕 / 新ASR / 旧ASR）及对应展示文案."""
+    """判定字幕数据来源（B站官方AI字幕 / 本地ASR补录）及对应展示文案."""
     src = str(source or "").strip().lower()
     lan = str(subtitle_lan or "").strip().lower()
 
     if lan.startswith("asr-qwen3") or src == "asr_qwen3":
-        notice = "本场次字幕由新 ASR（自动语音识别 · Qwen3）技术提供"
+        notice = "本场次暂缺 B 站官方字幕，当前由本地 ASR（自动语音识别 · Qwen3）技术补录，识别误差较大，建议结合原片核对（若后续 B 站生成官方字幕将自动覆盖）"
         return {
             "is_asr": True,
             "asr_tier": "new",
-            "asr_label": "新 ASR（Qwen3）",
+            "asr_label": "本地 ASR（Qwen3）",
             "asr_engine": "Qwen3-ASR",
             "asr_notice": notice,
-            "source_label": "源：新ASR语音识别（Qwen3）",
+            "source_label": "源：本地ASR语音识别（Qwen3）",
             "source_tip": notice,
         }
     if lan.startswith("asr") or src.startswith("asr"):
-        notice = "本场次字幕由旧 ASR（自动语音识别）技术提供，识别误差较大，正在逐步由新 ASR 技术重新识别覆盖，建议结合原片核对"
+        notice = "本场次暂缺 B 站官方字幕，当前由旧版 ASR（自动语音识别）技术补录，识别误差较大，建议结合原片核对"
         return {
             "is_asr": True,
             "asr_tier": "legacy",
             "asr_label": "旧 ASR（Whisper）",
             "asr_engine": "Whisper",
             "asr_notice": notice,
-            "source_label": "源：旧ASR语音识别（正逐步由新技术覆盖）",
+            "source_label": "源：旧ASR语音识别",
             "source_tip": notice,
         }
     return {

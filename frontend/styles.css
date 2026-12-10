@@ -1652,13 +1652,13 @@ html[data-theme="dark"] .hot-rank-badge.is-hot {
   font-weight: 500;
 }
 
-.badge-source-official,
-.badge-asr-new {
+.badge-source-official {
   background: var(--control-bg);
   color: var(--ink-secondary);
   border: 1px solid var(--border);
 }
 
+.badge-asr-new,
 .badge-asr-legacy {
   background: var(--tag-warn-bg);
   color: var(--tag-warn-ink);

@@ -96,7 +96,7 @@
     .badge.time { background: #f3f4f6; color: #111827; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .badge.src-badge { position: relative; cursor: pointer; font-weight: 500; user-select: none; }
     .badge.src-official,
-    .badge.asr-new { background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; }
+    .badge.asr-new { background: var(--warn-soft); color: var(--warn); border: 1px solid #fcd34d; }
     .badge.asr-legacy { background: var(--warn-soft); color: var(--warn); border: 1px solid #fcd34d; }
     .src-popover {
       position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30;
@@ -473,6 +473,52 @@
       <div id="ingestLog" class="log-box">暂无抓取任务日志。</div>
     </div>
 
+    <div class="panel" id="officialSubUpgradePanel">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0;">2.8 检测过往无字幕 / ASR 分P并覆盖 B 站官方字幕</h3>
+          <span style="font-size:12px;color:var(--muted);">按直播日期从新到旧扫描过往用本地 ASR 补录或标记无字幕的分 P，若 B 站已生成官方字幕（ai-zh / CC），则自动用官方字幕完整覆盖旧 ASR 字幕（保留场景标签/归档元数据，并重置声纹状态待重标）。</span>
+        </div>
+        <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollOfficialSubStatus()">刷新统计</button>
+      </div>
+      <div id="officialSubSummaryBox" style="font-size:13px;margin-bottom:10px;padding:10px 12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">正在读取过往无字幕 / ASR 分 P 统计...</div>
+      <div class="filters-row" style="margin-top:0;margin-bottom:8px;">
+        <label>检测范围：
+          <select id="offSubScope">
+            <option value="all" selected>全部过往无官方字幕分P（ASR + 无字幕 + 空语音）</option>
+            <option value="asr_only">仅已有本地 ASR 字幕分P</option>
+            <option value="no_sub_only">仅当前无字幕 / 空语音分P</option>
+          </select>
+        </label>
+        <label>时间范围：
+          <select id="offSubDays">
+            <option value="0" selected>全量历史</option>
+            <option value="7">近 7 天</option>
+            <option value="30">近 30 天（推荐日常复检）</option>
+            <option value="90">近 90 天</option>
+            <option value="365">近 1 年</option>
+          </select>
+        </label>
+        <label>限定主播（可选）：
+          <input id="offSubUp" type="text" placeholder="如 嘉然" style="width:92px;" />
+        </label>
+        <label>限定 BV（可选）：
+          <input id="offSubBvid" type="text" placeholder="如 BV1xxxx" style="width:138px;" />
+        </label>
+        <label>起始日期（可选）：
+          <input id="offSubDateFrom" type="date" style="width:136px;" />
+        </label>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
+        <button class="btn sec" id="btnOffSubDry" onclick="startOfficialSubCheck(true)">仅检测预览 (Dry-Run)</button>
+        <button class="btn green" id="btnOffSubRun" onclick="startOfficialSubCheck(false)" title="检测并直接用 B 站官方字幕覆盖原有 ASR 字幕">检测并用官方字幕覆盖 ASR</button>
+        <button class="btn sec" style="color:#dc2626;border-color:#fca5a5;" onclick="stopOfficialSubCheck()">安全停止</button>
+        <span id="officialSubStatusText" style="font-size:12.5px;color:var(--muted);">空闲</span>
+      </div>
+      <div id="officialSubHitList" class="hidden" style="margin-bottom:10px;padding:9px 12px;border-radius:8px;background:var(--ok-soft);border:1px solid #a7f3d0;font-size:12.5px;max-height:180px;overflow-y:auto;"></div>
+      <div id="officialSubLog" class="log-box" style="max-height:240px;">暂无官方字幕覆盖检测日志。</div>
+    </div>
+
     <div class="panel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
@@ -660,6 +706,7 @@
         <button class="btn" id="btnAsrRetransAll" onclick="startAsrJob('retranscribe_asr')">重录已推理ASR场次（断点续跑）</button>
         <button class="btn sec" id="btnAsrRetransWhisper" onclick="startAsrJob('retranscribe_whisper')">仅重录旧Whisper场次</button>
         <button class="btn sec" style="color:#dc2626;border-color:#fca5a5;" onclick="stopAsrJob()">安全停止后台托管任务</button>
+        <button class="btn sec" onclick="jumpToOfficialSubUpgrade()" title="先检查过往 ASR / 无字幕分P是否已生成 B 站官方字幕，有的话直接用官方字幕覆盖">去检测官方字幕覆盖 ASR</button>
       </div>
       <div id="asrLog" class="log-box" style="max-height:220px;">暂无由本后台启动的 ASR 任务日志（若你在外部命令行启动了重录，上方进度条仍会实时同步数据库进度）。</div>
     </div>
@@ -847,6 +894,7 @@ let videoTotalPages = 0;
 let videosPageItems = [];
 let qrTimer = null;
 let ingestTimer = null;
+let officialSubTimer = null;
 let archiveTimer = null;
 let cloudTimer = null;
 let asrTimer = null;
@@ -897,7 +945,7 @@ function switchTab(tab) {
     document.getElementById('tab-' + name).classList.toggle('active', name === tab);
   }
   if (tab === 'videos') loadVideos(videoPage || 1);
-  if (tab === 'ingest') { checkAuth(); pollIngestStatus(); pollArchiveStatus(); }
+  if (tab === 'ingest') { checkAuth(); pollIngestStatus(); pollOfficialSubStatus(); pollArchiveStatus(); }
   if (tab === 'cloud') { loadCloudPanel(); }
 }
 
@@ -1049,12 +1097,13 @@ async function runSearch(page) {
     let sourceBadge = '';
     let asrNotice = '';
     if (it.is_asr && it.asr_tier === 'new') {
-      const tip = it.source_tip || it.asr_notice || '本场次字幕由新 ASR（自动语音识别 · Qwen3）技术提供';
-      const label = it.source_label || '源：新ASR语音识别（Qwen3）';
+      const tip = it.source_tip || it.asr_notice || '本场次暂缺 B 站官方字幕，当前由本地 ASR（自动语音识别 · Qwen3）技术补录，识别误差较大，建议结合原片核对（若后续 B 站生成官方字幕将自动覆盖）';
+      const label = it.source_label || '源：本地ASR语音识别（Qwen3）';
       sourceBadge = `<span class="badge src-badge asr-new" tabindex="0" onclick="event.stopPropagation();this.classList.toggle('tip-open')">${esc(label)}<span class="src-popover">${esc(tip)}</span></span>`;
+      asrNotice = `<div class="asr-notice is-legacy"><span>⚠</span><span>${esc(tip)}</span></div>`;
     } else if (it.is_asr) {
-      const tip = it.source_tip || it.asr_notice || '本场次字幕由旧 ASR（自动语音识别）技术提供，识别误差较大，正在逐步由新 ASR 技术重新识别覆盖，建议结合原片核对';
-      const label = it.source_label || '源：旧ASR语音识别（正逐步由新技术覆盖）';
+      const tip = it.source_tip || it.asr_notice || '本场次暂缺 B 站官方字幕，当前由旧版 ASR（自动语音识别）技术补录，识别误差较大，建议结合原片核对';
+      const label = it.source_label || '源：旧ASR语音识别';
       sourceBadge = `<span class="badge src-badge asr-legacy" tabindex="0" onclick="event.stopPropagation();this.classList.toggle('tip-open')">${esc(label)}<span class="src-popover">${esc(tip)}</span></span>`;
       asrNotice = `<div class="asr-notice is-legacy"><span>⚠</span><span>${esc(tip)}</span></div>`;
     } else {
@@ -1720,6 +1769,105 @@ function jumpToAsrForBvid(bvid) {
   switchTab('cloud');
   const el = document.getElementById('asrBvid');
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function jumpToOfficialSubUpgrade() {
+  switchTab('ingest');
+  const el = document.getElementById('officialSubUpgradePanel');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function pollOfficialSubStatus() {
+  const r = await fetch('/api/v1/admin/official-subtitles/status');
+  const data = await r.json();
+  const s = data.stats || {};
+  const j = data.job || {};
+  const sumEl = document.getElementById('officialSubSummaryBox');
+  if (sumEl) {
+    sumEl.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
+        <span>候选总数：<b>${Number(s.total_candidates || 0).toLocaleString()}</b> 个分P（近 30 天 <b>${Number(s.recent_30d_candidates || 0)}</b> 个）</span>
+        <span>已有本地 ASR：<b>${Number(s.asr_ok_parts || 0).toLocaleString()}</b> 个分P（${Number(s.asr_ok_lines || 0).toLocaleString()} 条字幕）</span>
+        <span>无字幕待补录：<b>${Number(s.no_subtitle_parts || 0)}</b> 个</span>
+        <span>ASR 空语音：<b>${Number(s.asr_empty_parts || 0)}</b> 个</span>
+      </div>
+    `;
+  }
+  for (const id of ['btnOffSubDry', 'btnOffSubRun']) {
+    const el = document.getElementById(id);
+    if (el) el.disabled = Boolean(j.running);
+  }
+  const stEl = document.getElementById('officialSubStatusText');
+  if (stEl) {
+    stEl.textContent = j.running
+      ? `⏳ 正在${j.dry_run ? '预览检测' : '检测并覆盖官方字幕'}（scope=${j.scope || 'all'}）...`
+      : (j.last_finished_at ? `上次执行（${j.last_finished_at}）：${j.last_summary || '完成'}` : '空闲');
+  }
+  if (j.logs && j.logs.length) {
+    const box = document.getElementById('officialSubLog');
+    if (box) {
+      box.textContent = j.logs.join('\n');
+      box.scrollTop = box.scrollHeight;
+    }
+  }
+  const hitBox = document.getElementById('officialSubHitList');
+  if (hitBox) {
+    const hits = j.last_upgraded_items || [];
+    if (hits.length) {
+      const prefix = j.dry_run ? '预览发现已有官方字幕' : '已用官方字幕覆盖/补齐';
+      hitBox.innerHTML = `<div style="font-weight:600;margin-bottom:4px;">✅ ${prefix}（共 ${hits.length} 个分P）：</div>` +
+        hits.map(it => {
+          const oldDesc = `${esc(it.old_lan || it.old_status)} ${Number(it.old_lines || 0)}条`;
+          const newDesc = `${esc(it.new_lan)} ${Number(it.new_lines || 0)}条`;
+          return `<div style="margin:3px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <span><b>${esc(it.up_name)}</b> ${esc(it.pub_date)} <code>${esc(it.bvid)}</code> P${it.page}：${oldDesc} → <b>${newDesc}</b></span>
+            <button type="button" class="btn sec" style="padding:2px 8px;font-size:11.5px;" onclick="searchByBvid('${esc(it.bvid)}')">查字幕</button>
+          </div>`;
+        }).join('');
+      hitBox.classList.remove('hidden');
+    } else {
+      hitBox.classList.add('hidden');
+    }
+  }
+  if (j.running && !officialSubTimer) {
+    officialSubTimer = setInterval(pollOfficialSubStatus, 2000);
+  } else if (!j.running && officialSubTimer) {
+    clearInterval(officialSubTimer);
+    officialSubTimer = null;
+    loadStats();
+  }
+}
+
+async function startOfficialSubCheck(dryRun) {
+  const daysVal = parseInt(document.getElementById('offSubDays').value || '0', 10);
+  const dateFromVal = (document.getElementById('offSubDateFrom').value || '').trim() || null;
+  const body = {
+    scope: document.getElementById('offSubScope').value || 'all',
+    days: dateFromVal ? 0 : daysVal,
+    date_from: dateFromVal,
+    up_name: (document.getElementById('offSubUp').value || '').trim() || null,
+    bvid: (document.getElementById('offSubBvid').value || '').trim() || null,
+    limit: 0,
+    dry_run: Boolean(dryRun),
+    auto_tag_scenes: true
+  };
+  const r = await fetch('/api/v1/admin/official-subtitles/start', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { alert(data.detail || '启动官方字幕检测失败'); return; }
+  await pollOfficialSubStatus();
+  if (officialSubTimer) clearInterval(officialSubTimer);
+  officialSubTimer = setInterval(pollOfficialSubStatus, 2000);
+}
+
+async function stopOfficialSubCheck() {
+  const r = await fetch('/api/v1/admin/official-subtitles/stop', { method: 'POST' });
+  const data = await r.json().catch(() => ({}));
+  await pollOfficialSubStatus();
+  alert(data.stopped ? '已发送停止信号，将在当前分P结束后安全停止（已覆盖分P全部保留）' : '当前没有运行中的官方字幕检测任务');
 }
 
 async function startIngest() {

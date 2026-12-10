@@ -17,12 +17,15 @@ from .clip_planner import plan_clip_job
 from .config import VALID_SCENE_TYPES, load_config, save_cookie_to_env
 from .db import CorpusDB
 from .ingest import (
+    VALID_OFFICIAL_SUB_SCOPES,
+    get_official_subtitle_upgrade_stats,
     ingest_bvids,
     ingest_from_up,
     ingest_local_file,
     parse_bvid_inputs,
     preview_bvid_info,
     seed_demo_data,
+    upgrade_asr_with_official_subtitles,
 )
 from .metrics import SiteMetricsDB
 from .normalizer import run_corpus_normalization
@@ -225,6 +228,42 @@ def cmd_retry_failed(args: argparse.Namespace) -> int:
     )
     _print_json(summary.__dict__)
     return 0 if summary.parts_failed == 0 else 1
+
+
+def cmd_check_official_subtitles(args: argparse.Namespace) -> int:
+    cfg = load_config(db_path=args.db, cookie=args.cookie)
+    db = CorpusDB(cfg.db_path)
+    if args.stats_only:
+        _print_json(get_official_subtitle_upgrade_stats(db, include_hidden=args.include_hidden))
+        return 0
+    eff_limit = None if args.limit == 0 else args.limit
+    eff_days = args.days if (args.days is not None and args.days > 0) else None
+    try:
+        summary = upgrade_asr_with_official_subtitles(
+            db,
+            cfg,
+            scope=args.scope,
+            bvid=args.bvid,
+            page=args.page,
+            up_name=args.up,
+            date_from=args.date_from,
+            date_to=args.date_to,
+            days=eff_days,
+            limit=eff_limit,
+            include_hidden=args.include_hidden,
+            dry_run=args.dry_run,
+            auto_tag_scenes=not args.no_auto_tag,
+            delay=args.delay,
+            progress_cb=lambda m: print(m, flush=True),
+        )
+    except KeyboardInterrupt:
+        print("\n[INTERRUPTED] 收到 Ctrl+C，已完成覆盖的分 P 均已安全提交入库，未完成部分可随时续跑。")
+        return 0
+    except Exception as exc:
+        print(f"[ERROR] {exc}", flush=True)
+        return 1
+    _print_json(summary.__dict__)
+    return 0 if summary.failed == 0 else 1
 
 
 def cmd_optimize_db(args: argparse.Namespace) -> int:
@@ -765,6 +804,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_retry.add_argument("--include-no-sub", action="store_true", help="同时重试此前标记无字幕的场次")
     p_retry.add_argument("--cookie", default=None, help="临时覆盖 B 站 Cookie")
     p_retry.set_defaults(func=cmd_retry_failed)
+
+    p_off = sub.add_parser(
+        "check-official-subtitles",
+        help="检测过往无官方字幕分 P（含 ASR 补录 / no_subtitle / asr_empty）是否已新生成 B 站官方字幕，有则用官方字幕覆盖 ASR",
+    )
+    p_off.add_argument(
+        "--scope",
+        default="all",
+        choices=list(VALID_OFFICIAL_SUB_SCOPES),
+        help="检测范围：all=全部过往无官方字幕分P（ASR+无字幕+空语音，默认）；asr_only=仅已有ASR分P；no_sub_only=仅无字幕与空语音",
+    )
+    p_off.add_argument("--bvid", default=None, help="限定检测指定 BV 号（支持逗号分隔多个）")
+    p_off.add_argument("--page", type=int, default=None, help="限定检测指定分 P（配合 --bvid）")
+    p_off.add_argument("--up", default=None, help="限定主播简称（如 嘉然）")
+    p_off.add_argument("--date-from", default=None, help="起始日期 YYYY-MM-DD")
+    p_off.add_argument("--date-to", default=None, help="截止日期 YYYY-MM-DD")
+    p_off.add_argument("--days", type=int, default=0, help="快捷限定最近 N 天内发布的分 P（0=全量历史）")
+    p_off.add_argument("--limit", type=int, default=0, help="最多检测分 P 数（默认 0=全部符合条件分 P）")
+    p_off.add_argument("--delay", type=float, default=None, help="每次 B 站接口请求间隔秒数（默认读 ZJ_REQUEST_DELAY）")
+    p_off.add_argument("--dry-run", action="store_true", help="仅检测预览哪些分 P 已有新官方字幕，不覆盖数据库")
+    p_off.add_argument("--stats-only", action="store_true", help="仅输出当前库中候选 ASR/无字幕分 P 统计，不发网络请求")
+    p_off.add_argument("--include-hidden", action="store_true", help="包含已软隐藏/换源的分 P")
+    p_off.add_argument("--no-auto-tag", action="store_true", help="覆盖后不对 unknown 场次自动执行场景初筛")
+    p_off.add_argument("--cookie", default=None, help="临时覆盖 B 站 Cookie")
+    p_off.set_defaults(func=cmd_check_official_subtitles)
 
     p_opt = sub.add_parser("optimize-db", help="批量抓完后压缩优化 FTS5 索引并回收 WAL")
     p_opt.set_defaults(func=cmd_optimize_db)

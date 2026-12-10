@@ -40,10 +40,13 @@ from zhijiang_corpus.cloud_ops import (
 from zhijiang_corpus.config import PROJECT_ROOT, VALID_SCENE_TYPES, load_config, save_cookie_to_env
 from zhijiang_corpus.db import CorpusDB
 from zhijiang_corpus.ingest import (
+    VALID_OFFICIAL_SUB_SCOPES,
+    get_official_subtitle_upgrade_stats,
     ingest_bvids,
     ingest_from_up,
     parse_bvid_inputs,
     preview_bvid_info,
+    upgrade_asr_with_official_subtitles,
 )
 from zhijiang_corpus.metrics import SiteMetricsDB
 from zhijiang_corpus.scene_tagger import run_scene_tagging
@@ -195,6 +198,25 @@ class ArchiveSyncStartRequest(BaseModel):
     refresh_erchuang: bool = Field(default=True, description="是否实时从 B 站刷新二创计画 10 个合集最新清单")
     cutoff_date: str = Field(default="2021-08-19", description="飞书早期录播截止日期 YYYY-MM-DD")
     delay: float = Field(default=0.55, ge=0.2, le=5.0, description="B 站请求间隔秒数")
+
+
+class OfficialSubtitleCheckRequest(BaseModel):
+    scope: str = Field(
+        default="all",
+        pattern="^(all|asr_only|no_sub_only)$",
+        description="检测范围：all=全部过往无官方字幕分P（ASR+无字幕+空语音）, asr_only=仅ASR分P, no_sub_only=仅无字幕与空语音",
+    )
+    bvid: Optional[str] = Field(default=None, description="可选：限定检测指定 BV 号（支持逗号分隔）")
+    page: Optional[int] = Field(default=None, ge=1, description="可选：限定指定分 P")
+    up_name: Optional[str] = Field(default=None, description="可选：限定主播简称")
+    date_from: Optional[str] = Field(default=None, description="可选：起始日期 YYYY-MM-DD")
+    date_to: Optional[str] = Field(default=None, description="可选：截止日期 YYYY-MM-DD")
+    days: int = Field(default=0, ge=0, le=3650, description="快捷限定最近 N 天内（0=全量历史）")
+    limit: int = Field(default=0, ge=0, le=5000, description="最多检测分 P 数（0=全部）")
+    delay: Optional[float] = Field(default=None, ge=0.0, le=10.0, description="可选：覆盖请求间隔秒数")
+    dry_run: bool = Field(default=False, description="仅检测预览哪些分 P 有新官方字幕，不覆盖数据库")
+    include_hidden: bool = Field(default=False, description="是否包含已软隐藏的分 P")
+    auto_tag_scenes: bool = Field(default=True, description="覆盖后对 unknown 场次自动场景初筛")
 
 
 def _normalize_cookie_input(raw: str) -> str:
@@ -1377,6 +1399,157 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                     stopped += 1
         if stopped:
             _archive_log(f"已安全停止归档同步任务（已入库场次与已修改标签全部保留，随时可续跑）。")
+        return {"stopped": stopped}
+
+    # ── 检测过往无字幕 / ASR 分 P 是否已有 B 站官方字幕并覆盖 ──
+    official_sub_lock = threading.Lock()
+    official_sub_stop_box: List[threading.Event] = []
+    official_sub_state: Dict[str, Any] = {
+        "running": False,
+        "dry_run": False,
+        "scope": "all",
+        "logs": [],
+        "last_summary": "",
+        "last_error": "",
+        "last_finished_at": None,
+        "last_upgraded_items": [],
+        "last_upgraded_bvids": [],
+    }
+
+    def _official_sub_log(msg: str) -> None:
+        ts = time.strftime("%H:%M:%S")
+        with official_sub_lock:
+            official_sub_state["logs"].append(f"[{ts}] {msg}")
+            if len(official_sub_state["logs"]) > 500:
+                official_sub_state["logs"] = official_sub_state["logs"][-500:]
+
+    @router.get(
+        "/official-subtitles/status",
+        summary="查看过往无字幕 / ASR 分 P 候选统计与官方字幕覆盖任务实时进度",
+    )
+    def api_official_subtitles_status(
+        include_hidden: bool = Query(default=False, description="是否统计已软隐藏分 P"),
+    ) -> Dict[str, Any]:
+        stats = get_official_subtitle_upgrade_stats(db, include_hidden=include_hidden)
+        with official_sub_lock:
+            job_copy = dict(official_sub_state)
+        return {"stats": stats, "job": job_copy}
+
+    @router.post(
+        "/official-subtitles/start",
+        summary="后台检测过往无字幕 / ASR 分 P 是否有新生成的 B 站官方字幕，有则用官方字幕覆盖 ASR",
+    )
+    def api_official_subtitles_start(body: OfficialSubtitleCheckRequest) -> Dict[str, Any]:
+        if body.scope not in VALID_OFFICIAL_SUB_SCOPES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"无效 scope={body.scope!r}，可选值: {VALID_OFFICIAL_SUB_SCOPES}",
+            )
+        if body.bvid and body.bvid.strip():
+            if not parse_bvid_inputs(body.bvid):
+                raise HTTPException(
+                    status_code=400,
+                    detail="未从限定 BV 输入中识别出有效 BV 号，请检查格式",
+                )
+        for field_name, val in (("date_from", body.date_from), ("date_to", body.date_to)):
+            if val and val.strip():
+                import re as _re
+                if not _re.match(r"^\d{4}-\d{2}-\d{2}$", val.strip()):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"{field_name} 格式无效，请使用 YYYY-MM-DD",
+                    )
+
+        stop_ev = threading.Event()
+        with official_sub_lock:
+            if official_sub_state["running"]:
+                raise HTTPException(status_code=409, detail="当前已有官方字幕检测任务正在运行，请稍候")
+            official_sub_stop_box.clear()
+            official_sub_stop_box.append(stop_ev)
+            official_sub_state["running"] = True
+            official_sub_state["dry_run"] = bool(body.dry_run)
+            official_sub_state["scope"] = body.scope
+            official_sub_state["logs"] = []
+            official_sub_state["last_summary"] = ""
+            official_sub_state["last_error"] = ""
+            official_sub_state["last_upgraded_items"] = []
+            official_sub_state["last_upgraded_bvids"] = []
+
+        def _worker() -> None:
+            try:
+                cfg = load_config(db_path=db.db_path)
+                eff_limit = None if body.limit == 0 else body.limit
+                eff_days = body.days if body.days > 0 else None
+                res = upgrade_asr_with_official_subtitles(
+                    db,
+                    cfg,
+                    scope=body.scope,
+                    bvid=body.bvid,
+                    page=body.page,
+                    up_name=body.up_name,
+                    date_from=body.date_from,
+                    date_to=body.date_to,
+                    days=eff_days,
+                    limit=eff_limit,
+                    include_hidden=body.include_hidden,
+                    dry_run=body.dry_run,
+                    auto_tag_scenes=body.auto_tag_scenes,
+                    delay=body.delay,
+                    progress_cb=_official_sub_log,
+                    stop_event=stop_ev,
+                )
+                if body.dry_run:
+                    summary_txt = (
+                        f"预览完成：检测 {res.checked}/{res.candidates} 个分P，"
+                        f"发现 {res.found_official} 个已有 B 站官方字幕，"
+                        f"仍无字幕 {res.still_no_subtitle}，失败 {res.failed}"
+                    )
+                else:
+                    vp_part = (
+                        f"，重置声纹待重标 {res.voiceprint_reset_parts} 个"
+                        if res.voiceprint_reset_parts > 0
+                        else ""
+                    )
+                    summary_txt = (
+                        f"检测 {res.checked}/{res.candidates} 个分P："
+                        f"覆盖 ASR {res.upgraded_from_asr} 个，补齐无字幕 {res.filled_from_empty} 个，"
+                        f"写入 {res.new_lines_inserted:,} 条官方字幕{vp_part}，"
+                        f"仍无字幕 {res.still_no_subtitle}，失败 {res.failed}"
+                    )
+                if res.stopped_early:
+                    summary_txt = "[已提前停止] " + summary_txt
+                with official_sub_lock:
+                    official_sub_state["last_summary"] = summary_txt
+                    official_sub_state["last_upgraded_items"] = res.upgraded_items[:200]
+                    official_sub_state["last_upgraded_bvids"] = list(res.upgraded_bvids)
+            except Exception as exc:
+                err_msg = str(exc).strip() or repr(exc)
+                _official_sub_log(f"❌ 官方字幕检测失败：{err_msg}")
+                with official_sub_lock:
+                    official_sub_state["last_error"] = err_msg
+                    official_sub_state["last_summary"] = f"失败：{err_msg}"
+            finally:
+                with official_sub_lock:
+                    official_sub_stop_box.clear()
+                    official_sub_state["running"] = False
+                    official_sub_state["last_finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return {"started": True, "scope": body.scope, "dry_run": body.dry_run}
+
+    @router.post(
+        "/official-subtitles/stop",
+        summary="安全停止运行中的官方字幕检测/覆盖任务",
+    )
+    def api_official_subtitles_stop() -> Dict[str, Any]:
+        stopped = 0
+        with official_sub_lock:
+            for ev in official_sub_stop_box:
+                if not ev.is_set():
+                    ev.set()
+                    stopped += 1
+        if stopped:
+            _official_sub_log("已发送停止信号，将在当前分 P 处理完成后安全停止（已覆盖分 P 全部保留）。")
         return {"stopped": stopped}
 
     return router
