@@ -774,7 +774,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         with cloud_lock:
             return dict(cloud_state)
 
-    @router.get("/cloud/hot-searches", summary="仅本地后台可见：查看线上云端或本地的真实热搜排行榜")
+    @router.get("/cloud/hot-searches", summary="查看线上云端或本地的检索热词统计（仅本地后台可见）")
     def api_admin_hot_searches(
         source: str = Query(default="cloud", pattern="^(cloud|local)$"),
         period: str = Query(default="7d", pattern="^(today|7d|all)$"),
