@@ -91,8 +91,12 @@ def export_delta(
     out_path: str | Path,
     *,
     include_deletes: bool = True,
+    max_parts: int = 0,
 ) -> Dict[str, Any]:
-    """对比本地库与云端清单，导出新增/变动分 P 及本地已删除分 P 到 gzip JSON 补丁包."""
+    """对比本地库与云端清单，导出新增/变动分 P 及本地已删除分 P 到 gzip JSON 补丁包.
+
+    max_parts > 0 时分批导出（防止全库批量纠错/清洗后单包 JSON 过大导致低配云主机反序列化 OOM）。
+    """
     local_manifest = build_manifest(db)
     changed_keys: List[Tuple[str, int]] = []
     new_parts = 0
@@ -120,13 +124,20 @@ def export_delta(
             deleted_keys = sorted(raw_deleted)
 
     changed_keys.sort()
+    total_changed = len(changed_keys)
+    batch_limit = int(max_parts) if max_parts and int(max_parts) > 0 else 0
+    batch_keys = changed_keys[:batch_limit] if batch_limit > 0 else changed_keys
+    parts_remaining = max(0, total_changed - len(batch_keys))
+    # 分批模式下在最后一个批次附带删除清单，避免在多批循环中重复下发或提前触发删除
+    batch_deleted_keys = deleted_keys if parts_remaining == 0 else []
+
     parts_payload: List[Dict[str, Any]] = []
     total_subtitles = 0
 
-    if changed_keys:
+    if batch_keys:
         cols_sql = ", ".join(VIDEO_COLS)
         with db.session() as conn:
-            for bvid, page in changed_keys:
+            for bvid, page in batch_keys:
                 vrow = conn.execute(
                     f"SELECT {cols_sql} FROM videos WHERE bvid = ? AND page = ?",
                     (bvid, page),
@@ -166,7 +177,7 @@ def export_delta(
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    deleted_payload = [[bvid, page] for bvid, page in deleted_keys]
+    deleted_payload = [[bvid, page] for bvid, page in batch_deleted_keys]
     payload = {
         "version": 1,
         "exported_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -187,9 +198,12 @@ def export_delta(
         "local_parts": len(local_manifest),
         "remote_parts": len(remote_manifest),
         "parts_changed": len(parts_payload),
+        "parts_total_changed": total_changed,
+        "parts_remaining": parts_remaining,
         "parts_new": new_parts,
         "parts_updated": updated_parts,
         "parts_deleted": len(deleted_payload),
+        "parts_total_deleted": len(deleted_keys),
         "subtitles_exported": total_subtitles,
         "delta_size_kb": size_kb,
     }

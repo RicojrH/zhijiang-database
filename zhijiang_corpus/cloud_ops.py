@@ -697,46 +697,73 @@ def sync_database_to_cloud(
             log_cb("拉取云端最新代码 (git pull --ff-only origin main)...")
             _pull_remote_code(client, app_dir, log_cb)
 
-        code, out, err = _exec_remote(
-            client,
-            f"set -e; cd {app_dir}; .venv/bin/python run.py sync-manifest",
-            timeout=120,
-        )
-        if code != 0:
-            raise RuntimeError(f"拉取云端清单失败: {err or out}")
-        remote_manifest = json.loads(out.strip()) if out.strip() else {}
-
-        exp = export_delta(db, remote_manifest, delta_file)
-        parts_deleted_exp = int(exp.get("parts_deleted", 0))
-        has_delta = int(exp["parts_changed"]) > 0 or parts_deleted_exp > 0
-        log_cb(
-            f"字幕差异比对完成：本地 {exp['local_parts']} / 云端 {exp['remote_parts']} | "
-            f"需同步 {exp['parts_changed']} 个分P（新增 {exp['parts_new']}，更新 {exp['parts_updated']}，删除 {parts_deleted_exp}）| "
-            f"字幕 {exp['subtitles_exported']:,} 条 | 补丁 {exp['delta_size_kb']} KB"
-        )
-
         # 完整一键更新同时准备人工锁定场景标签补丁（确保标签/锁定状态 100% 一致）
         tags_exp = export_scene_tags(db, tags_file, only_locked=True) if run_ingest else None
 
-        sftp = client.open_sftp()
-        try:
-            if (run_ingest or also_publish_announcements) and ANNOUNCEMENTS_PATH.exists():
+        if (run_ingest or also_publish_announcements) and ANNOUNCEMENTS_PATH.exists():
+            sftp_ann = client.open_sftp()
+            try:
                 log_cb("同步本地 config/announcements.json 到云端...")
-                sftp.put(str(ANNOUNCEMENTS_PATH), posixpath.join(app_dir, "config", "announcements.json"))
+                sftp_ann.put(str(ANNOUNCEMENTS_PATH), posixpath.join(app_dir, "config", "announcements.json"))
+            finally:
+                sftp_ann.close()
 
-            apply_info: Dict[str, Any] = {"parts_applied": 0, "parts_deleted": 0, "subtitles_inserted": 0}
-            if has_delta:
-                remote_delta = "/tmp/zhijiang_delta.json.gz"
-                log_cb(f"正在通过 SFTP 上传增量字幕补丁 ({exp['delta_size_kb']} KB)...")
-                sftp.put(str(delta_file), remote_delta)
-            if run_ingest and tags_exp and int(tags_exp.get("parts_exported", 0)) > 0:
+        if run_ingest and tags_exp and int(tags_exp.get("parts_exported", 0)) > 0:
+            sftp_tag = client.open_sftp()
+            try:
                 log_cb(f"正在上传人工锁定场景标签补丁 ({tags_exp['patch_size_kb']} KB)...")
-                sftp.put(str(tags_file), "/tmp/zhijiang_full_tags.json.gz")
-        finally:
-            sftp.close()
+                sftp_tag.put(str(tags_file), "/tmp/zhijiang_full_tags.json.gz")
+            finally:
+                sftp_tag.close()
 
-        if has_delta:
-            log_cb("正在云端热合并字幕入库并增量更新 FTS5 索引...")
+        # 分批差量导出与热合并（每批最多 200 个分P，防止全库批量纠错/清洗后单包 JSON 在低配云主机反序列化 OOM）
+        delta_chunk_limit = 200
+        batch_round = 0
+        total_parts_applied = 0
+        total_parts_deleted = 0
+        total_subs_inserted = 0
+        exp: Dict[str, Any] = {}
+
+        while True:
+            batch_round += 1
+            code, out, err = _exec_remote(
+                client,
+                f"set -e; cd {app_dir}; .venv/bin/python run.py sync-manifest",
+                timeout=120,
+            )
+            if code != 0:
+                raise RuntimeError(f"拉取云端清单失败: {err or out}")
+            remote_manifest = json.loads(out.strip()) if out.strip() else {}
+
+            exp = export_delta(db, remote_manifest, delta_file, max_parts=delta_chunk_limit)
+            parts_deleted_exp = int(exp.get("parts_deleted", 0))
+            parts_remaining = int(exp.get("parts_remaining", 0))
+            has_delta = int(exp["parts_changed"]) > 0 or parts_deleted_exp > 0
+
+            if batch_round == 1:
+                log_cb(
+                    f"字幕差异比对完成：本地 {exp['local_parts']} / 云端 {exp['remote_parts']} | "
+                    f"共需同步 {exp.get('parts_total_changed', exp['parts_changed'])} 个分P（新增 {exp['parts_new']}，更新 {exp['parts_updated']}，删除 {exp.get('parts_total_deleted', parts_deleted_exp)}）"
+                )
+
+            if not has_delta:
+                if batch_round == 1:
+                    log_cb("✅ 云端字幕库已与本地 100% 一致，无需上传字幕补丁。")
+                break
+
+            batch_tag = f"（第 {batch_round} 批，剩余 {parts_remaining} 分P）" if (batch_round > 1 or parts_remaining > 0) else ""
+            log_cb(
+                f"正在通过 SFTP 上传增量字幕补丁{batch_tag}：{exp['parts_changed']} 分P / "
+                f"{exp['subtitles_exported']:,} 条字幕 ({exp['delta_size_kb']} KB)..."
+            )
+            remote_delta = "/tmp/zhijiang_delta.json.gz"
+            sftp_d = client.open_sftp()
+            try:
+                sftp_d.put(str(delta_file), remote_delta)
+            finally:
+                sftp_d.close()
+
+            log_cb(f"正在云端热合并字幕入库并增量更新 FTS5 索引{batch_tag}...")
             code, out, err = _exec_remote(
                 client,
                 f"set -e; cd {app_dir}; .venv/bin/python run.py apply-delta /tmp/zhijiang_delta.json.gz && rm -f /tmp/zhijiang_delta.json.gz",
@@ -744,14 +771,25 @@ def sync_database_to_cloud(
             )
             if code != 0:
                 raise RuntimeError(f"云端热合并失败: {err or out}")
-            apply_info = json.loads(out.strip())
-            del_note = f"，删除 {apply_info.get('parts_deleted', 0)} 个分P" if apply_info.get("parts_deleted") else ""
+            cur_apply = json.loads(out.strip())
+            total_parts_applied += int(cur_apply.get("parts_applied", 0))
+            total_parts_deleted += int(cur_apply.get("parts_deleted", 0))
+            total_subs_inserted += int(cur_apply.get("subtitles_inserted", 0))
+
+            if parts_remaining <= 0:
+                break
+
+        apply_info: Dict[str, Any] = {
+            "parts_applied": total_parts_applied,
+            "parts_deleted": total_parts_deleted,
+            "subtitles_inserted": total_subs_inserted,
+        }
+        if total_parts_applied > 0 or total_parts_deleted > 0:
+            del_note = f"，删除 {total_parts_deleted} 个分P" if total_parts_deleted else ""
             log_cb(
-                f"✅ 字幕增量写入完成：{apply_info.get('parts_applied', 0)} 个分P / "
-                f"{apply_info.get('subtitles_inserted', 0):,} 条字幕{del_note}。"
+                f"✅ 字幕增量写入完成：{total_parts_applied} 个分P / "
+                f"{total_subs_inserted:,} 条字幕{del_note}。"
             )
-        else:
-            log_cb("✅ 云端字幕库已与本地 100% 一致，无需上传字幕补丁。")
 
         if run_ingest:
             if tags_exp and int(tags_exp.get("parts_exported", 0)) > 0:

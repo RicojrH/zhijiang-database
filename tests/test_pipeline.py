@@ -683,8 +683,8 @@ def test_asr_backfill_helpers(tmp_path: Path) -> None:
 
 def test_domain_normalization_and_fuzzy_search(tmp_path: Path) -> None:
     # 1. Tier 1 & Tier 2 纠错与排除保护校验
-    assert apply_domain_corrections("欢迎 a sou 和佳然、欣怡、奶麒麟、顶晚人、星球仪！") == (
-        "欢迎 A-SOUL 和嘉然、心宜、奶淇琳、顶碗人、心球仪！"
+    assert apply_domain_corrections("欢迎 a sou 和佳然、欣怡、奶麒麟、奶淇淋、顶晚人、星球仪！") == (
+        "欢迎 A-SOUL 和嘉然、心宜、奶淇琳、奶淇琳、顶碗人、心球仪！"
     )
     # 保留 小海螺 / 小螺，排除 斯诺克 / 家乐福 / 不是心仪 / 心仪的 / 一心一意 / 小心一点
     assert apply_domain_corrections("欢迎小海螺和小螺，我喜欢打斯诺克，也喜欢斯诺！") == (
@@ -703,10 +703,50 @@ def test_domain_normalization_and_fuzzy_search(tmp_path: Path) -> None:
     assert apply_domain_corrections("我是一宝", up_name="心宜") == "我是宜宝"
     assert apply_domain_corrections("我是一宝", up_name="嘉然") == "我是一宝"
 
-    # 2. 同音模糊查询表达式校验
+    # 1b. v1.1 扩充词表与护栏保护校验
+    assert apply_domain_corrections("怡宝说然然不加好友", up_name="嘉然", pub_date="2026-11-21") == "宜宝说然然不加好友"
+    assert apply_domain_corrections("口渴买一瓶怡宝矿泉水喝怡宝", up_name="心宜", pub_date="2026-11-21") == "口渴买一瓶怡宝矿泉水喝怡宝"
+    assert apply_domain_corrections("2022年喝怡宝不算宜宝", up_name="嘉然", pub_date="2022-06-01") == "2022年喝怡宝不算宜宝"
+    assert apply_domain_corrections("冉冉升起，但冉冉和染笔、燃比都很可爱，冉冉比地球大") == (
+        "冉冉升起，但然然和然比、然比都很可爱，然然比地球大"
+    )
+    assert apply_domain_corrections("婉婉道来，婉婉和碗笔还有奈宝一起吃玉米爸爸") == (
+        "婉婉道来，晚晚和晚比还有乃宝一起吃玉米粑粑"
+    )
+    assert apply_domain_corrections("我是夹心糖，不是水果夹心糖果", up_name="嘉然") == "我是嘉心糖，不是水果夹心糖果"
+    assert apply_domain_corrections("星球一呼叫，但不是这颗星球一同诞生", up_name="心宜") == "心球仪呼叫，但不是这颗星球一同诞生"
+    assert apply_domain_corrections("hi小洛，我不是小洛克也不是小洛可可", up_name="思诺") == "hi小诺，我不是小洛克也不是小洛可可"
+
+    # 2. 同音模糊查询 + 中阿数词双向模糊扩展 + 规则文件热重载校验
+    from zhijiang_corpus.normalizer import expand_numeral_variants, load_rules
+
     expr, expanded = build_fuzzy_fts_query("小海诺", fuzzy=True)
     assert '"小 海 诺"' in expr and '"小 海 螺"' in expr and '"小 螺"' in expr
     assert "小海诺" in expanded
+
+    assert "百分之三十九" in expand_numeral_variants("39%")
+    assert "39%" in expand_numeral_variants("百分之三十九")
+    assert "十二点" in expand_numeral_variants("12点")
+    assert "12点" in expand_numeral_variants("十二点")
+    assert "两点" in expand_numeral_variants("2点")
+    assert "2点" in expand_numeral_variants("两点")
+    assert "二零二六年" in expand_numeral_variants("2026年")
+    assert "1周年" in expand_numeral_variants("一周年")
+    assert expand_numeral_variants("一心一意") == ["一心一意"]
+    assert expand_numeral_variants("二创") == ["二创"]
+
+    # 校验 correction_rules.json 修改后自动按 mtime/size 热重载（无需 cache_clear）
+    tmp_rules = tmp_path / "hot_rules.json"
+    tmp_rules.write_text(
+        json.dumps({"replace_rules": [], "fuzzy_groups": [["甲词", "乙词"]]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    assert "乙词" in load_rules(tmp_rules).fuzzy_lookup.get("甲词", ())
+    tmp_rules.write_text(
+        json.dumps({"replace_rules": [], "fuzzy_groups": [["甲词", "乙词", "丙词"]]}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    assert "丙词" in load_rules(tmp_rules).fuzzy_lookup.get("甲词", ())
 
     # 3. 存量批量修复 + 模糊搜索端到端校验
     db_file = tmp_path / "norm.db"
@@ -719,6 +759,7 @@ def test_domain_normalization_and_fuzzy_search(tmp_path: Path) -> None:
         [
             SubtitleRow(up_name="心宜", bvid="BV1NORM00001", page=1, pub_date="2026-01-01", start_sec=1.0, end_sec=3.0, content="欣怡和斯诺欢迎奶麒麟和小海螺"),
             SubtitleRow(up_name="心宜", bvid="BV1NORM00001", page=1, pub_date="2026-01-01", start_sec=4.0, end_sec=6.0, content="心宜不是心仪哦"),
+            SubtitleRow(up_name="心宜", bvid="BV1NORM00001", page=1, pub_date="2026-01-01", start_sec=7.0, end_sec=9.0, content="进度达到百分之三十九，晚上12点下播"),
         ],
     )
     # 模拟历史遗留未清洗入库后执行批量修复
@@ -736,6 +777,10 @@ def test_domain_normalization_and_fuzzy_search(tmp_path: Path) -> None:
     # 搜 思诺 能搜到被修复后的 斯诺 -> 思诺
     r_sinuo = svc.search(SearchQuery(q="思诺", fuzzy=False))
     assert r_sinuo["pagination"]["total"] == 1
+    # 中阿数词双向模糊检索端到端校验
+    assert svc.search(SearchQuery(q="39%", fuzzy=True))["pagination"]["total"] == 1
+    assert svc.search(SearchQuery(q="十二点", fuzzy=True))["pagination"]["total"] == 1
+    assert svc.search(SearchQuery(q="十二点", fuzzy=False))["pagination"]["total"] == 0
 
 
 def test_incremental_delta_sync_and_live_stats(tmp_path: Path) -> None:
@@ -793,6 +838,37 @@ def test_incremental_delta_sync_and_live_stats(tmp_path: Path) -> None:
     # 4. 再次导出增量应为 0 变动
     exp2 = export_delta(local_db, build_manifest(cloud_db), delta_file)
     assert exp2["parts_changed"] == 0
+
+    # 5. 分批差量导出（max_parts=1）保护校验：多场更新 + 删除分批同步不遗漏、不提前删
+    v_b1 = VideoRecord(bvid="BV1CHUNK0001", page=1, up_name="嘉然", pub_date="2026-11-29", subtitle_status="ok", scene_type="solo")
+    v_b2 = VideoRecord(bvid="BV1CHUNK0002", page=1, up_name="贝拉", pub_date="2026-11-30", subtitle_status="ok", scene_type="solo")
+    local_db.save_video_and_subtitles(
+        v_b1, [SubtitleRow(up_name="嘉然", bvid="BV1CHUNK0001", page=1, pub_date="2026-11-29", start_sec=1.0, end_sec=3.0, content="分批同步第一场")]
+    )
+    local_db.save_video_and_subtitles(
+        v_b2, [SubtitleRow(up_name="贝拉", bvid="BV1CHUNK0002", page=1, pub_date="2026-11-30", start_sec=1.0, end_sec=3.0, content="分批同步第二场")]
+    )
+    local_db.delete_video("BV1SYNC00001", page=1)
+
+    chunk_file = tmp_path / "chunk_delta.json.gz"
+    c1 = export_delta(local_db, build_manifest(cloud_db), chunk_file, max_parts=1)
+    assert c1["parts_changed"] == 1
+    assert c1["parts_total_changed"] == 2
+    assert c1["parts_remaining"] == 1
+    assert c1["parts_deleted"] == 0
+    assert c1["parts_total_deleted"] == 1
+    apply_delta(cloud_db, chunk_file)
+    assert cloud_db.get_video("BV1SYNC00001", 1) is not None  # 最后一批才下发删除
+
+    c2 = export_delta(local_db, build_manifest(cloud_db), chunk_file, max_parts=1)
+    assert c2["parts_changed"] == 1
+    assert c2["parts_remaining"] == 0
+    assert c2["parts_deleted"] == 1
+    apply_delta(cloud_db, chunk_file)
+    assert cloud_db.get_video("BV1CHUNK0001", 1) is not None
+    assert cloud_db.get_video("BV1CHUNK0002", 1) is not None
+    assert cloud_db.get_video("BV1SYNC00001", 1) is None
+    assert export_delta(local_db, build_manifest(cloud_db), chunk_file, max_parts=1)["parts_changed"] == 0
 
 
 def test_room_and_speaker_independent_search(tmp_path: Path) -> None:
@@ -1110,11 +1186,39 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     assert "奶淇琳" in items[0].content
     assert fake_qwen.calls and fake_qwen.calls[0]["language"] == ["Chinese"]
 
-    # 4b. Qwen3 Context 复读幻觉拦截校验（防误杀正常口语 + 整块拦截复读）
+    # 4b. Qwen3 动态按成员热词 + 歌回自适应语种 + 加权均衡切句 + Context 复读拦截校验
+    from zhijiang_corpus.asr_backfill import (
+        _destretch_token_span,
+        _weighted_text_len,
+        pick_qwen3_language_for_title,
+    )
+
     built_ctx = qwen_engine.build_prompt(up_name="贝拉", title="【直播回放】【突击】测试标题")
     assert "当前主播：" not in built_ctx
     assert "标题：" not in built_ctx
-    assert "嘉心糖" in built_ctx
+    assert "贝极星" in built_ctx
+    assert "小海诺" not in built_ctx
+    assert "心球仪" not in built_ctx
+
+    duo_ctx = qwen_engine.build_prompt(up_name="贝拉", title="【双播】和然比一起玩游戏")
+    assert "贝极星" in duo_ctx and "嘉心糖" in duo_ctx
+
+    grp_ctx = qwen_engine.build_prompt(up_name="贝拉", title="A-SOUL五周年团播")
+    assert "小海诺" in grp_ctx and "嘉心糖" in grp_ctx
+
+    assert pick_qwen3_language_for_title("【直播回放】周五杂谈", "") == "zh"
+    assert pick_qwen3_language_for_title("【直播回放】春日歌回弹唱", "") is None
+    assert pick_qwen3_language_for_title("【直播回放】周五晚间", "英语KTV翻唱") is None
+
+    # 中英加权长度：英文短句不再按 22 个 ASCII 字符过早切碎
+    en_line = "Hello everyone welcome to the live stream"
+    assert _weighted_text_len(en_line) < 22.0
+    en_pieces = _split_text_proportionally(0.0, 4.0, en_line, max_chars=22)
+    assert len(en_pieces) == 1 and en_pieces[0][2] == en_line
+
+    # ForcedAligner 首字在静音区被拉长到 8 秒时自动收紧去拉伸
+    ds, de = _destretch_token_span([(0.0, 8.2), (8.2, 8.4), (8.4, 8.6)])
+    assert ds >= 7.5 and de == pytest.approx(8.6, abs=0.05)
 
     assert _is_qwen3_context_echo(
         "嘉人、贝拉、乃琳、向晚、心宜、思诺、珈乐、A-SOUL、枝江、枝江娱乐、枝江大学、小心思、嘉心糖、顶碗人、贝极星、奶淇琳、小海诺、心球仪、小作文、二创计画；当前主播：贝拉；标题：【直播回放】",

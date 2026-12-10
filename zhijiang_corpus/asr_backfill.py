@@ -18,6 +18,7 @@ import difflib
 import gc
 import importlib.util
 import logging
+import math
 import os
 import queue
 import re
@@ -83,6 +84,31 @@ DEFAULT_ZHIJIANG_QWEN3_CONTEXT = (
     "嘉然、贝拉、乃琳、向晚、心宜、思诺、珈乐、A-SOUL、枝江、枝江娱乐、枝江大学、"
     "小心思、嘉心糖、顶碗人、贝极星、奶淇琳、小海诺、心球仪、小作文、二创计划"
 )
+
+BASE_ZHIJIANG_QWEN3_CONTEXT = (
+    "A-SOUL、枝江、枝江娱乐、枝江大学、嘉然、贝拉、乃琳、向晚、心宜、思诺、珈乐、小作文、二创计划"
+)
+
+MEMBER_QWEN3_CONTEXT: Dict[str, Tuple[str, ...]] = {
+    "嘉然": ("嘉然", "然然", "然比", "嘉心糖", "小嘉然"),
+    "贝拉": ("贝拉", "拉姐", "贝极星", "小贝拉"),
+    "乃琳": ("乃琳", "乃宝", "奶淇琳", "琳琳"),
+    "向晚": ("向晚", "晚晚", "晚比", "顶碗人"),
+    "心宜": ("心宜", "小宜", "宜宝", "心球仪", "小心思"),
+    "思诺": ("思诺", "小诺", "小海诺", "小心思"),
+}
+
+_GROUP_CONTEXT_TITLE_RE = re.compile(
+    r"团播|周年|生日会|嘉年华|演唱会|全员|大联欢|茶话会|游戏夜|夜谈会|四周年|五周年|六周年",
+    re.IGNORECASE,
+)
+
+_MULTILINGUAL_TITLE_RE = re.compile(
+    r"歌回|弹唱|唱歌|点歌|KTV|英文|英语|外语|日语|日文|韩语|韩文|粤语|翻唱|唱见|演唱会|音乐会|声乐",
+    re.IGNORECASE,
+)
+
+_LEADING_WEAK_PUNCT_RE = re.compile(r"^[，,、；;：:]+")
 
 _HALLUCINATION_SUBSTRINGS = (
     "以下是B站虚拟偶像",
@@ -348,43 +374,229 @@ def _sanitize_asr_text(text: str) -> str:
     return cleaned
 
 
+def _weighted_text_len(text: str) -> float:
+    """按视觉/语速加权计长：中日韩及全角字符计 1.0，ASCII 字符计 0.45，避免英文短句被过早截断."""
+    w = 0.0
+    for ch in text:
+        w += 0.45 if ord(ch) < 128 else 1.0
+    return w
+
+
+def _partition_clauses_balanced(clauses: List[str], max_weight: float) -> List[str]:
+    """将按弱标点拆开的短子句均衡合并，避免贪心切出「23字 + 3字」残尾巴."""
+    if not clauses:
+        return []
+    weights = [_weighted_text_len(c) for c in clauses]
+    total_w = sum(weights)
+    if total_w <= max_weight:
+        return ["".join(clauses)]
+
+    k = max(2, int(math.ceil(total_w / max_weight)))
+    out: List[str] = []
+    idx = 0
+    n = len(clauses)
+    rem_w = total_w
+    rem_k = k
+
+    while idx < n:
+        if rem_k <= 1 or rem_w <= max_weight:
+            out.append("".join(clauses[idx:]))
+            break
+
+        target = rem_w / rem_k
+        acc_w = 0.0
+        best_end = idx + 1
+        best_diff = float("inf")
+        j = idx
+        while j < n:
+            next_w = acc_w + weights[j]
+            if j > idx and next_w > max_weight:
+                break
+            acc_w = next_w
+            diff = abs(acc_w - target)
+            if diff <= best_diff:
+                best_diff = diff
+                best_end = j + 1
+            if acc_w >= target and (j + 1) < n:
+                break
+            j += 1
+
+        out.append("".join(clauses[idx:best_end]))
+        rem_w -= sum(weights[idx:best_end])
+        rem_k = max(1, rem_k - 1)
+        idx = best_end
+
+    return out
+
+
+def _destretch_token_span(
+    spans: Sequence[Tuple[float, float]],
+    *,
+    max_single_sec: float = 1.2,
+    cluster_gap_sec: float = 0.85,
+) -> Tuple[float, float]:
+    """修剪 ForcedAligner 在大片背景音/静音下将短句首尾字异常拉伸到数秒的时间戳."""
+    cleaned: List[Tuple[float, float]] = []
+    k = len(spans)
+    for i, (s, e) in enumerate(spans):
+        if e < s:
+            e = s
+        if (e - s) > max_single_sec:
+            if k == 1:
+                mid = 0.5 * (s + e)
+                s, e = max(s, mid - 0.6), min(e, mid + 0.6)
+            elif i == 0:
+                s = max(s, e - 0.55)
+            elif i == k - 1:
+                e = min(e, s + 0.55)
+            else:
+                mid = 0.5 * (s + e)
+                s, e = max(s, mid - 0.45), min(e, mid + 0.45)
+        cleaned.append((s, e))
+
+    raw_s = cleaned[0][0]
+    raw_e = cleaned[-1][1]
+    max_reasonable_dur = max(3.0, k * 0.75)
+    if (raw_e - raw_s) <= max_reasonable_dur:
+        return raw_s, raw_e
+
+    clusters: List[List[Tuple[float, float]]] = [[cleaned[0]]]
+    for item in cleaned[1:]:
+        if (item[0] - clusters[-1][-1][1]) <= cluster_gap_sec:
+            clusters[-1].append(item)
+        else:
+            clusters.append([item])
+
+    if len(clusters) > 1:
+        best_cluster = max(
+            clusters,
+            key=lambda cl: (len(cl), -(cl[-1][1] - cl[0][0])),
+        )
+        raw_s = best_cluster[0][0]
+        raw_e = best_cluster[-1][1]
+
+    hard_cap = max(3.8, k * 1.0)
+    if (raw_e - raw_s) > hard_cap:
+        mid = 0.5 * (raw_s + raw_e)
+        raw_s = max(raw_s, mid - 0.5 * hard_cap)
+        raw_e = min(raw_e, mid + 0.5 * hard_cap)
+    return raw_s, max(raw_e, raw_s + 0.25)
+
+
+def build_qwen3_member_context(up_name: str = "", title: str = "") -> str:
+    """按当前主播与标题动态裁剪 Qwen3 热词 Context（降低不相关粉丝名引发的串词/复读泄露）."""
+    up = (up_name or "").strip()
+    t = (title or "").strip()
+    if not up or up not in MEMBER_QWEN3_CONTEXT or _GROUP_CONTEXT_TITLE_RE.search(t):
+        return DEFAULT_ZHIJIANG_QWEN3_CONTEXT
+
+    terms: List[str] = []
+    seen: set[str] = set()
+
+    def _add(tok: str) -> None:
+        tok = tok.strip()
+        if tok and tok not in seen:
+            seen.add(tok)
+            terms.append(tok)
+
+    # 1) 优先置入当前主播热词（姓名/昵称/粉丝名）
+    for tok in MEMBER_QWEN3_CONTEXT[up]:
+        _add(tok)
+
+    # 2) 若标题提及联动/双播搭档，一并补入搭档昵称与粉丝名
+    if t:
+        for member, m_terms in MEMBER_QWEN3_CONTEXT.items():
+            if member == up:
+                continue
+            if any(alias in t for alias in m_terms):
+                for tok in m_terms:
+                    _add(tok)
+
+    # 3) 补齐共享基础词表（品牌 + 全体成员名 + 高频社区词）
+    for tok in BASE_ZHIJIANG_QWEN3_CONTEXT.split("、"):
+        _add(tok)
+
+    return "、".join(terms)
+
+
+def pick_qwen3_language_for_title(
+    title: str = "",
+    part_title: str = "",
+    default_language: Optional[str] = "zh",
+) -> Optional[str]:
+    """歌回/外语/粤语/翻唱场次自动切换为多语种自适应识别，其余回放默认锁定中文."""
+    if default_language is None:
+        return None
+    low = str(default_language).strip().lower()
+    if not low or low == "auto":
+        return None
+    if _MULTILINGUAL_TITLE_RE.search(f"{title or ''} {part_title or ''}"):
+        return None
+    return default_language
+
+
 def _split_long_unpunctuated(piece: str, max_chars: int = 22) -> List[str]:
-    """对缺乏标点的中文口语长串按自然语意词边界/字长进行软断句，不截断英文单词."""
-    s = piece.strip()
-    if len(s) <= max_chars:
+    """对缺乏标点的中文口语长串按视觉权重与自然语意词边界做均衡软断句，不截断英文单词."""
+    s = _LEADING_WEAK_PUNCT_RE.sub("", piece.strip()).strip()
+    max_w = float(max_chars)
+    if _weighted_text_len(s) <= max_w:
         return [s] if s else []
 
     out: List[str] = []
-    while len(s) > max_chars:
-        # 1) 优先在 [10, max_chars] 区间找中文口语连接词起点
+    while _weighted_text_len(s) > max_w:
+        total_w = _weighted_text_len(s)
+        target_half = total_w / max(2, int(math.ceil(total_w / max_w)))
+
+        # 1) 优先找最接近均衡中点且在 [6.0, max_w] 区间内的口语连接词起点
         cut = -1
+        best_diff = float("inf")
         for m in _CLAUSE_HINT_RE.finditer(s):
             pos = m.start()
-            if 10 <= pos <= max_chars:
-                cut = pos
-            elif pos > max_chars:
+            hw = _weighted_text_len(s[:pos])
+            if 6.0 <= hw <= max_w:
+                diff = abs(hw - target_half)
+                if diff < best_diff:
+                    best_diff = diff
+                    cut = pos
+            elif hw > max_w:
                 break
-        # 2) 次选：在 [10, max_chars] 内找空格
+
+        # 2) 次选：找最接近均衡中点且在 [6.0, max_w] 内的空格
         if cut < 0:
-            sp = s.rfind(" ", 10, max_chars + 1)
-            if sp >= 10:
-                cut = sp
-        # 3) 兜底：在目标长度附近切分，避免截断连续英文/数字
+            best_sp_diff = float("inf")
+            for idx_sp, ch in enumerate(s):
+                if ch == " ":
+                    hw = _weighted_text_len(s[:idx_sp])
+                    if 6.0 <= hw <= max_w:
+                        d = abs(hw - target_half)
+                        if d < best_sp_diff:
+                            best_sp_diff = d
+                            cut = idx_sp
+
+        # 3) 兜底：按权重推进到均衡切点，并避免截断连续英文/数字单词
         if cut < 0:
-            cut = min(len(s), max(14, max_chars - 3))
+            acc_w = 0.0
+            lim_w = min(max_w, max(10.0, target_half + 2.0))
+            cut = len(s)
+            for idx_c, ch in enumerate(s):
+                acc_w += 0.45 if ord(ch) < 128 else 1.0
+                if acc_w >= lim_w:
+                    cut = idx_c + 1
+                    break
             while (
                 cut < len(s)
-                and cut < max_chars + 4
+                and _weighted_text_len(s[:cut]) < max_w + 4.0
                 and s[cut - 1].isascii()
                 and s[cut - 1].isalnum()
                 and s[cut].isascii()
                 and s[cut].isalnum()
             ):
                 cut += 1
-        head = s[:cut].strip()
+
+        head = _LEADING_WEAK_PUNCT_RE.sub("", s[:cut].strip()).strip()
         if head:
             out.append(head)
-        s = s[cut:].strip()
+        s = _LEADING_WEAK_PUNCT_RE.sub("", s[cut:].strip()).strip()
     if s:
         out.append(s)
     return out
@@ -397,29 +609,33 @@ def _split_text_proportionally(
     *,
     max_chars: int = 22,
 ) -> List[Tuple[float, float, str]]:
-    """多级智能断句：强标点 -> 弱标点 -> 空格 -> 中文口语软边界，并按字符占比分配时间戳."""
+    """多级智能均衡断句：强标点 -> 弱标点均衡分块 -> 空格 -> 口语软边界，并按权重占比分配时间戳."""
     cleaned = _sanitize_asr_text(text)
     if not cleaned:
         return []
-    if len(cleaned) <= max_chars and (end_sec - start_sec) <= 6.5:
+    max_w = float(max_chars)
+    if _weighted_text_len(cleaned) <= max_w and (end_sec - start_sec) <= 6.5:
         return [(start_sec, end_sec, cleaned)]
 
     # 第 1 级：按句末强标点切分
     stage1 = [p.strip() for p in re.split(r"(?<=[。！？!?])", cleaned) if p.strip()]
 
-    # 第 2 级：对仍超长的句子按弱标点（逗号/顿号/分号/冒号/省略号）切分
+    # 第 2 级：对仍超长的句子按弱标点均衡分块（避免贪心切出「23字 + 3字」残尾巴）
     stage2: List[str] = []
     for p in stage1:
-        if len(p) <= max_chars:
+        if _weighted_text_len(p) <= max_w:
             stage2.append(p)
         else:
             subs = [x.strip() for x in re.split(r"(?<=[，,、；;：:…])", p) if x.strip()]
-            stage2.extend(subs if len(subs) > 1 else [p])
+            if len(subs) > 1:
+                stage2.extend(_partition_clauses_balanced(subs, max_w))
+            else:
+                stage2.append(p)
 
     # 第 3 级：对仍超长的句子按多词空格切分（保留连续英文短语，不把纯英文按单词拆碎）
     stage3: List[str] = []
     for p in stage2:
-        if len(p) <= max_chars:
+        if _weighted_text_len(p) <= max_w:
             stage3.append(p)
         elif " " in p:
             tokens = [x.strip() for x in p.split(" ") if x.strip()]
@@ -427,7 +643,7 @@ def _split_text_proportionally(
             for tok in tokens:
                 sep = " " if (buf and buf[-1].isascii() and tok[0].isascii()) else ""
                 cand = f"{buf}{sep}{tok}" if buf else tok
-                if buf and len(cand) > max_chars:
+                if buf and _weighted_text_len(cand) > max_w:
                     stage3.append(buf)
                     buf = tok
                 else:
@@ -437,22 +653,23 @@ def _split_text_proportionally(
         else:
             stage3.append(p)
 
-    # 第 4 级：对无标点超长口语串做软断句
+    # 第 4 级：对无标点超长口语串做加权均衡软断句
     stage4: List[str] = []
     for p in stage3:
-        if len(p) <= max_chars + 4:
+        if _weighted_text_len(p) <= max_w + 4.0:
             stage4.append(p)
         else:
             stage4.extend(_split_long_unpunctuated(p, max_chars=max_chars))
 
-    # 合并过短碎片（<4 字）到相邻短句（合并后不超过 max_chars + 6）
+    # 合并过短碎片（加权长度 < 4）到相邻短句（合并后不超过 max_w + 6）
     merged: List[str] = []
     for p in stage4:
+        p = _LEADING_WEAK_PUNCT_RE.sub("", p.strip()).strip()
         if not p:
             continue
-        if merged and len(p) < 4 and (len(merged[-1]) + len(p)) <= (max_chars + 6):
+        if merged and _weighted_text_len(p) < 4.0 and (_weighted_text_len(merged[-1]) + _weighted_text_len(p)) <= (max_w + 6.0):
             merged[-1] += p
-        elif merged and len(merged[-1]) < 4 and (len(merged[-1]) + len(p)) <= (max_chars + 6):
+        elif merged and _weighted_text_len(merged[-1]) < 4.0 and (_weighted_text_len(merged[-1]) + _weighted_text_len(p)) <= (max_w + 6.0):
             merged[-1] += p
         else:
             merged.append(p)
@@ -460,7 +677,7 @@ def _split_text_proportionally(
     if len(merged) <= 1:
         return [(start_sec, end_sec, merged[0] if merged else cleaned)]
 
-    total_chars = sum(len(x) for x in merged) or 1
+    total_w = sum(_weighted_text_len(x) for x in merged) or 1.0
     dur = max(0.0, end_sec - start_sec)
     out: List[Tuple[float, float, str]] = []
     cursor = start_sec
@@ -468,7 +685,7 @@ def _split_text_proportionally(
         if idx == len(merged) - 1:
             seg_end = end_sec
         else:
-            seg_end = cursor + dur * (len(piece) / total_chars)
+            seg_end = cursor + dur * (_weighted_text_len(piece) / total_w)
         out.append((cursor, seg_end, piece))
         cursor = seg_end
     return out
@@ -483,26 +700,33 @@ def _group_timed_tokens_into_lines(
     max_chars: int = 22,
     max_dur_sec: float = 5.5,
     pause_gap_sec: float = 0.45,
+    destretch: bool = False,
 ) -> List[Tuple[float, float, str]]:
-    """将带字/词级时间戳的 token 序列聚合成 2~6 秒的自然句级字幕."""
+    """将带字/词级时间戳的 token 序列聚合成 2~6 秒的自然句级字幕（支持中英加权长度与去拉伸）."""
     if not tokens:
         return _split_text_proportionally(fallback_start, fallback_end, fallback_text, max_chars=max_chars)
 
+    max_w = float(max_chars)
     lines: List[Tuple[float, float, str]] = []
     buf_text: List[str] = []
+    buf_spans: List[Tuple[float, float]] = []
     cur_start: Optional[float] = None
     cur_end: float = fallback_start
 
     def flush() -> None:
-        nonlocal buf_text, cur_start
+        nonlocal buf_text, buf_spans, cur_start
         if buf_text and cur_start is not None:
-            joined = _sanitize_asr_text("".join(buf_text))
+            joined = _LEADING_WEAK_PUNCT_RE.sub("", _sanitize_asr_text("".join(buf_text))).strip()
             if joined:
-                if len(joined) > max_chars + 4:
-                    lines.extend(_split_text_proportionally(cur_start, cur_end, joined, max_chars=max_chars))
+                line_s, line_e = cur_start, cur_end
+                if destretch and buf_spans:
+                    line_s, line_e = _destretch_token_span(buf_spans)
+                if _weighted_text_len(joined) > max_w + 4.0:
+                    lines.extend(_split_text_proportionally(line_s, line_e, joined, max_chars=max_chars))
                 else:
-                    lines.append((cur_start, cur_end, joined))
+                    lines.append((line_s, line_e, joined))
         buf_text = []
+        buf_spans = []
         cur_start = None
 
     for w_start, w_end, raw_tok in tokens:
@@ -515,7 +739,7 @@ def _group_timed_tokens_into_lines(
             not is_punct_only
             and cur_start is not None
             and (w_start - cur_end) >= pause_gap_sec
-            and len("".join(buf_text).strip()) >= 4
+            and _weighted_text_len("".join(buf_text).strip()) >= 4.0
         ):
             flush()
 
@@ -524,17 +748,19 @@ def _group_timed_tokens_into_lines(
                 continue
             cur_start = w_start
         buf_text.append(w_text)
+        if not is_punct_only:
+            buf_spans.append((w_start, max(w_start, w_end)))
         cur_end = max(cur_end, w_end)
 
         cur_joined = "".join(buf_text).strip()
-        cur_len = len(cur_joined)
+        cur_w = _weighted_text_len(cur_joined)
         cur_dur = cur_end - cur_start
 
-        if cur_joined.endswith(_HARD_PUNCT_END) and cur_len >= 4:
+        if cur_joined.endswith(_HARD_PUNCT_END) and cur_w >= 4.0:
             flush()
-        elif cur_joined.endswith(_SOFT_PUNCT_END) and (cur_len >= 10 or cur_dur >= 2.8):
+        elif cur_joined.endswith(_SOFT_PUNCT_END) and (cur_w >= 10.0 or cur_dur >= 2.8):
             flush()
-        elif (not is_punct_only) and (cur_len >= max_chars or cur_dur >= max_dur_sec):
+        elif (not is_punct_only) and (cur_w >= max_w or cur_dur >= max_dur_sec):
             flush()
 
     flush()
@@ -719,6 +945,7 @@ def _align_text_with_qwen_timestamps(
         fallback_end=chunk_end,
         fallback_text=cleaned,
         max_chars=max_chars,
+        destretch=True,
     )
 
 
@@ -1437,10 +1664,22 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                 pass
 
     def build_prompt(self, up_name: str = "", title: str = "") -> str:
-        # 仅提供简洁领域专有名词，避免把「当前主播：/标题：【直播回放】...」整句元数据塞进 system context，
-        # 防止模型在静音/BGM/外语原声片段里把标题与提示词模板复读为字幕。
-        _ = (up_name, title)
-        return DEFAULT_ZHIJIANG_QWEN3_CONTEXT
+        # 按当前主播与联动标题动态裁剪简洁领域专有名词，
+        # 既避免把「当前主播：/标题：...」整句模板塞入 system context 引发复读，
+        # 又减少不相关成员粉丝名造成的串词干扰。
+        return build_qwen3_member_context(up_name=up_name, title=title)
+
+    @staticmethod
+    def pick_language(
+        title: str = "",
+        part_title: str = "",
+        default_language: Optional[str] = "zh",
+    ) -> Optional[str]:
+        return pick_qwen3_language_for_title(
+            title=title,
+            part_title=part_title,
+            default_language=default_language,
+        )
 
     @staticmethod
     def _resolve_language(language: Optional[str]) -> Optional[str]:
@@ -2167,6 +2406,11 @@ def run_asr_backfill(
                     "pub_date": str(v["pub_date"]),
                 }
                 if isinstance(eng, LocalQwen3AsrEngine):
+                    transcribe_kwargs["language"] = eng.pick_language(
+                        title=cur_title,
+                        part_title=str(v.get("part_title") or ""),
+                        default_language="zh",
+                    )
                     transcribe_kwargs["progress_cb"] = emit
                     transcribe_kwargs["progress_label"] = f"[W{w_id} {job.idx}/{job.total}] {cur_up} {cur_bvid} P{cur_page}"
                     if job.precomputed_chunks is not None:

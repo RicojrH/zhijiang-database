@@ -1,6 +1,7 @@
 ﻿param(
     [int]$Limit = 10,
     [int]$OfficialCheckDays = 30,
+    [int]$ChunkParts = 200,
     [switch]$SkipIngest,
     [switch]$SkipOfficialCheck,
     [switch]$SkipAsr,
@@ -151,27 +152,63 @@ if (Test-Path $AnnFile) {
     & scp -q $AnnFile "${CloudHost}:${CloudAppDir}/config/announcements.json"
 }
 
-$ExportOut = & $Py run.py export-delta --remote-manifest $ManifestFile --out $DeltaFile
-if ($LASTEXITCODE -ne 0) { throw "本地生成增量补丁失败。" }
-$ExportInfo = ($ExportOut -join "`n") | ConvertFrom-Json
+$TotalPartsApplied = 0
+$TotalPartsDeleted = 0
+$TotalSubsInserted = 0
+$BatchRound = 0
 
-$PartsDeletedExp = if ($null -ne $ExportInfo.parts_deleted) { [int]$ExportInfo.parts_deleted } else { 0 }
-Write-Host ("    本地分P: {0} | 云端分P: {1} | 需同步分P: {2}（新增 {3}，更新 {4}，删除 {5}）| 字幕: {6:N0} 条 | 补丁体积: {7} KB" -f `
-    $ExportInfo.local_parts, $ExportInfo.remote_parts, $ExportInfo.parts_changed, `
-    $ExportInfo.parts_new, $ExportInfo.parts_updated, $PartsDeletedExp, $ExportInfo.subtitles_exported, $ExportInfo.delta_size_kb) -ForegroundColor White
+while ($true) {
+    $BatchRound++
+    if ($BatchRound -gt 1) {
+        $RemoteManifestJson = & ssh $CloudHost "cd $CloudAppDir && .venv/bin/python run.py sync-manifest"
+        if ($LASTEXITCODE -ne 0) { throw "SSH 拉取云端清单失败（第 $BatchRound 批）。" }
+        [System.IO.File]::WriteAllText($ManifestFile, ($RemoteManifestJson -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    }
 
-$ApplyInfo = [pscustomobject]@{ parts_applied = 0; parts_deleted = 0; subtitles_inserted = 0 }
-if ([int]$ExportInfo.parts_changed -gt 0 -or $PartsDeletedExp -gt 0) {
-    Write-Host "`n    正在上传增量字幕补丁 ($($ExportInfo.delta_size_kb) KB) 到 $CloudHost ..." -ForegroundColor Cyan
+    $ExportOut = & $Py run.py export-delta --remote-manifest $ManifestFile --out $DeltaFile --max-parts $ChunkParts
+    if ($LASTEXITCODE -ne 0) { throw "本地生成增量补丁失败。" }
+    $ExportInfo = ($ExportOut -join "`n") | ConvertFrom-Json
+
+    $PartsDeletedExp = if ($null -ne $ExportInfo.parts_deleted) { [int]$ExportInfo.parts_deleted } else { 0 }
+    $PartsRemaining  = if ($null -ne $ExportInfo.parts_remaining) { [int]$ExportInfo.parts_remaining } else { 0 }
+    $TotalChangedExp = if ($null -ne $ExportInfo.parts_total_changed) { [int]$ExportInfo.parts_total_changed } else { [int]$ExportInfo.parts_changed }
+
+    if ($BatchRound -eq 1) {
+        Write-Host ("    本地分P: {0} | 云端分P: {1} | 共需同步分P: {2}（新增 {3}，更新 {4}，删除 {5}）" -f `
+            $ExportInfo.local_parts, $ExportInfo.remote_parts, $TotalChangedExp, `
+            $ExportInfo.parts_new, $ExportInfo.parts_updated, $(if ($null -ne $ExportInfo.parts_total_deleted) { [int]$ExportInfo.parts_total_deleted } else { $PartsDeletedExp })) -ForegroundColor White
+    }
+
+    if ([int]$ExportInfo.parts_changed -le 0 -and $PartsDeletedExp -le 0) {
+        if ($BatchRound -eq 1) {
+            Write-Host "    [OK] 字幕库已与云端 100% 一致，无需上传字幕补丁。" -ForegroundColor Green
+        }
+        break
+    }
+
+    $BatchTag = if ($BatchRound -gt 1 -or $PartsRemaining -gt 0) { "（第 $BatchRound 批，剩余 $PartsRemaining 分P）" } else { "" }
+    Write-Host ("`n    正在上传增量字幕补丁{0}：{1} 分P / {2:N0} 条字幕 ({3} KB) 到 $CloudHost ..." -f `
+        $BatchTag, $ExportInfo.parts_changed, $ExportInfo.subtitles_exported, $ExportInfo.delta_size_kb) -ForegroundColor Cyan
     & scp $DeltaFile "${CloudHost}:/tmp/zhijiang_delta.json.gz"
     if ($LASTEXITCODE -ne 0) { throw "SCP 上传补丁失败。" }
 
-    Write-Host "    正在云端热合并入库并增量更新 FTS5 索引..." -ForegroundColor Cyan
+    Write-Host "    正在云端热合并入库并增量更新 FTS5 索引${BatchTag}..." -ForegroundColor Cyan
     $ApplyOut = & ssh $CloudHost "cd $CloudAppDir && .venv/bin/python run.py apply-delta /tmp/zhijiang_delta.json.gz && rm -f /tmp/zhijiang_delta.json.gz"
     if ($LASTEXITCODE -ne 0) { throw "云端合并补丁失败。" }
-    $ApplyInfo = ($ApplyOut -join "`n") | ConvertFrom-Json
-} else {
-    Write-Host "    [OK] 字幕库已与云端 100% 一致，无需上传字幕补丁。" -ForegroundColor Green
+    $CurApply = ($ApplyOut -join "`n") | ConvertFrom-Json
+    $TotalPartsApplied += [int]$CurApply.parts_applied
+    $TotalPartsDeleted += if ($null -ne $CurApply.parts_deleted) { [int]$CurApply.parts_deleted } else { 0 }
+    $TotalSubsInserted += [int]$CurApply.subtitles_inserted
+
+    if ($PartsRemaining -le 0) {
+        break
+    }
+}
+
+$ApplyInfo = [pscustomobject]@{
+    parts_applied      = $TotalPartsApplied
+    parts_deleted      = $TotalPartsDeleted
+    subtitles_inserted = $TotalSubsInserted
 }
 
 if (-not $SyncOnly) {
