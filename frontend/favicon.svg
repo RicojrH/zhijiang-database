@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <style>
+    .card { fill: #FAF9F6; stroke: #DFDAD0; }
+    .bar-main { fill: #576690; }
+    .bar-sub { fill: #E799B0; }
+    @media (prefers-color-scheme: dark) {
+      .card { fill: #191919; stroke: #333333; }
+      .bar-main { fill: #8EA2D9; }
+      .bar-sub { fill: #EE9DB5; }
+    }
+  </style>
+  <!-- 暖瓷白圆角方卡基底（深色浏览器标签页自动切换炭黑基底） -->
+  <rect class="card" x="3" y="3" width="58" height="58" rx="15" stroke-width="2.5" />
+  <!-- 六位成员官方应援色 3x2 品牌点阵（与页头 .brand-mark 一致） -->
+  <circle cx="18.5" cy="20" r="5" fill="#E799B0" />
+  <circle cx="32"   cy="20" r="5" fill="#DB7D74" />
+  <circle cx="45.5" cy="20" r="5" fill="#576690" />
+  <circle cx="18.5" cy="33.5" r="5" fill="#9AC8E2" />
+  <circle cx="32"   cy="33.5" r="5" fill="#C93773" />
+  <circle cx="45.5" cy="33.5" r="5" fill="#7252C0" />
+  <!-- 底部双段字幕时间轴胶囊（象征字幕语料与检索高亮） -->
+  <rect class="bar-main" x="13.5" y="44.5" width="24" height="4.8" rx="2.4" />
+  <rect class="bar-sub"  x="40.5" y="44.5" width="10" height="4.8" rx="2.4" />
+</svg>

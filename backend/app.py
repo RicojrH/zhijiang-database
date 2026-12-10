@@ -124,7 +124,14 @@ def create_app(
         def public_frontend() -> FileResponse:
             return FileResponse(str(index_html))
 
-        for asset_name in ("styles.css", "app.js", "config.js"):
+        for asset_name in (
+            "styles.css",
+            "app.js",
+            "config.js",
+            "favicon.svg",
+            "favicon.ico",
+            "apple-touch-icon.png",
+        ):
             asset_file = FRONTEND_DIR / asset_name
             if asset_file.exists():
                 def _make_asset_handler(path_str: str):
