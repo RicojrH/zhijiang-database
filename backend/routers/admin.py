@@ -569,6 +569,11 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         status: Optional[str] = Query(default=None),
         q: Optional[str] = Query(default=None),
         include_hidden: bool = Query(default=False, description="是否包含已隐藏/已换源场次"),
+        sort: str = Query(
+            default="created_desc",
+            pattern="^(created_desc|pub_time_desc|updated_desc)$",
+            description="排序方式：created_desc（入库时间倒序）| pub_time_desc（发布时间倒序）| updated_desc（最近更新倒序）",
+        ),
         limit: int = Query(default=100, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> Dict[str, Any]:
@@ -578,6 +583,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             status=status or None,
             q=q,
             include_hidden=include_hidden,
+            sort=sort,
             limit=limit,
             offset=offset,
         )

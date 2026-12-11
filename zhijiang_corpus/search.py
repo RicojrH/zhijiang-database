@@ -391,6 +391,7 @@ class SearchService:
         status: Optional[str] = None,
         q: Optional[str] = None,
         include_hidden: bool = False,
+        sort: str = "pub_time_desc",
         limit: int = 50,
         offset: int = 0,
     ) -> Dict[str, Any]:
@@ -415,19 +416,28 @@ class SearchService:
             params.extend([kw, kw, kw])
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
+        eff_sort = (sort or "pub_time_desc").strip().lower()
+        if eff_sort == "created_desc":
+            order_sql = "ORDER BY MAX(created_at) OVER (PARTITION BY bvid) DESC, bvid DESC, page ASC"
+        elif eff_sort == "updated_desc":
+            order_sql = "ORDER BY updated_at DESC, bvid DESC, page ASC"
+        else:
+            eff_sort = "pub_time_desc"
+            order_sql = "ORDER BY pub_date DESC, pub_ts DESC, bvid DESC, page ASC"
+
         with self.db.session() as conn:
             total = int(
                 conn.execute(f"SELECT COUNT(*) FROM videos {where_sql}", params).fetchone()[0]
             )
             rows = conn.execute(
                 f"""
-                SELECT bvid, page, up_name, title, part_title, pub_date,
+                SELECT bvid, page, up_name, title, part_title, pub_date, pub_ts,
                        duration_sec, subtitle_lan, subtitle_status, line_count,
                        scene_type, scene_confidence, scene_locked, is_visible,
-                       extra_meta
+                       created_at, updated_at, extra_meta
                   FROM videos
                 {where_sql}
-                 ORDER BY pub_date DESC, bvid DESC, page ASC
+                 {order_sql}
                  LIMIT ? OFFSET ?
                 """,
                 [*params, max(1, min(200, limit)), max(0, offset)],

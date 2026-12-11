@@ -308,6 +308,13 @@
         <label>筛选：
           <input id="vQueryFilter" type="text" placeholder="BV号或标题关键词" style="width:165px;" onkeydown="if(event.key==='Enter') loadVideos(1)" />
         </label>
+        <label>排序：
+          <select id="vSortFilter" onchange="loadVideos(1)">
+            <option value="created_desc" selected>按入库时间倒序</option>
+            <option value="pub_time_desc">按发布时间倒序</option>
+            <option value="updated_desc">按最近更新倒序</option>
+          </select>
+        </label>
         <label>每页：
           <select id="vPageSize" onchange="loadVideos(1)">
             <option value="50">50 条</option>
@@ -1222,11 +1229,13 @@ async function loadVideos(page) {
   const sc = document.getElementById('vSceneFilter').value;
   const st = document.getElementById('vStatusFilter').value;
   const qv = (document.getElementById('vQueryFilter')?.value || '').trim();
+  const sortVal = document.getElementById('vSortFilter')?.value || 'created_desc';
   const incHidden = Boolean(document.getElementById('vIncludeHidden')?.checked);
   if (up) params.set('up_name', up);
   if (sc) params.set('scene_type', sc);
   if (st) params.set('status', st);
   if (qv) params.set('q', qv);
+  if (sortVal) params.set('sort', sortVal);
   if (incHidden) params.set('include_hidden', 'true');
   params.set('limit', limit);
   params.set('offset', offset);
