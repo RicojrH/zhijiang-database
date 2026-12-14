@@ -159,6 +159,36 @@
     }
     .sp-sel.saved { border-color: var(--ok); background: var(--ok-soft); }
     .sp-saved-tip { font-size: 11.5px; color: var(--ok); font-weight: 600; }
+    .sub-edit-box {
+      margin-top: 8px; padding: 10px 12px; border-radius: 8px;
+      background: #f8fafc; border: 1px solid #cbd5e1;
+    }
+    .sub-edit-textarea {
+      width: 100%; padding: 8px 10px; border: 1px solid #93c5fd; border-radius: 6px;
+      font-size: 14.5px; line-height: 1.55; font-family: inherit; color: var(--text);
+      resize: vertical; outline: none; background: #fff;
+    }
+    .sub-edit-textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,0.12); }
+    .sub-edit-bar {
+      margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted);
+    }
+    .sub-edit-time { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sub-edit-time input {
+      width: 88px; padding: 4px 7px; border: 1px solid #d1d5db; border-radius: 5px;
+      font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #fff;
+    }
+    .sub-edit-status { margin-top: 4px; font-size: 12px; min-height: 16px; }
+    .sub-edited-badge {
+      display: inline-block; margin-left: 8px; padding: 1px 6px; border-radius: 4px;
+      font-size: 11.5px; font-weight: 600; background: var(--ok-soft); color: var(--ok);
+      vertical-align: middle;
+    }
+    .ctx-edit-wrap { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 220px; }
+    .ctx-edit-input {
+      flex: 1; min-width: 140px; padding: 4px 8px; border: 1px solid var(--primary);
+      border-radius: 5px; font-size: 13px; background: #fff; color: var(--text); outline: none;
+    }
     .modal-mask {
       position: fixed; inset: 0; background: rgba(15, 23, 42, 0.48);
       display: flex; align-items: center; justify-content: center; z-index: 60; padding: 16px;
@@ -201,7 +231,7 @@
   <section id="view-search">
     <div class="panel">
       <div class="search-bar">
-        <input id="qInput" type="text" placeholder="搜台词、搜热梗、搜名场面… 如：小作文 / 嘉心糖 / 心球仪（空格分隔多词）" />
+        <input id="qInput" type="text" placeholder="搜台词、搜热梗、搜名场面… 如：玉米粑粑 / 我不甘心 / 爆了 / 勇敢 / 搞清楚（空格分隔多词）" />
         <button class="btn" onclick="runSearch(1)">搜索字幕</button>
         <button class="btn sec" onclick="resetFilters()">重置</button>
       </div>
@@ -901,6 +931,9 @@ const pageLimit = 20;
 let videoPage = 1;
 let videoTotalPages = 0;
 let videosPageItems = [];
+const subtitleCache = new Map();
+let lastSearchQuery = '';
+let lastSearchFuzzyExpanded = {};
 let qrTimer = null;
 let ingestTimer = null;
 let officialSubTimer = null;
@@ -1087,6 +1120,9 @@ async function runSearch(page) {
   renderDebugPagers();
 
   const box = document.getElementById('searchResults');
+  lastSearchQuery = q;
+  lastSearchFuzzyExpanded = data.fuzzy_expanded || {};
+  subtitleCache.clear();
   if (!data.items.length) {
     box.innerHTML = `<div class="panel empty">没有找到匹配的字幕记录。</div>`;
     return;
@@ -1103,6 +1139,17 @@ async function runSearch(page) {
   };
 
   box.innerHTML = data.items.map(it => {
+    subtitleCache.set(it.id, {
+      id: it.id,
+      bvid: it.bvid,
+      page: it.page,
+      content: it.content,
+      start_sec: it.start_sec,
+      end_sec: it.end_sec,
+      start_hms: it.start_hms,
+      end_hms: it.end_hms,
+      jump_url: it.jump_url,
+    });
     let sourceBadge = '';
     let asrNotice = '';
     if (it.is_asr && it.asr_tier === 'new') {
@@ -1127,26 +1174,259 @@ async function runSearch(page) {
         <span class="badge scene">${esc(it.scene_type)}</span>
         ${sourceBadge}
         <span style="display:inline-flex;align-items:center;gap:4px;">发言人：${window._renderSpeakerSelect(it.id, it.speaker_name)}</span>
-        <span class="badge time">${esc(it.start_hms)} ~ ${esc(it.end_hms)}</span>
-        <span>(${it.start_sec.toFixed(2)}s - ${it.end_sec.toFixed(2)}s)</span>
+        <span class="badge time" id="sub-hms-${it.id}">${esc(it.start_hms)} ~ ${esc(it.end_hms)}</span>
+        <span id="sub-sec-${it.id}">(${it.start_sec.toFixed(2)}s - ${it.end_sec.toFixed(2)}s)</span>
         <span>${esc(it.pub_date)}</span>
         <span><b>${esc(it.bvid)}</b> P${it.page}</span>
       </div>
-      <div class="sub-text">${highlight(it.content, q, data.fuzzy_expanded)}</div>
+      <div class="sub-text" id="sub-text-${it.id}">${highlight(it.content, q, data.fuzzy_expanded)}</div>
+      <div class="sub-edit-box hidden" id="sub-edit-${it.id}"></div>
       ${asrNotice}
       <div class="card-foot">
         <div>${esc(it.title)}${it.part_title && it.part_title !== it.title ? ' · ' + esc(it.part_title) : ''}</div>
         <div class="card-actions">
+          <button class="link-btn" onclick="openSubtitleEdit(${it.id})">编辑字幕</button>
           <button class="link-btn" onclick="toggleContext(${it.id}, '${esc(it.bvid)}', ${it.page}, ${it.start_sec})">查看前后上下文</button>
           <button class="link-btn" onclick="viewSessionFromSearch('${esc(it.bvid)}')">查本场</button>
-          <button class="link-btn" onclick="copyText('${esc(it.jump_url)}', this)">复制空降链接</button>
-          <a class="link-btn" href="${esc(it.jump_url)}" target="_blank" rel="noopener noreferrer" title="若播放器被历史进度覆盖，打开后按 F5 或手动拖至 ${esc(it.start_hms)}">打开 B 站 (${esc(it.start_hms)}) ↗</a>
+          <button class="link-btn" id="sub-copy-${it.id}" onclick="copyText(subtitleCache.get(${it.id})?.jump_url || '${esc(it.jump_url)}', this)">复制空降链接</button>
+          <a class="link-btn" id="sub-jump-${it.id}" href="${esc(it.jump_url)}" target="_blank" rel="noopener noreferrer" title="若播放器被历史进度覆盖，打开后按 F5 或手动拖至 ${esc(it.start_hms)}">打开 B 站 (${esc(it.start_hms)}) ↗</a>
         </div>
       </div>
       <div class="ctx-box hidden" id="ctx-${it.id}"></div>
     </div>
   `;
   }).join('');
+}
+
+function applySubtitleUpdateToDom(subId, data) {
+  const cached = subtitleCache.get(subId) || { id: subId };
+  cached.content = data.content;
+  if (typeof data.start_sec === 'number') cached.start_sec = data.start_sec;
+  if (typeof data.end_sec === 'number') cached.end_sec = data.end_sec;
+  if (data.start_hms) cached.start_hms = data.start_hms;
+  if (data.end_hms) cached.end_hms = data.end_hms;
+  if (data.jump_url) cached.jump_url = data.jump_url;
+  subtitleCache.set(subId, cached);
+
+  const textEl = document.getElementById('sub-text-' + subId);
+  if (textEl) {
+    textEl.innerHTML = `${highlight(data.content, lastSearchQuery, lastSearchFuzzyExpanded)}<span class="sub-edited-badge" title="已写入本地数据库并同步 FTS5 索引，可到「云端同步」增量上云">✓ 已修改</span>`;
+  }
+  const hmsEl = document.getElementById('sub-hms-' + subId);
+  if (hmsEl && data.start_hms && data.end_hms) {
+    hmsEl.textContent = `${data.start_hms} ~ ${data.end_hms}`;
+  }
+  const secEl = document.getElementById('sub-sec-' + subId);
+  if (secEl && typeof data.start_sec === 'number' && typeof data.end_sec === 'number') {
+    secEl.textContent = `(${data.start_sec.toFixed(2)}s - ${data.end_sec.toFixed(2)}s)`;
+  }
+  const jumpEl = document.getElementById('sub-jump-' + subId);
+  if (jumpEl && data.jump_url && data.start_hms) {
+    jumpEl.href = data.jump_url;
+    jumpEl.textContent = `打开 B 站 (${data.start_hms}) ↗`;
+    jumpEl.title = `若播放器被历史进度覆盖，打开后按 F5 或手动拖至 ${data.start_hms}`;
+  }
+  document.querySelectorAll(`[data-ctx-text="${subId}"]`).forEach(el => {
+    el.innerHTML = `${esc(data.content)}<span class="sub-edited-badge">✓ 已修改</span>`;
+  });
+  if (typeof data.start_sec === 'number') {
+    document.querySelectorAll(`[data-ctx-ts="${subId}"]`).forEach(el => {
+      el.textContent = `${data.start_sec.toFixed(2)}s`;
+    });
+  }
+}
+
+function openSubtitleEdit(subId) {
+  const box = document.getElementById('sub-edit-' + subId);
+  if (!box) return;
+  if (!box.classList.contains('hidden')) {
+    box.classList.add('hidden');
+    return;
+  }
+  const item = subtitleCache.get(subId);
+  if (!item) return;
+  box.innerHTML = `
+    <textarea class="sub-edit-textarea" id="sub-edit-input-${subId}" rows="2" placeholder="输入修正后的字幕正文..."></textarea>
+    <div class="sub-edit-bar">
+      <div class="sub-edit-time">
+        <span>起止秒数（可选）：</span>
+        <input type="number" step="0.01" min="0" id="sub-edit-start-${subId}" value="${Number(item.start_sec || 0).toFixed(2)}" title="起始秒数" />
+        <span>~</span>
+        <input type="number" step="0.01" min="0" id="sub-edit-end-${subId}" value="${Number(item.end_sec || 0).toFixed(2)}" title="结束秒数" />
+        <span>秒</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span style="color:var(--muted);">Ctrl+Enter 保存 / Esc 取消</span>
+        <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="closeSubtitleEdit(${subId})">取消</button>
+        <button class="btn" id="sub-edit-save-${subId}" style="padding:5px 14px;font-size:12.5px;" onclick="saveSubtitleEdit(${subId})">保存修改</button>
+      </div>
+    </div>
+    <div class="sub-edit-status" id="sub-edit-status-${subId}"></div>
+  `;
+  box.classList.remove('hidden');
+  const ta = document.getElementById('sub-edit-input-' + subId);
+  ta.value = item.content || '';
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  ta.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      saveSubtitleEdit(subId);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeSubtitleEdit(subId);
+    }
+  });
+}
+
+function closeSubtitleEdit(subId) {
+  const box = document.getElementById('sub-edit-' + subId);
+  if (box) box.classList.add('hidden');
+}
+
+async function saveSubtitleEdit(subId) {
+  const ta = document.getElementById('sub-edit-input-' + subId);
+  const startInput = document.getElementById('sub-edit-start-' + subId);
+  const endInput = document.getElementById('sub-edit-end-' + subId);
+  const btn = document.getElementById('sub-edit-save-' + subId);
+  const st = document.getElementById('sub-edit-status-' + subId);
+  if (!ta) return;
+
+  const content = ta.value.trim();
+  if (!content) {
+    if (st) { st.style.color = '#dc2626'; st.textContent = '字幕内容不能为空'; }
+    ta.focus();
+    return;
+  }
+  const payload = { content };
+  if (startInput && startInput.value.trim() !== '') {
+    const sv = parseFloat(startInput.value);
+    if (Number.isNaN(sv) || sv < 0) {
+      if (st) { st.style.color = '#dc2626'; st.textContent = '起始秒数格式无效'; }
+      return;
+    }
+    payload.start_sec = sv;
+  }
+  if (endInput && endInput.value.trim() !== '') {
+    const ev = parseFloat(endInput.value);
+    if (Number.isNaN(ev) || ev < 0) {
+      if (st) { st.style.color = '#dc2626'; st.textContent = '结束秒数格式无效'; }
+      return;
+    }
+    payload.end_sec = ev;
+  }
+  if (payload.start_sec !== undefined && payload.end_sec !== undefined && payload.end_sec < payload.start_sec) {
+    if (st) { st.style.color = '#dc2626'; st.textContent = '结束秒数不能小于起始秒数'; }
+    return;
+  }
+
+  if (btn) btn.disabled = true;
+  if (st) { st.style.color = 'var(--muted)'; st.textContent = '正在保存并同步全文索引...'; }
+  try {
+    const res = await fetch(`/api/v1/admin/subtitles/${subId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (st) { st.style.color = '#dc2626'; st.textContent = data.detail || '保存字幕失败'; }
+      return;
+    }
+    applySubtitleUpdateToDom(subId, data);
+    closeSubtitleEdit(subId);
+  } catch (err) {
+    if (st) { st.style.color = '#dc2626'; st.textContent = '请求失败：' + (err.message || err); }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function openContextSubtitleEdit(subId, btnEl) {
+  const rowEl = btnEl ? btnEl.closest('.ctx-line') : null;
+  if (!rowEl) return;
+  const textSpan = rowEl.querySelector(`[data-ctx-text="${subId}"]`);
+  if (!textSpan) return;
+  if (rowEl.querySelector('.ctx-edit-wrap')) return;
+
+  const item = subtitleCache.get(subId);
+  const currentContent = item ? item.content : textSpan.textContent.replace(/✓ 已修改$/, '').trim();
+
+  textSpan.classList.add('hidden');
+  btnEl.classList.add('hidden');
+
+  const wrap = document.createElement('span');
+  wrap.className = 'ctx-edit-wrap';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'ctx-edit-input';
+  input.value = currentContent;
+
+  const saveBtn = document.createElement('button');
+  saveBtn.className = 'btn';
+  saveBtn.style.cssText = 'padding:3px 10px;font-size:12px;';
+  saveBtn.textContent = '保存';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'btn sec';
+  cancelBtn.style.cssText = 'padding:3px 8px;font-size:12px;';
+  cancelBtn.textContent = '取消';
+
+  const cleanup = () => {
+    wrap.remove();
+    textSpan.classList.remove('hidden');
+    btnEl.classList.remove('hidden');
+  };
+
+  const doSave = async () => {
+    const nextContent = input.value.trim();
+    if (!nextContent) {
+      alert('字幕内容不能为空');
+      input.focus();
+      return;
+    }
+    saveBtn.disabled = true;
+    saveBtn.textContent = '保存中...';
+    try {
+      const res = await fetch(`/api/v1/admin/subtitles/${subId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: nextContent }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.detail || '修改字幕失败');
+        saveBtn.disabled = false;
+        saveBtn.textContent = '保存';
+        return;
+      }
+      cleanup();
+      applySubtitleUpdateToDom(subId, data);
+    } catch (err) {
+      alert('请求失败：' + (err.message || err));
+      saveBtn.disabled = false;
+      saveBtn.textContent = '保存';
+    }
+  };
+
+  saveBtn.onclick = doSave;
+  cancelBtn.onclick = cleanup;
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      doSave();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cleanup();
+    }
+  });
+
+  wrap.appendChild(input);
+  wrap.appendChild(saveBtn);
+  wrap.appendChild(cancelBtn);
+  textSpan.insertAdjacentElement('afterend', wrap);
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 async function patchSubtitleSpeaker(subId, selEl) {
@@ -1197,13 +1477,21 @@ async function toggleContext(subId, bvid, page, startSec) {
   const r = await fetch(`/api/v1/videos/${encodeURIComponent(bvid)}/subtitles?page=${page}&start_sec=${Math.max(0, startSec - 25)}&end_sec=${startSec + 25}&limit=30`);
   const data = await r.json();
   if (!data.items.length) { el.textContent = '暂无上下文数据'; return; }
-  el.innerHTML = data.items.map(x => `
+  el.innerHTML = data.items.map(x => {
+    const existing = subtitleCache.get(x.id) || { id: x.id, bvid, page };
+    existing.content = x.content;
+    existing.start_sec = x.start_sec;
+    existing.end_sec = x.end_sec;
+    subtitleCache.set(x.id, existing);
+    return `
     <div class="ctx-line ${x.id === subId ? 'hit' : ''}" style="align-items:center;">
-      <span class="ctx-ts">${x.start_sec.toFixed(2)}s</span>
+      <span class="ctx-ts" data-ctx-ts="${x.id}">${x.start_sec.toFixed(2)}s</span>
       <span style="display:inline-flex;align-items:center;gap:4px;min-width:136px;">${window._renderSpeakerSelect(x.id, x.speaker_name)}</span>
-      <span>${esc(x.content)}</span>
+      <span data-ctx-text="${x.id}" style="flex:1;">${esc(x.content)}</span>
+      <button class="link-btn" style="font-size:12px;white-space:nowrap;" onclick="openContextSubtitleEdit(${x.id}, this)">编辑</button>
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 function renderVideosPagers() {

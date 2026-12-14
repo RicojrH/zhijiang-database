@@ -2382,6 +2382,154 @@ def test_upgrade_asr_with_official_subtitles_and_sync(tmp_path: Path) -> None:
     assert pub_client.get("/api/v1/admin/official-subtitles/status").status_code == 404
 
 
+def test_admin_patch_single_subtitle_content_fts_and_delta(tmp_path: Path) -> None:
+    """验证管理后台单条字幕修改：正文/时间戳更新、FTS5 即时同步、异常校验、云端增量同步与公网隔离."""
+    from fastapi.testclient import TestClient
+
+    from backend.app import create_app
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord
+    from zhijiang_corpus.sync_delta import apply_delta, build_manifest, export_delta
+
+    local_path = tmp_path / "local_edit.db"
+    cloud_path = tmp_path / "cloud_edit.db"
+    db = CorpusDB(local_path)
+    db.init_db()
+    cloud_db = CorpusDB(cloud_path)
+    cloud_db.init_db()
+
+    rec = VideoRecord(
+        bvid="BV1EDIT00001",
+        page=1,
+        up_name="嘉然",
+        title="【直播回放】测试单句编辑",
+        pub_date="2026-03-13",
+        subtitle_lan="ai-zh",
+        subtitle_status="ok",
+        scene_type="solo",
+    )
+    subs = [
+        SubtitleRow(
+            up_name="嘉然",
+            bvid="BV1EDIT00001",
+            page=1,
+            pub_date="2026-03-13",
+            start_sec=100.0,
+            end_sec=103.5,
+            content="只有我知道这已经是大家骑手的句式了吗",
+            scene_type="solo",
+        ),
+        SubtitleRow(
+            up_name="嘉然",
+            bvid="BV1EDIT00001",
+            page=1,
+            pub_date="2026-03-13",
+            start_sec=105.0,
+            end_sec=108.0,
+            content="第二句正常字幕",
+            scene_type="solo",
+        ),
+    ]
+    db.save_video_and_subtitles(rec, subs)
+
+    # 先把初始数据同步到云端
+    init_patch = tmp_path / "init_delta.json.gz"
+    export_delta(db, build_manifest(cloud_db), init_patch)
+    apply_delta(cloud_db, init_patch)
+
+    with db.session() as conn:
+        rows = conn.execute(
+            "SELECT id, content FROM subtitles WHERE bvid = 'BV1EDIT00001' ORDER BY start_sec ASC"
+        ).fetchall()
+    sub1_id = int(rows[0]["id"])
+    sub2_id = int(rows[1]["id"])
+
+    client = TestClient(create_app(db_path=local_path, enable_admin=True))
+
+    # 1. 修改正文（含首尾空白与换行清洗）
+    resp = client.patch(
+        f"/api/v1/admin/subtitles/{sub1_id}",
+        json={"content": "  只有我知道这已经是大家\n起手的句式了吗  "},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["changed"] is True
+    assert body["old_content"] == "只有我知道这已经是大家骑手的句式了吗"
+    assert body["content"] == "只有我知道这已经是大家 起手的句式了吗"
+    assert body["start_sec"] == 100.0
+    assert body["end_sec"] == 103.5
+    assert body["jump_url"] == "https://www.bilibili.com/video/BV1EDIT00001/?t=100"
+
+    # FTS5 索引应立即同步：搜旧词“骑手”无结果，搜新词“起手”命中
+    old_hit = client.get("/api/v1/search", params={"q": "骑手", "fuzzy": "false"}).json()
+    assert old_hit["pagination"]["total"] == 0
+    new_hit = client.get("/api/v1/search", params={"q": "起手", "fuzzy": "false"}).json()
+    assert new_hit["pagination"]["total"] == 1
+    assert new_hit["items"][0]["id"] == sub1_id
+
+    # 2. 同时修正正文与起止时间
+    resp_ts = client.patch(
+        f"/api/v1/admin/subtitles/{sub1_id}",
+        json={
+            "content": "只有我知道这已经是大家起手的句式了吗",
+            "start_sec": 101.25,
+            "end_sec": 104.5,
+        },
+    )
+    assert resp_ts.status_code == 200
+    body_ts = resp_ts.json()
+    assert body_ts["start_sec"] == 101.25
+    assert body_ts["end_sec"] == 104.5
+    assert body_ts["jump_url"] == "https://www.bilibili.com/video/BV1EDIT00001/?t=101"
+
+    # 3. 异常参数校验：空正文 / 时间倒挂 / 唯一键冲突 / 不存在的 ID
+    assert client.patch(f"/api/v1/admin/subtitles/{sub1_id}", json={"content": "   "}).status_code == 400
+    assert (
+        client.patch(
+            f"/api/v1/admin/subtitles/{sub1_id}",
+            json={"content": "测试", "start_sec": 120.0, "end_sec": 110.0},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.patch(
+            f"/api/v1/admin/subtitles/{sub2_id}",
+            json={
+                "content": "只有我知道这已经是大家起手的句式了吗",
+                "start_sec": 101.25,
+                "end_sec": 104.5,
+            },
+        ).status_code
+        == 400
+    )
+    assert client.patch("/api/v1/admin/subtitles/99999999", json={"content": "不存在"}).status_code == 404
+
+    # 4. 云端增量同步应自动感知该分 P 的 updated_at 变化并将修改后的字幕推送上云
+    edit_patch = tmp_path / "edit_delta.json.gz"
+    exp = export_delta(db, build_manifest(cloud_db), edit_patch)
+    assert exp["parts_changed"] == 1
+    apply_delta(cloud_db, edit_patch)
+
+    cloud_client = TestClient(create_app(db_path=cloud_path, enable_admin=False))
+    cloud_old = cloud_client.get("/api/v1/search", params={"q": "骑手", "fuzzy": "false"}).json()
+    assert cloud_old["pagination"]["total"] == 0
+    cloud_new = cloud_client.get("/api/v1/search", params={"q": "起手", "fuzzy": "false"}).json()
+    assert cloud_new["pagination"]["total"] == 1
+    assert cloud_new["items"][0]["content"] == "只有我知道这已经是大家起手的句式了吗"
+
+    # 5. 云端只读模式严禁暴露单句修改接口
+    assert (
+        cloud_client.patch(f"/api/v1/admin/subtitles/{sub1_id}", json={"content": "非法修改"}).status_code
+        == 404
+    )
+
+    # 6. 调试台页面包含单句编辑入口
+    debug_html = client.get("/debug").text
+    assert "openSubtitleEdit(" in debug_html
+    assert "openContextSubtitleEdit(" in debug_html
+
+
+
 
 
 

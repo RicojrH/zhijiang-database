@@ -50,7 +50,7 @@ from zhijiang_corpus.ingest import (
 )
 from zhijiang_corpus.metrics import SiteMetricsDB
 from zhijiang_corpus.scene_tagger import run_scene_tagging
-from zhijiang_corpus.search import SearchService
+from zhijiang_corpus.search import SearchService, build_bilibili_jump_url, format_sec_hms
 
 
 class ScenePatchRequest(BaseModel):
@@ -62,6 +62,16 @@ class ScenePatchRequest(BaseModel):
     lock: bool = Field(default=True, description="是否锁定标签避免自动初筛覆盖")
     reason: str = Field(default="manual_admin", description="备注说明")
     is_visible: Optional[int] = Field(default=None, description="1=可见，0=隐藏")
+
+
+class SubtitlePatchRequest(BaseModel):
+    content: str = Field(
+        ...,
+        min_length=1,
+        description="修改后的字幕正文（自动清洗换行与不可见字符，并同步 FTS5 索引）",
+    )
+    start_sec: Optional[float] = Field(default=None, ge=0.0, description="可选：修改起始秒数")
+    end_sec: Optional[float] = Field(default=None, ge=0.0, description="可选：修改结束秒数")
 
 
 class SubtitleSpeakerPatchRequest(BaseModel):
@@ -509,6 +519,33 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         if updated == 0:
             raise HTTPException(status_code=404, detail=f"未找到视频记录: {bvid}")
         return {"status": "ok", "bvid": bvid, "page": body.page, "affected_rows": updated}
+
+    @router.patch("/subtitles/{subtitle_id}", summary="人工修改单条字幕正文与起止时间")
+    def patch_subtitle_content(subtitle_id: int, body: SubtitlePatchRequest) -> Dict[str, Any]:
+        if (
+            body.start_sec is not None
+            and body.end_sec is not None
+            and body.end_sec < body.start_sec
+        ):
+            raise HTTPException(status_code=400, detail="结束秒数不能小于起始秒数")
+        try:
+            res = db.update_subtitle_content(
+                subtitle_id,
+                body.content,
+                start_sec=body.start_sec,
+                end_sec=body.end_sec,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if res is None:
+            raise HTTPException(status_code=404, detail=f"未找到字幕记录: {subtitle_id}")
+        return {
+            "status": "ok",
+            **res,
+            "start_hms": format_sec_hms(res["start_sec"]),
+            "end_hms": format_sec_hms(res["end_sec"]),
+            "jump_url": build_bilibili_jump_url(res["bvid"], res["page"], res["start_sec"]),
+        }
 
     @router.patch("/subtitles/{subtitle_id}/speaker", summary="人工修正单条字幕的发言人标签")
     def patch_subtitle_speaker(subtitle_id: int, body: SubtitleSpeakerPatchRequest) -> Dict[str, Any]:

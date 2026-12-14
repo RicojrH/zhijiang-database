@@ -7,7 +7,7 @@ import re
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
@@ -16,6 +16,8 @@ from .tokenizer import tokenize_for_fts
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 _BVID_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])(BV[0-9A-Za-z]{8,14})(?![0-9A-Za-z])", re.IGNORECASE)
+_SUBTITLE_INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\x00-\x08\x0b\x0c\x0e-\x1f]")
+_SUBTITLE_MULTISPACE_RE = re.compile(r"\s+")
 
 
 def _extract_single_bvid(raw: str) -> str:
@@ -953,6 +955,109 @@ class CorpusDB:
             "deleted_videos": deleted_videos,
             "deleted_subtitles": deleted_subtitles,
             "deleted_logs": deleted_logs,
+        }
+
+    def update_subtitle_content(
+        self,
+        subtitle_id: int,
+        content: str,
+        *,
+        start_sec: Optional[float] = None,
+        end_sec: Optional[float] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """人工修正单条字幕正文（可选修正起止秒数），自动同步 FTS5 索引与分 P 更新时间."""
+        raw = str(content or "")
+        cleaned = _SUBTITLE_INVISIBLE_RE.sub("", raw)
+        cleaned = cleaned.replace("\r", " ").replace("\n", " ")
+        cleaned = _SUBTITLE_MULTISPACE_RE.sub(" ", cleaned).strip()
+        if not cleaned:
+            raise ValueError("字幕内容不能为空")
+
+        with self.session() as conn:
+            row = conn.execute(
+                """
+                SELECT id, bvid, page, start_sec, end_sec, content
+                  FROM subtitles
+                 WHERE id = ?
+                """,
+                (int(subtitle_id),),
+            ).fetchone()
+            if not row:
+                return None
+
+            old_start = round(float(row["start_sec"]), 2)
+            old_end = round(float(row["end_sec"]), 2)
+            old_content = str(row["content"] or "")
+            new_start = old_start if start_sec is None else round(float(start_sec), 2)
+            new_end = old_end if end_sec is None else round(float(end_sec), 2)
+
+            if new_start < 0.0 or new_end < 0.0:
+                raise ValueError("起止秒数不能为负数")
+            if new_end < new_start:
+                raise ValueError("结束秒数不能小于起始秒数")
+
+            bvid = str(row["bvid"])
+            page = int(row["page"])
+            new_fts = tokenize_for_fts(cleaned)
+            changed = (
+                cleaned != old_content
+                or new_start != old_start
+                or new_end != old_end
+            )
+
+            if changed:
+                try:
+                    conn.execute(
+                        """
+                        UPDATE subtitles
+                           SET content = ?,
+                               content_fts = ?,
+                               start_sec = ?,
+                               end_sec = ?
+                         WHERE id = ?
+                        """,
+                        (cleaned, new_fts, new_start, new_end, int(subtitle_id)),
+                    )
+                except sqlite3.IntegrityError as exc:
+                    raise ValueError("该分 P 同一时间段已存在完全相同的字幕内容") from exc
+
+                vrow = conn.execute(
+                    "SELECT updated_at FROM videos WHERE bvid = ? AND page = ?",
+                    (bvid, page),
+                ).fetchone()
+                now_dt = datetime.now(timezone.utc)
+                now_iso = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+                prev_updated = str(vrow["updated_at"] or "") if vrow else ""
+                if prev_updated and now_iso <= prev_updated:
+                    try:
+                        prev_dt = datetime.strptime(prev_updated, "%Y-%m-%dT%H:%M:%SZ").replace(
+                            tzinfo=timezone.utc
+                        )
+                        now_iso = (prev_dt + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    except ValueError:
+                        now_iso = (now_dt + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+                conn.execute(
+                    """
+                    UPDATE videos
+                       SET updated_at = ?
+                     WHERE bvid = ? AND page = ?
+                    """,
+                    (now_iso, bvid, page),
+                )
+
+        return {
+            "id": int(subtitle_id),
+            "bvid": bvid,
+            "page": page,
+            "old_content": old_content,
+            "content": cleaned,
+            "content_fts": new_fts,
+            "old_start_sec": old_start,
+            "old_end_sec": old_end,
+            "start_sec": new_start,
+            "end_sec": new_end,
+            "changed": changed,
         }
 
     def update_subtitle_speaker(
