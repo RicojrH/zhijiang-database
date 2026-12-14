@@ -1421,6 +1421,32 @@
     renderAuthorAndGithub();
     updateSearchPlaceholder();
     updateMobileFilterBadge();
+
+    // 枝江记账本双向互通入口 + URL ?bvid= 参数直达本场字幕
+    const ledgerLink = $("ledgerSiteLink");
+    if (ledgerLink) {
+      const explicitLedger = String(CFG.LEDGER_SITE_URL || "").trim();
+      if (explicitLedger) {
+        ledgerLink.href = explicitLedger;
+      } else if ((location.hostname === "127.0.0.1" || location.hostname === "localhost") && location.port === "8000") {
+        ledgerLink.href = `${location.protocol}//${location.hostname}:8010/`;
+      } else {
+        ledgerLink.href = "/ledger/";
+      }
+    }
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const initBvid = (sp.get("bvid") || "").trim();
+      const initQ = (sp.get("q") || "").trim();
+      if (initQ && $("qInput")) $("qInput").value = initQ;
+      if (initBvid && $("bvidFilter")) {
+        $("bvidFilter").value = initBvid;
+        updateMobileFilterBadge();
+        runSearch(1, false);
+      } else if (initQ) {
+        runSearch(1, false);
+      }
+    } catch (e) {}
   }
 
   document.addEventListener("DOMContentLoaded", init);

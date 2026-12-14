@@ -13,6 +13,8 @@ window.ZHIJIANG_CONFIG = {
   // 创建 GitHub 仓库后填入仓库地址，例如 "https://github.com/RicojrH/zhijiang-database"
   // 留空时也可自动读取后端环境变量 ZJ_GITHUB_URL
   GITHUB_REPO_URL: "https://github.com/RicojrH/zhijiang-database",
+  // 关联的《枝江记账本》地址：留空时自动识别（本地 :8000 -> http://127.0.0.1:8010/，同域线上 -> /ledger/）
+  LEDGER_SITE_URL: "",
   HOT_KEYWORDS: [
     "小作文",
     "嘉心糖",
