@@ -12,7 +12,10 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
+import sys
+import types
 from pathlib import Path
 from typing import Optional
 
@@ -112,6 +115,8 @@ def create_app(
         def debug_console() -> str:
             return DEBUG_CONSOLE_PATH.read_text(encoding="utf-8")
 
+        _mount_local_ledger_app(app, corpus_db_path=cfg.db_path)
+
     # 3. 公开前端静态站点挂载（单机部署时 / 直接提供面向公众的前端；若前后端分域部署，可设 ZJ_SERVE_FRONTEND=0）
     serve_frontend = os.getenv("ZJ_SERVE_FRONTEND", "1").strip().lower() not in (
         "0",
@@ -164,6 +169,64 @@ def create_app(
             }
 
     return app
+
+
+def _mount_local_ledger_app(parent_app: FastAPI, *, corpus_db_path: Path) -> None:
+    """本地运维模式下，将相邻《枝江记账本》完整后台隔离挂载到 /ledger 子路径（一个服务管两边）."""
+    if os.getenv("ZJ_MOUNT_LEDGER", "1").strip().lower() in ("0", "false", "no", "off"):
+        return
+    env_dir = os.getenv("ZJ_LEDGER_PROJECT_DIR", "").strip()
+    ledger_root = Path(env_dir) if env_dir else (PROJECT_ROOT.parent / "枝江欠账本")
+    if not (ledger_root / "zhijiang_ledger").is_dir() or not (ledger_root / "backend" / "app.py").is_file():
+        return
+
+    try:
+        ledger_root_str = str(ledger_root)
+        if ledger_root_str not in sys.path:
+            sys.path.insert(0, ledger_root_str)
+
+        os.environ.setdefault("LEDGER_PROJECT_ROOT", ledger_root_str)
+        os.environ.setdefault("LEDGER_CORPUS_DB_PATH", str(corpus_db_path))
+
+        # 使用独立虚拟父包加载 枝江欠账本/backend，避免与主站的 backend 包名冲突
+        pkg_name = "_zj_ledger_backend"
+        if pkg_name not in sys.modules:
+            pkg = types.ModuleType(pkg_name)
+            pkg.__path__ = [str(ledger_root / "backend")]
+            pkg.__package__ = pkg_name
+            sys.modules[pkg_name] = pkg
+
+        sub_pkg_name = f"{pkg_name}.routers"
+        if sub_pkg_name not in sys.modules:
+            sub_pkg = types.ModuleType(sub_pkg_name)
+            sub_pkg.__path__ = [str(ledger_root / "backend" / "routers")]
+            sub_pkg.__package__ = sub_pkg_name
+            sys.modules[sub_pkg_name] = sub_pkg
+
+        app_mod_name = f"{pkg_name}.app"
+        if app_mod_name not in sys.modules:
+            spec = importlib.util.spec_from_file_location(
+                app_mod_name,
+                str(ledger_root / "backend" / "app.py"),
+                submodule_search_locations=[],
+            )
+            assert spec and spec.loader
+            mod = importlib.util.module_from_spec(spec)
+            mod.__package__ = pkg_name
+            sys.modules[app_mod_name] = mod
+            spec.loader.exec_module(mod)
+        else:
+            mod = sys.modules[app_mod_name]
+
+        from zhijiang_ledger.config import load_config as load_ledger_config
+
+        ledger_cfg = load_ledger_config()
+        ledger_cfg.corpus_db_path = corpus_db_path
+        ledger_cfg.enable_admin = True
+        ledger_app = mod.create_app(enable_admin=True, cfg=ledger_cfg)
+        parent_app.mount("/ledger", ledger_app)
+    except Exception as exc:
+        print(f"[WARN] 挂载本地《枝江记账本》(/ledger) 失败（不影响字幕库主服务）: {exc}")
 
 
 # 供 Uvicorn 按需懒加载的三种明确实例（避免云端加载 public_app 时触发 local_app/admin 依赖）：
