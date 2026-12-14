@@ -122,7 +122,10 @@ def create_app(
     if serve_frontend and index_html.exists():
         @app.get("/", include_in_schema=False)
         def public_frontend() -> FileResponse:
-            return FileResponse(str(index_html))
+            return FileResponse(
+                str(index_html),
+                headers={"Cache-Control": "no-cache, must-revalidate"},
+            )
 
         for asset_name in (
             "styles.css",
@@ -136,7 +139,10 @@ def create_app(
             if asset_file.exists():
                 def _make_asset_handler(path_str: str):
                     def _serve_asset() -> FileResponse:
-                        return FileResponse(path_str)
+                        return FileResponse(
+                            path_str,
+                            headers={"Cache-Control": "public, max-age=604800"},
+                        )
                     return _serve_asset
 
                 app.add_api_route(

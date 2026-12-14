@@ -282,14 +282,19 @@ body {
 .nav-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 7px 13px;
+  height: 36px;
+  padding: 0 13px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--control-bg);
   color: var(--ink-secondary);
+  font-family: inherit;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s, color 0.15s;
@@ -301,8 +306,9 @@ body {
   color: var(--ink);
 }
 
-.theme-btn {
-  padding: 7px 11px;
+.theme-btn,
+.qa-btn {
+  padding: 0 13px;
 }
 
 .theme-icon,
@@ -312,10 +318,7 @@ body {
   justify-content: center;
   width: 15px;
   height: 15px;
-}
-
-.qa-btn {
-  padding: 7px 11px;
+  flex-shrink: 0;
 }
 
 .main-wrap {
