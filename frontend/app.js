@@ -171,7 +171,7 @@
     } else if (ups.length > 1) {
       input.placeholder = `在 ${ups.join("、")}直播间 的字幕中搜索台词、热梗或名场面…（空格分隔多词）`;
     } else {
-      input.placeholder = "搜台词、搜热梗、搜名场面… 如：玉米粑粑 / 我不甘心 / 爆了 / 勇敢 / 搞清楚（空格分隔多词）";
+      input.placeholder = "搜台词、搜热梗、搜名场面… 如：玉米粑粑 / 我不甘心 / 爆了 / 勇敢 / 搞清楚 / 只有我知道（空格分隔多词）";
     }
   }
 
