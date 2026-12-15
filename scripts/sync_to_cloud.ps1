@@ -126,20 +126,13 @@ $TagsFile     = Join-Path $Root "data\tmp_asr\zhijiang_scene_tags.json.gz"
 $SpeakersFile = Join-Path $Root "data\tmp_asr\zhijiang_speakers.json.gz"
 Remove-Item -Force -ErrorAction SilentlyContinue $ManifestFile, $DeltaFile, $TagsFile, $SpeakersFile
 
+. (Join-Path $PSScriptRoot "_cloud_git_sync.ps1")
+
 # 完整一键更新先拉取最新代码（-SyncOnly 纯增量同步模式不拉代码也不重启服务）
 if (-not $SyncOnly) {
-    $PullCmd = @"
-set -e
-cd $CloudAppDir
-git checkout -- config/announcements.json 2>/dev/null || true
-git pull --ff-only -q origin main
-.venv/bin/python run.py sync-manifest
-"@
-    $PullCmd = $PullCmd -replace "`r`n", "`n"
-    $RemoteManifestJson = & ssh $CloudHost $PullCmd
-} else {
-    $RemoteManifestJson = & ssh $CloudHost "cd $CloudAppDir && .venv/bin/python run.py sync-manifest"
+    Sync-CloudGitRepo -CloudHost $CloudHost -CloudAppDir $CloudAppDir -RootDir $Root
 }
+$RemoteManifestJson = & ssh $CloudHost "cd $CloudAppDir && .venv/bin/python run.py sync-manifest"
 if ($LASTEXITCODE -ne 0) {
     throw "SSH 拉取云端清单失败，请检查网络连接或服务器密码/密钥。"
 }

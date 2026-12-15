@@ -61,11 +61,14 @@ rm -f /tmp/zhijiang_quick_delta.json.gz
 "@
 }
 
+. (Join-Path $PSScriptRoot "_cloud_git_sync.ps1")
+
+Write-Host "==> 正在同步云端代码（GitHub 不通时自动通过 SSH 推送本地代码）..." -ForegroundColor Cyan
+Sync-CloudGitRepo -CloudHost $CloudHost -CloudAppDir $CloudAppDir -RootDir $Root
+
 $RemoteCmd = @"
 set -e
 cd $CloudAppDir
-git checkout -- config/announcements.json 2>/dev/null || true
-git pull --ff-only origin main
 mkdir -p config
 printf '%s' '$AnnB64' | base64 -d > config/announcements.json
 $ApplyDeltaBlock
