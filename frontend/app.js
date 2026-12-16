@@ -546,7 +546,7 @@
     }
 
     listEl.innerHTML = visible.map((it) => {
-      const level = ["info", "change", "warn"].includes(it.level) ? it.level : "info";
+      const level = ["info", "change", "warn", "danger", "purple", "pink", "teal", "gray"].includes(it.level) ? it.level : "info";
       const tag = esc(it.tag || "公告");
       const dateHtml = it.date ? `<span class="announcement-date">${esc(it.date)}</span>` : "";
       return `

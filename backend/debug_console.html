@@ -2497,6 +2497,11 @@ function renderAnnouncementsEditor() {
           <option value="info" ${it.level==='info'?'selected':''}>蓝灰 (info/预告)</option>
           <option value="change" ${it.level==='change'?'selected':''}>浅绿 (change/变动)</option>
           <option value="warn" ${it.level==='warn'?'selected':''}>暖黄 (warn/维护)</option>
+          <option value="danger" ${it.level==='danger'?'selected':''}>珊瑚红 (danger/重要)</option>
+          <option value="purple" ${it.level==='purple'?'selected':''}>紫罗兰 (purple/新功能)</option>
+          <option value="pink" ${it.level==='pink'?'selected':''}>樱花粉 (pink/活动)</option>
+          <option value="teal" ${it.level==='teal'?'selected':''}>青碧色 (teal/优化)</option>
+          <option value="gray" ${it.level==='gray'?'selected':''}>中性灰 (gray/常规)</option>
         </select>
         <input type="date" value="${esc(it.date)}" onchange="annItems[${idx}].date=this.value" style="padding:4px 8px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;" />
         <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
