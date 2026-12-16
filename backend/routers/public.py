@@ -38,7 +38,7 @@ def _load_announcements() -> List[Dict[str, Any]]:
         if not content:
             continue
         level = str(item.get("level", "info")).strip().lower()
-        if level not in ("info", "change", "warn"):
+        if level not in ("info", "change", "warn", "danger", "purple", "pink", "teal", "gray"):
             level = "info"
         active_items.append(
             {

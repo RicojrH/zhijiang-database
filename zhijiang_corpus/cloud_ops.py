@@ -99,6 +99,9 @@ def save_cloud_config(
     return load_cloud_config()
 
 
+ALLOWED_ANNOUNCEMENT_LEVELS = ("info", "change", "warn", "danger", "purple", "pink", "teal", "gray")
+
+
 def load_announcements_file() -> List[Dict[str, Any]]:
     if not ANNOUNCEMENTS_PATH.exists():
         return []
@@ -112,7 +115,7 @@ def load_announcements_file() -> List[Dict[str, Any]]:
         if not isinstance(it, dict):
             continue
         level = str(it.get("level", "info")).strip().lower()
-        if level not in ("info", "change", "warn"):
+        if level not in ALLOWED_ANNOUNCEMENT_LEVELS:
             level = "info"
         out.append(
             {
@@ -136,7 +139,7 @@ def save_announcements_file(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]
         if not content:
             continue
         level = str(it.get("level", "info")).strip().lower()
-        if level not in ("info", "change", "warn"):
+        if level not in ALLOWED_ANNOUNCEMENT_LEVELS:
             level = "info"
         cleaned.append(
             {
