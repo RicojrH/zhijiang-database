@@ -617,6 +617,38 @@ body {
   background: var(--chip-color, #576690);
 }
 
+.more-members-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px dashed var(--border-strong, var(--border));
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.more-members-check:hover {
+  border-color: var(--accent);
+  color: var(--ink-secondary);
+  background: var(--control-bg);
+}
+
+.more-members-check input {
+  accent-color: var(--accent);
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+}
+
 /* 场景多选条 */
 .scene-strip {
   display: flex;
@@ -2370,6 +2402,12 @@ mark {
     padding: 3px 10px;
     gap: 5px;
     font-size: 12.5px;
+  }
+  .more-members-check {
+    min-height: 31px;
+    padding: 3px 9px;
+    gap: 5px;
+    font-size: 12px;
   }
   .color-dot {
     width: 7px;

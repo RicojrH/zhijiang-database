@@ -40,10 +40,13 @@
     unknown: "未标注"
   };
 
+  const EXTRA_MEMBERS = new Set(["向晚"]);
+
   const state = {
     selectedUps: new Set(),
     selectedSpeakers: new Set(),
     selectedScenes: new Set(),
+    showMoreMembers: false,
     currentPage: 1,
     totalPages: 0,
     totalHits: 0,
@@ -212,11 +215,41 @@
     $("resultsSection").classList.remove("hidden");
   }
 
-  function renderMemberChips() {
-    const wrap = $("memberStrip");
-    const members = state.members.length
+  function getAllMembers() {
+    return state.members.length
       ? state.members
       : Object.keys(MEMBER_THEMES).map((up_name) => ({ up_name, ...MEMBER_THEMES[up_name] }));
+  }
+
+  function getVisibleMembers() {
+    const all = getAllMembers();
+    return state.showMoreMembers ? all : all.filter((m) => !EXTRA_MEMBERS.has(m.up_name));
+  }
+
+  function setShowMoreMembers(checked) {
+    const next = Boolean(checked);
+    if (state.showMoreMembers === next) return;
+    state.showMoreMembers = next;
+    let selectionChanged = false;
+    if (!next) {
+      EXTRA_MEMBERS.forEach((name) => {
+        if (state.selectedUps.delete(name)) selectionChanged = true;
+        if (state.selectedSpeakers.delete(name)) selectionChanged = true;
+      });
+    }
+    applyThemeAccent();
+    renderMemberChips();
+    renderSpeakerChips();
+    renderLandingStatsAndCards();
+    updateMobileFilterBadge();
+    if (selectionChanged && hasActiveQueryCondition()) {
+      runSearch(1, false);
+    }
+  }
+
+  function renderMemberChips() {
+    const wrap = $("memberStrip");
+    const members = getVisibleMembers();
 
     const allActive = state.selectedUps.size === 0 ? "active" : "";
     const allChipStyle = isDarkMode()
@@ -241,19 +274,27 @@
         </button>
       `;
     }).join("");
+    const moreToggle = `
+      <label class="more-members-check" title="勾选后显示向晚">
+        <input type="checkbox" class="more-members-toggle" ${state.showMoreMembers ? "checked" : ""} />
+        <span>显示更多人物</span>
+      </label>
+    `;
 
-    wrap.innerHTML = allBtn + memberBtns;
+    wrap.innerHTML = allBtn + memberBtns + moreToggle;
     wrap.querySelectorAll(".member-chip").forEach((btn) => {
       btn.addEventListener("click", () => toggleMember(btn.dataset.up || "", false));
     });
+    const moreInput = wrap.querySelector(".more-members-toggle");
+    if (moreInput) {
+      moreInput.addEventListener("change", (e) => setShowMoreMembers(e.target.checked));
+    }
   }
 
   function renderSpeakerChips() {
     const wrap = $("speakerStrip");
     if (!wrap) return;
-    const members = state.members.length
-      ? state.members
-      : Object.keys(MEMBER_THEMES).map((up_name) => ({ up_name, ...MEMBER_THEMES[up_name] }));
+    const members = getVisibleMembers();
 
     const allActive = state.selectedSpeakers.size === 0 ? "active" : "";
     const allChipStyle = isDarkMode()
@@ -278,11 +319,21 @@
         </button>
       `;
     }).join("");
+    const moreToggle = `
+      <label class="more-members-check" title="勾选后显示向晚">
+        <input type="checkbox" class="more-members-toggle" ${state.showMoreMembers ? "checked" : ""} />
+        <span>显示更多人物</span>
+      </label>
+    `;
 
-    wrap.innerHTML = allBtn + speakerBtns;
+    wrap.innerHTML = allBtn + speakerBtns + moreToggle;
     wrap.querySelectorAll(".member-chip").forEach((btn) => {
       btn.addEventListener("click", () => toggleSpeaker(btn.dataset.speaker || ""));
     });
+    const moreInput = wrap.querySelector(".more-members-toggle");
+    if (moreInput) {
+      moreInput.addEventListener("change", (e) => setShowMoreMembers(e.target.checked));
+    }
   }
 
   function renderSceneChips() {
@@ -299,15 +350,17 @@
     if (!upName) {
       state.selectedUps.clear();
     } else if (exclusive) {
+      if (EXTRA_MEMBERS.has(upName)) state.showMoreMembers = true;
       state.selectedUps.clear();
       state.selectedUps.add(upName);
     } else {
       if (state.selectedUps.has(upName)) {
         state.selectedUps.delete(upName);
       } else {
+        if (EXTRA_MEMBERS.has(upName)) state.showMoreMembers = true;
         state.selectedUps.add(upName);
       }
-      const totalMembers = state.members.length || 6;
+      const totalMembers = getAllMembers().length || 6;
       if (state.selectedUps.size >= totalMembers) {
         state.selectedUps.clear();
       }
@@ -415,7 +468,7 @@
       } else {
         state.selectedSpeakers.add(speakerName);
       }
-      const totalMembers = state.members.length || 6;
+      const totalMembers = getAllMembers().length || 6;
       if (state.selectedSpeakers.size >= totalMembers) {
         state.selectedSpeakers.clear();
       }
@@ -576,9 +629,7 @@
       st.by_up.forEach((row) => { byUpMap[row.up_name] = row; });
     }
 
-    const members = state.members.length
-      ? state.members
-      : Object.keys(MEMBER_THEMES).map((up_name) => ({ up_name, ...MEMBER_THEMES[up_name] }));
+    const members = getVisibleMembers();
 
     $("memberGrid").innerHTML = members.map((m) => {
       const t = getTheme(m.up_name);
@@ -1055,10 +1106,12 @@
     state.selectedUps.clear();
     state.selectedSpeakers.clear();
     state.selectedScenes.clear();
+    state.showMoreMembers = false;
     applyThemeAccent();
     renderMemberChips();
     renderSpeakerChips();
     renderSceneChips();
+    renderLandingStatsAndCards();
     updateMobileFilterBadge();
     setMobileFiltersOpen(false);
     syncClearBtn();
@@ -1082,6 +1135,12 @@
     state.selectedUps = new Set(prev.selectedUps || []);
     state.selectedSpeakers = new Set(prev.selectedSpeakers || []);
     state.selectedScenes = new Set(prev.selectedScenes || []);
+    if (
+      Array.from(state.selectedUps).some((n) => EXTRA_MEMBERS.has(n)) ||
+      Array.from(state.selectedSpeakers).some((n) => EXTRA_MEMBERS.has(n))
+    ) {
+      state.showMoreMembers = true;
+    }
     applyThemeAccent();
     renderMemberChips();
     renderSpeakerChips();
@@ -1230,10 +1289,12 @@
     state.selectedUps.clear();
     state.selectedSpeakers.clear();
     state.selectedScenes.clear();
+    state.showMoreMembers = false;
     applyThemeAccent();
     renderMemberChips();
     renderSpeakerChips();
     renderSceneChips();
+    renderLandingStatsAndCards();
     updateMobileFilterBadge();
     setMobileFiltersOpen(false);
     syncClearBtn();
