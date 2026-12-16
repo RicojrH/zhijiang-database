@@ -648,6 +648,8 @@
     }
 
     const members = getVisibleMembers();
+    const gridMore = $("memberGridMoreToggle");
+    if (gridMore) gridMore.checked = state.showMoreMembers;
 
     $("memberGrid").innerHTML = members.map((m) => {
       const t = getTheme(m.up_name);
@@ -1336,6 +1338,12 @@
           applyThemeMode("auto", false);
         }
       });
+    }
+
+    const gridMoreToggle = $("memberGridMoreToggle");
+    if (gridMoreToggle) {
+      gridMoreToggle.checked = state.showMoreMembers;
+      gridMoreToggle.addEventListener("change", (e) => setShowMoreMembers(e.target.checked));
     }
 
     $("sceneStrip").querySelectorAll(".scene-chip").forEach((btn) => {

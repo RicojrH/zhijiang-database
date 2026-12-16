@@ -20,7 +20,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261216m2" />
+  <link rel="stylesheet" href="./styles.css?v=20261216m3" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -227,9 +227,15 @@
       </div>
 
       <div>
-        <div class="section-head">
-          <h2>按直播间进入检索</h2>
-          <span>点击直播间卡片按应援色切换筛选，输入关键词即可直达对应台词</span>
+        <div class="section-head section-head-members">
+          <div class="section-head-title-group">
+            <h2>按直播间进入检索</h2>
+            <span>点击直播间卡片按应援色切换筛选，输入关键词即可直达对应台词</span>
+          </div>
+          <label class="more-members-check more-members-check-compact" title="勾选后显示向晚（与上方筛选区同步）">
+            <input type="checkbox" id="memberGridMoreToggle" class="more-members-toggle" />
+            <span>显示更多人物</span>
+          </label>
         </div>
         <div class="member-grid" id="memberGrid"></div>
       </div>
@@ -395,6 +401,6 @@
   </button>
 
   <script src="./config.js?v=20261214a"></script>
-  <script src="./app.js?v=20261216m2"></script>
+  <script src="./app.js?v=20261216m3"></script>
 </body>
 </html>
