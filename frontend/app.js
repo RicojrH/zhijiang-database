@@ -256,7 +256,7 @@
       ? "--chip-color:#849AD6;--chip-bg:rgba(132,154,214,0.16);--chip-ink:#D4E0FC;"
       : "--chip-color:#576690;--chip-bg:#F1F3F8;--chip-ink:#1B2232;";
     const allBtn = `
-      <span class="strip-label">直播间（可多选）</span>
+      <span class="strip-label">直播间<span class="strip-label-hint">（可多选）</span></span>
       <button type="button" class="member-chip ${allActive}"
         data-up="" style="${allChipStyle}">
         全部直播间
@@ -301,7 +301,7 @@
       ? "--chip-color:#849AD6;--chip-bg:rgba(132,154,214,0.16);--chip-ink:#D4E0FC;"
       : "--chip-color:#576690;--chip-bg:#F1F3F8;--chip-ink:#1B2232;";
     const allBtn = `
-      <span class="strip-label">发言人（可多选）</span>
+      <span class="strip-label">发言人<span class="strip-label-hint">（可多选）</span></span>
       <button type="button" class="member-chip ${allActive}"
         data-speaker="" style="${allChipStyle}">
         全部发言人
@@ -367,6 +367,7 @@
     }
     applyThemeAccent();
     renderMemberChips();
+    updateMobileFilterBadge();
     if (hasActiveQueryCondition()) {
       runSearch(1, false);
     } else {
@@ -439,15 +440,31 @@
   function updateMobileFilterBadge() {
     const toggleBtn = $("mobileFilterToggle");
     const badgeEl = $("mobileFilterBadge");
-    if (!toggleBtn || !badgeEl) return;
+    const resetBtn = $("mobileResetBtn");
     let count = 0;
     if ($("dateFrom") && $("dateFrom").value) count += 1;
     if ($("dateTo") && $("dateTo").value) count += 1;
     if ($("bvidFilter") && $("bvidFilter").value.trim()) count += 1;
 
-    badgeEl.textContent = String(count);
-    badgeEl.classList.toggle("hidden", count === 0);
-    toggleBtn.classList.toggle("has-active", count > 0);
+    if (badgeEl) {
+      badgeEl.textContent = String(count);
+      badgeEl.classList.toggle("hidden", count === 0);
+    }
+    if (toggleBtn) {
+      toggleBtn.classList.toggle("has-active", count > 0);
+    }
+    if (resetBtn) {
+      const hasAny = Boolean(
+        ($("qInput") && $("qInput").value.trim()) ||
+        count > 0 ||
+        state.selectedUps.size > 0 ||
+        state.selectedSpeakers.size > 0 ||
+        state.selectedScenes.size > 0 ||
+        ($("sortFilter") && $("sortFilter").value !== "date_desc") ||
+        ($("fuzzyToggle") && !$("fuzzyToggle").checked)
+      );
+      resetBtn.classList.toggle("has-active", hasAny);
+    }
   }
 
   function setMobileFiltersOpen(open) {
@@ -521,6 +538,7 @@
     card.classList.remove("hidden");
     const previewCount = isMobileViewport() ? 1 : 3;
     const expanded = state.announcementsExpanded;
+    card.classList.toggle("is-expanded", expanded);
     const visible = expanded ? list : list.slice(0, previewCount);
 
     if (metaEl) {
@@ -1257,6 +1275,7 @@
 
   function syncClearBtn() {
     $("clearInputBtn").classList.toggle("hidden", !$("qInput").value);
+    updateMobileFilterBadge();
   }
 
   let lastStatsFetchAt = 0;
@@ -1394,8 +1413,22 @@
     });
 
     // 关于 / 作者弹窗 & 精简 Q&A 弹窗
-    const openModal = () => $("aboutModal").classList.remove("hidden");
-    const closeModal = () => $("aboutModal").classList.add("hidden");
+    const syncModalBodyLock = () => {
+      const anyOpen = ["aboutModal", "qaModal"].some((id) => {
+        const el = $(id);
+        return el && !el.classList.contains("hidden");
+      });
+      document.documentElement.classList.toggle("modal-open", anyOpen);
+      document.body.classList.toggle("modal-open", anyOpen);
+    };
+    const openModal = () => {
+      $("aboutModal").classList.remove("hidden");
+      syncModalBodyLock();
+    };
+    const closeModal = () => {
+      $("aboutModal").classList.add("hidden");
+      syncModalBodyLock();
+    };
     $("aboutBtn").addEventListener("click", openModal);
     $("footerAboutBtn").addEventListener("click", (e) => { e.preventDefault(); openModal(); });
     $("closeModalBtn").addEventListener("click", closeModal);
@@ -1420,9 +1453,11 @@
     const qaModal = $("qaModal");
     const openQaModal = () => {
       if (qaModal) qaModal.classList.remove("hidden");
+      syncModalBodyLock();
     };
     const closeQaModal = () => {
       if (qaModal) qaModal.classList.add("hidden");
+      syncModalBodyLock();
     };
     if ($("qaBtn")) $("qaBtn").addEventListener("click", openQaModal);
     if ($("closeQaModalBtn")) $("closeQaModalBtn").addEventListener("click", closeQaModal);

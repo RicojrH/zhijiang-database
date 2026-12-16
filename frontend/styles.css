@@ -2267,6 +2267,27 @@ mark {
   display: none !important;
 }
 
+/* 移动端 Bottom Sheet 把手与弹窗锁滚（桌面端隐藏） */
+.sheet-handle {
+  display: none;
+}
+
+html.modal-open,
+body.modal-open {
+  overflow: hidden;
+}
+
+@keyframes sheetSlideUp {
+  from {
+    transform: translateY(28px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
 /* 平板适配 */
 @media (max-width: 900px) {
   .stats-strip {
@@ -2280,26 +2301,32 @@ mark {
   }
 }
 
-/* 手机端深度适配 */
+/* 手机端深度适配（对齐记账本移动端质感，同时保持搜索与核心筛选常驻直观） */
 @media (max-width: 640px) {
+  /* 1. 顶部导航栏：单行极简，永不折行 */
   .header-inner {
-    padding: 9px 12px;
+    padding: 8px 12px;
+    flex-wrap: nowrap;
     gap: 8px;
   }
   .brand {
-    gap: 9px;
+    gap: 7px;
+    min-width: 0;
+    flex-shrink: 0;
   }
   .brand-mark {
-    padding: 5px;
+    padding: 4.5px;
     gap: 2.5px;
-    grid-template-columns: repeat(3, 6px);
+    border-radius: 7px;
+    grid-template-columns: repeat(3, 5.5px);
   }
   .brand-mark span {
-    width: 6px;
-    height: 6px;
+    width: 5.5px;
+    height: 5.5px;
   }
   .brand-title {
-    font-size: 15.5px;
+    font-size: 15px;
+    white-space: nowrap;
   }
   .brand-sub {
     display: none;
@@ -2307,26 +2334,35 @@ mark {
   #themeLabel {
     display: none;
   }
-  .theme-btn {
-    padding: 6px 8px;
-  }
   .header-nav {
     gap: 5px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
   }
   .header-nav .nav-btn {
-    padding: 6px 9px;
+    height: 32px;
+    padding: 0 9px;
     font-size: 12px;
+    gap: 4px;
   }
-  .qa-modal-card {
-    padding: 18px 16px;
-    max-height: 88vh;
+  .header-nav .nav-btn .nav-icon {
+    display: none;
   }
+  .header-nav .theme-btn {
+    width: 32px;
+    padding: 0;
+  }
+  #aboutBtn {
+    display: none;
+  }
+
+  /* 2. 主画布与检索面板 */
   .main-wrap {
-    padding: 12px 12px 44px;
+    padding: 10px 12px calc(36px + env(safe-area-inset-bottom, 0px));
   }
   .search-panel {
-    padding: 12px;
-    border-radius: var(--radius-md);
+    padding: 11px 12px;
+    border-radius: 13px;
   }
   /* 搜索框与主检索按钮并排一行，首屏更干净 */
   .search-box-row {
@@ -2338,21 +2374,24 @@ mark {
   }
   .search-box-row .btn-primary {
     width: auto;
-    min-height: 44px;
-    padding: 0 15px;
-    font-size: 14px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0 14px;
+    font-size: 13.5px;
     border-radius: 10px;
     flex-shrink: 0;
+    white-space: nowrap;
   }
   .input-icon {
     left: 11px;
   }
   /* 16px 字号防止 iOS Safari 聚焦输入框时强制放大页面 */
   .search-input {
-    min-height: 44px;
-    padding: 9px 34px 9px 36px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0 34px 0 34px;
     font-size: 16px;
-    border-radius: 10px;
+    border-radius: 11px;
   }
   .search-input::placeholder {
     font-size: 13.5px;
@@ -2377,66 +2416,88 @@ mark {
     gap: 6px;
     font-size: 13px;
   }
-  /* 直播间 / 发言人 / 场景均取消横向滑动，改为自然换行（两排紧凑排布） */
-  .member-strip {
-    flex-wrap: wrap;
-    overflow-x: visible;
+
+  /* 直播间 / 发言人 / 场景：全部常驻展示不折叠，改为紧凑单行横向顺滑滚动 */
+  .member-strip,
+  .scene-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
     gap: 6px;
-    margin-top: 11px;
-    padding: 0;
+    margin-top: 9px;
+    padding: 1px 0 2px;
     mask-image: none;
     -webkit-mask-image: none;
   }
+  .member-strip::-webkit-scrollbar,
+  .scene-strip::-webkit-scrollbar {
+    display: none;
+  }
   .speaker-strip {
-    margin-top: 9px;
+    margin-top: 7px;
+  }
+  .scene-strip {
+    margin-top: 7px;
   }
   .strip-label {
-    flex-basis: 100%;
+    flex-shrink: 0;
     font-size: 11.5px;
-    margin: 0 0 1px;
-    line-height: 1.3;
+    font-weight: 700;
+    color: var(--ink-muted);
+    margin: 0 2px 0 0;
+    white-space: nowrap;
+  }
+  .strip-label-hint {
+    display: none;
   }
   .member-chip {
     flex-shrink: 0;
-    min-height: 31px;
-    padding: 3px 10px;
+    min-height: 30px;
+    height: 30px;
+    padding: 0 10px;
     gap: 5px;
     font-size: 12.5px;
+    white-space: nowrap;
   }
   .more-members-check {
-    min-height: 31px;
-    padding: 3px 9px;
+    flex-shrink: 0;
+    min-height: 30px;
+    height: 30px;
+    padding: 0 9px;
     gap: 5px;
     font-size: 12px;
+    white-space: nowrap;
   }
   .color-dot {
     width: 7px;
     height: 7px;
   }
-  .strip-caveat-row {
-    margin-top: 4px;
-  }
-  .scene-caveat {
-    font-size: 11px;
-    line-height: 1.4;
-  }
-  .scene-strip {
-    margin-top: 9px;
-    gap: 6px;
+  /* 移动端隐藏冗长免责小字（Q&A 中已完整说明），释放首屏空间 */
+  .strip-caveat-row,
+  .scene-strip .scene-caveat,
+  .notice-banner {
+    display: none;
   }
   .scene-chip {
+    flex-shrink: 0;
     min-height: 30px;
-    padding: 3px 10px;
-    font-size: 12px;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    white-space: nowrap;
   }
-  /* 排序 / 每页 / 同音扩展常驻展示（字号克制精简），仅日期与 BV 号收入折叠区 */
+
+  /* 排序 / 每页 / 同音扩展常驻展示，仅日期与 BV 号收入折叠区 */
   .filters-bar {
-    margin-top: 10px;
-    padding-top: 10px;
+    margin-top: 9px;
+    padding-top: 9px;
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 8px;
+    gap: 7px;
     font-size: 12.5px;
   }
   .filters-always-row {
@@ -2452,7 +2513,7 @@ mark {
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     font-size: 12px;
   }
   .filter-item > span {
@@ -2467,14 +2528,16 @@ mark {
     width: 100%;
     max-width: 100%;
     min-height: 34px;
-    padding: 4px 8px;
+    padding: 5px 8px;
+    border-radius: 9px;
     font-size: 12.5px;
-    line-height: 1.3;
+    line-height: normal;
   }
   .fuzzy-check {
     grid-column: 1 / -1;
     min-height: 34px;
     padding: 4px 10px;
+    border-radius: 9px;
     font-size: 12.5px;
     justify-content: flex-start;
   }
@@ -2491,22 +2554,33 @@ mark {
   }
   .mobile-filter-toggle {
     min-height: 34px;
-    padding: 4px 10px;
+    height: 34px;
+    padding: 0 11px;
+    border-radius: 9px;
     font-size: 12.5px;
   }
   .mobile-reset-btn {
     min-height: 34px;
-    padding: 4px 12px;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 9px;
     font-size: 12.5px;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
   }
-  /* 日期与 BV 号折叠区：展开后三项各占一整行，彻底杜绝 iOS 日期选择框重叠 */
+  .mobile-reset-btn.has-active {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: var(--accent-bg);
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+  /* 日期与 BV 号折叠区：展开后三项各占一整行，16px 防 iOS 放大 */
   .date-bvid-wrap {
     order: 3;
     display: none;
     flex-direction: column;
-    gap: 7px;
-    padding: 9px 10px;
-    border-radius: var(--radius-sm);
+    gap: 8px;
+    padding: 10px 11px;
+    border-radius: 10px;
     background: var(--input-bg);
     border: 1px solid var(--border);
   }
@@ -2519,39 +2593,72 @@ mark {
   .date-bvid-wrap input[type="date"],
   .date-bvid-wrap input[type="text"] {
     background: var(--surface);
-    font-size: 13px;
-    min-height: 34px;
+    font-size: 16px;
+    min-height: 38px;
+    height: 38px;
     -webkit-appearance: none;
     appearance: none;
   }
-  /* 首页总览区更紧凑 */
+
+  /* 3. 首页总览区与单行极简公告栏（对齐记账本） */
   .landing-board {
-    margin-top: 14px;
-    gap: 14px;
+    margin-top: 12px;
+    gap: 12px;
   }
   .announcement-card {
-    padding: 11px 13px;
+    padding: 8px 11px;
+    border-radius: 10px;
+  }
+  .announcement-head {
+    margin-bottom: 4px;
+  }
+  .announcement-title {
+    font-size: 12px;
+    gap: 6px;
+  }
+  .announcement-meta {
+    font-size: 11px;
   }
   .announcement-item {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .announcement-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .announcement-card.is-expanded .announcement-item {
     flex-wrap: wrap;
-    gap: 4px 7px;
-    font-size: 13px;
+    align-items: baseline;
+  }
+  .announcement-card.is-expanded .announcement-text {
+    white-space: normal;
+    overflow: visible;
   }
   .announcement-date {
+    display: none;
+  }
+  .announcement-card.is-expanded .announcement-date {
+    display: inline;
     margin-left: auto;
   }
-  .notice-banner {
-    padding: 10px 12px;
-    font-size: 12.5px;
-    line-height: 1.55;
+  .announcement-toggle {
+    margin-top: 4px;
+    font-size: 11.5px;
   }
+
   /* 统计卡片：前两项并排 2 列，时间跨度占第 2 行满宽 */
   .stats-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 9px;
+    gap: 8px;
   }
   .stat-card {
     padding: 12px 13px;
+    border-radius: 13px;
   }
   .stat-card-wide {
     grid-column: 1 / -1;
@@ -2563,7 +2670,7 @@ mark {
     font-size: 19px;
   }
   .stat-value-date {
-    font-size: 16px;
+    font-size: 15.5px;
   }
   .stat-sub {
     font-size: 11.5px;
@@ -2571,6 +2678,7 @@ mark {
   /* 热搜榜移动端紧凑触控列表 */
   .hot-board-card {
     padding: 13px 12px;
+    border-radius: 13px;
   }
   .hot-board-head {
     gap: 9px;
@@ -2617,6 +2725,9 @@ mark {
     gap: 2px;
     margin-bottom: 8px;
   }
+  .section-head h2 {
+    font-size: 15px;
+  }
   .section-head span {
     font-size: 12px;
   }
@@ -2628,7 +2739,7 @@ mark {
     padding: 4px 11px;
     font-size: 12.5px;
   }
-  /* 6 位成员卡片：手机端 2 列 × 3 行紧凑网格 */
+  /* 成员卡片：手机端 2 列紧凑网格 */
   .member-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 9px;
@@ -2636,6 +2747,14 @@ mark {
   .member-card {
     padding: 12px 11px;
     gap: 8px;
+    border-radius: 13px;
+  }
+  .member-card:hover {
+    transform: none;
+    box-shadow: var(--shadow-sm);
+  }
+  .member-card:active {
+    background: var(--surface-hover);
   }
   .member-card-top {
     gap: 6px;
@@ -2665,18 +2784,29 @@ mark {
     font-size: 11.5px;
     padding-top: 6px;
   }
-  /* 检索结果卡片与防溢出气泡 */
+
+  /* 4. 检索结果卡片与防溢出气泡 */
   .results-section {
-    margin-top: 14px;
+    margin-top: 12px;
   }
   .result-summary-bar {
-    font-size: 12.5px;
+    font-size: 12px;
     gap: 6px;
     margin-bottom: 8px;
   }
+  .hit-list {
+    gap: 10px;
+  }
   .hit-card {
     position: relative;
-    padding: 12px 13px;
+    padding: 13px 14px 11px;
+    border-radius: 13px;
+  }
+  .hit-card:hover {
+    box-shadow: var(--shadow-sm);
+  }
+  .hit-card:active {
+    background: var(--surface-hover);
   }
   .hit-meta {
     gap: 5px 6px;
@@ -2703,7 +2833,7 @@ mark {
   }
   .hit-content {
     font-size: 15.5px;
-    line-height: 1.65;
+    line-height: 1.62;
   }
   .hit-foot {
     flex-direction: column;
@@ -2729,7 +2859,7 @@ mark {
   .act-link {
     min-width: 0;
     justify-content: center;
-    min-height: 36px;
+    min-height: 34px;
     padding: 4px 6px;
     border-radius: 8px;
     background: var(--control-bg);
@@ -2742,6 +2872,7 @@ mark {
   .session-mode-bar {
     padding: 10px 12px;
     gap: 8px;
+    border-radius: 12px;
   }
   .session-mode-actions {
     width: 100%;
@@ -2757,7 +2888,7 @@ mark {
   .act-app-link {
     display: inline-flex;
     grid-column: 1 / -1;
-    min-height: 38px;
+    min-height: 36px;
     font-weight: 700;
     background: var(--m-bg, var(--accent-bg));
     border-color: color-mix(in srgb, var(--m-color, var(--accent)) 42%, transparent);
@@ -2766,6 +2897,7 @@ mark {
   .ctx-drawer {
     padding: 10px 11px;
     font-size: 13px;
+    border-radius: 9px;
   }
   .ctx-row {
     gap: 7px;
@@ -2774,12 +2906,18 @@ mark {
     min-width: 48px;
     font-size: 11.5px;
   }
-  /* 移动端精简翻页栏 */
+
+  /* 5. 移动端精简翻页栏（顶部单行省空间，底部保留跳页） */
   .pager-bar {
     flex-direction: column;
     align-items: stretch;
-    padding: 9px 10px;
+    padding: 8px 10px;
     gap: 8px;
+    border-radius: 12px;
+    margin: 10px 0;
+  }
+  #pagerTop .pager-jump {
+    display: none;
   }
   .pager-nav {
     justify-content: center;
@@ -2802,11 +2940,59 @@ mark {
     width: 58px;
     font-size: 16px;
   }
+
+  /* 6. 所有弹窗改为原生 Bottom Sheet（底部抽屉，对齐记账本） */
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+    overscroll-behavior: contain;
+  }
+  .modal-card {
+    max-width: 100%;
+    max-height: 88dvh;
+    border-radius: 20px 20px 0 0;
+    border-bottom: none;
+    border-left: none;
+    border-right: none;
+    padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    animation: sheetSlideUp 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .qa-modal-card {
+    padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    max-height: 88dvh;
+  }
+  .sheet-handle {
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    margin: 0 auto 10px;
+    flex-shrink: 0;
+  }
+  .modal-head h3 {
+    font-size: 17px;
+  }
+  .info-row {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 10px 12px;
+  }
+
+  /* 7. 悬浮回到顶部按钮与页脚安全区 */
+  .back-to-top-btn {
+    right: 14px;
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    width: 40px;
+    height: 40px;
+  }
   .footer-inner {
     flex-direction: column;
     align-items: flex-start;
-    padding: 16px 14px calc(20px + env(safe-area-inset-bottom, 0px));
-    font-size: 12.5px;
+    padding: 16px 14px calc(22px + env(safe-area-inset-bottom, 0px));
+    font-size: 12px;
   }
   .footer-metrics {
     flex-wrap: wrap;

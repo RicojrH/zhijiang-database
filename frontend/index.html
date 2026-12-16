@@ -20,7 +20,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261216a" />
+  <link rel="stylesheet" href="./styles.css?v=20261216m2" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -86,6 +86,7 @@
             class="search-input"
             type="text"
             autocomplete="off"
+            enterkeyhint="search"
             placeholder="搜台词、搜热梗、搜名场面… 如：玉米粑粑 / 我不甘心 / 爆了 / 勇敢 / 搞清楚 / 只有我知道（空格分隔多词）"
           />
           <button type="button" id="clearInputBtn" class="clear-btn hidden" aria-label="清空输入">
@@ -110,7 +111,7 @@
       </div>
 
       <div class="scene-strip" id="sceneStrip" role="group" aria-label="按场景多选筛选">
-        <span class="strip-label">场景（可多选）</span>
+        <span class="strip-label">场景<span class="strip-label-hint">（可多选）</span></span>
         <button type="button" class="scene-chip active" data-scene="">全部场景</button>
         <button type="button" class="scene-chip" data-scene="solo">单播</button>
         <button type="button" class="scene-chip" data-scene="duo">双播</button>
@@ -171,7 +172,7 @@
               <line x1="8" y1="2" x2="8" y2="6"></line>
               <line x1="3" y1="10" x2="21" y2="10"></line>
             </svg>
-            <span id="mobileFilterLabel">按日期 / BV号筛选</span>
+            <span id="mobileFilterLabel">日期 / BV号</span>
             <span class="mobile-filter-badge hidden" id="mobileFilterBadge">0</span>
             <span class="mobile-filter-caret" aria-hidden="true"></span>
           </button>
@@ -268,6 +269,7 @@
   <!-- 精简 Q&A 弹窗 -->
   <div class="modal-backdrop hidden" id="qaModal" role="dialog" aria-modal="true" aria-labelledby="qaModalTitle">
     <div class="modal-card qa-modal-card">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
         <div>
           <h3 id="qaModalTitle">使用说明与常见 Q&amp;A</h3>
@@ -352,6 +354,7 @@
   <!-- 作者与开源项目弹窗 -->
   <div class="modal-backdrop hidden" id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
         <h3 id="modalTitle">关于枝江字幕检索与作者</h3>
         <button type="button" class="nav-btn" id="closeModalBtn">关闭</button>
@@ -392,6 +395,6 @@
   </button>
 
   <script src="./config.js?v=20261214a"></script>
-  <script src="./app.js?v=20261216a"></script>
+  <script src="./app.js?v=20261216m2"></script>
 </body>
 </html>
