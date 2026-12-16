@@ -1779,6 +1779,12 @@ html[data-theme="dark"] .hot-rank-badge.is-hot {
   border: 1px solid var(--tag-warn-border);
 }
 
+.badge-asr-legacy-qwen3 {
+  background: var(--tag-danger-bg);
+  color: var(--tag-danger-ink);
+  border: 1px solid var(--tag-danger-border);
+}
+
 .source-popover {
   position: absolute;
   left: 0;
@@ -1824,6 +1830,12 @@ html[data-theme="dark"] .hot-rank-badge.is-hot {
   background: var(--tag-warn-bg);
   color: var(--tag-warn-ink);
   border: 1px solid var(--tag-warn-border);
+}
+
+.hit-asr-notice.is-legacy-qwen3 {
+  background: var(--tag-danger-bg);
+  color: var(--tag-danger-ink);
+  border: 1px solid var(--tag-danger-border);
 }
 
 .hit-asr-icon {

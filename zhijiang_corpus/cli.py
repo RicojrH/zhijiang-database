@@ -610,6 +610,7 @@ def cmd_run_voiceprint(args: argparse.Namespace) -> int:
 
     cfg = load_config(db_path=args.db)
     db = CorpusDB(cfg.db_path)
+    bvids = [b.strip() for b in str(args.bvid or "").replace("，", ",").split(",") if b.strip()] or None
     res = run_voiceprint_batch(
         db,
         cfg,
@@ -622,6 +623,8 @@ def cmd_run_voiceprint(args: argparse.Namespace) -> int:
         num_threads=args.threads,
         prefetch=args.prefetch,
         force=args.force,
+        bvids=bvids,
+        page=args.page,
     )
     _print_json(res)
     return 0
@@ -973,6 +976,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_vp.add_argument("--prefetch", type=int, default=3, help="后台并发下载+FFmpeg 转码线程数（默认 3）")
     p_vp.add_argument("--shard-index", type=int, default=0, help="多进程分片序号")
     p_vp.add_argument("--shard-total", type=int, default=1, help="多进程分片总数")
+    p_vp.add_argument("--bvid", default=None, help="仅对指定 BV 号执行声纹标注（多个用逗号分隔；指定后不受 scope 限制）")
+    p_vp.add_argument("--page", type=int, default=None, help="仅对指定分 P 序号执行声纹标注（配合 --bvid）")
     p_vp.add_argument("--force", action="store_true", help="强制重跑已标注分 P")
     p_vp.set_defaults(func=cmd_run_voiceprint)
 

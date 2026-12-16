@@ -17,6 +17,7 @@ from __future__ import annotations
 import difflib
 import gc
 import importlib.util
+import inspect
 import logging
 import math
 import os
@@ -81,21 +82,23 @@ DEFAULT_ZHIJIANG_PROMPT = (
 )
 
 DEFAULT_ZHIJIANG_QWEN3_CONTEXT = (
-    "嘉然、贝拉、乃琳、向晚、心宜、思诺、珈乐、A-SOUL、枝江、枝江娱乐、枝江大学、"
-    "小心思、嘉心糖、顶碗人、贝极星、奶淇琳、小海诺、心球仪、小作文、二创计划"
+    "嘉然、然然、然比、然姐、贝拉、拉姐、乃琳、乃老师、乃宝、向晚、晚晚、晚比、"
+    "心宜、小宜、宜宝、思诺、诺宝、小诺、珈乐、A-SOUL、枝江、枝江娱乐、枝江大学、"
+    "小心思、嘉心糖、顶碗人、贝极星、奶淇琳、小海螺、小螺、小海诺、心球仪、小作文、二创计划"
 )
 
 BASE_ZHIJIANG_QWEN3_CONTEXT = (
-    "A-SOUL、枝江、枝江娱乐、枝江大学、嘉然、贝拉、乃琳、向晚、心宜、思诺、珈乐、小作文、二创计划"
+    "A-SOUL、枝江、枝江娱乐、枝江大学、嘉然、然然、然比、然姐、贝拉、拉姐、"
+    "乃琳、乃老师、乃宝、向晚、晚晚、晚比、心宜、小宜、宜宝、思诺、诺宝、小诺、珈乐、小作文、二创计划"
 )
 
 MEMBER_QWEN3_CONTEXT: Dict[str, Tuple[str, ...]] = {
-    "嘉然": ("嘉然", "然然", "然比", "嘉心糖", "小嘉然"),
+    "嘉然": ("嘉然", "然然", "然比", "然姐", "嘉心糖", "小嘉然"),
     "贝拉": ("贝拉", "拉姐", "贝极星", "小贝拉"),
-    "乃琳": ("乃琳", "乃宝", "奶淇琳", "琳琳"),
+    "乃琳": ("乃琳", "乃老师", "乃宝", "奶淇琳", "琳琳"),
     "向晚": ("向晚", "晚晚", "晚比", "顶碗人"),
     "心宜": ("心宜", "小宜", "宜宝", "心球仪", "小心思"),
-    "思诺": ("思诺", "小诺", "小海诺", "小心思"),
+    "思诺": ("思诺", "诺宝", "小诺", "小海螺", "小螺", "小海诺", "小心思"),
 }
 
 _GROUP_CONTEXT_TITLE_RE = re.compile(
@@ -130,7 +133,8 @@ _CONTEXT_TERM_SPLIT_RE = re.compile(r"[、，,;；:：\s]+")
 _REPEAT_CHAR_RE = re.compile(r"(.)\1{5,}")
 _REPEAT_PHRASE_RE = re.compile(r"(.{2,6}?)\1{4,}")
 _HARD_PUNCT_END = ("。", "！", "？", "!", "?")
-_SOFT_PUNCT_END = ("，", ",", "、", "；", ";")
+_SOFT_PUNCT_END = ("，", ",", "、", "；", ";", "：", ":", "…")
+_CLOSING_PUNCT_CHARS = frozenset("”’）》」』】])")
 _PUNCT_OR_SPACE_RE = re.compile(
     r"^[\s\.,!?;:'\"`~@#$%^&*()_\-+=\[\]{}<>/\\|，。！？、；：（）【】《》“”‘’…—·♪♫～]+$"
 )
@@ -138,6 +142,127 @@ _PUNCT_OR_SPACE_RE = re.compile(
 _CUDA_DLLS_REGISTERED = False
 _CUDA_REG_LOCK = threading.Lock()
 _VAD_LOCK = threading.Lock()
+_QWEN3_PATCH_LOCK = threading.Lock()
+_OPENING_PUNCT_CHARS = frozenset("《（(“‘「『【[")
+
+
+def _patch_qwen3_audio_encoder_attention_mask() -> bool:
+    """修补 qwen-asr 0.0.6 在非 FlashAttention2（sdpa/eager）下遗漏音频窗口注意力掩码的上游 Bug.
+
+    根因（QwenLM/Qwen3-ASR Issue #213 / PR #103）：
+      Qwen3ASRAudioEncoder 定义了 _prepare_attention_mask(hidden_states, cu_seqlens)
+      用于构造训练时的 8 秒分块对角注意力掩码（n_window_infer=800），但 forward() 中未调用它，
+      直接把 attention_mask=None 传入 24 层编码器。sdpa / eager 会忽略 cu_seqlens，
+      导致超过 8 秒的音频退化为全局注意力并严重破坏 ASR 识别与 ForcedAligner 对齐精度。
+    """
+    with _QWEN3_PATCH_LOCK:
+        try:
+            import torch
+            import torch.nn as nn
+            import torch.nn.functional as F
+            from transformers.modeling_outputs import BaseModelOutput
+            from qwen_asr.core.transformers_backend.modeling_qwen3_asr import (
+                Qwen3ASRAudioEncoder,
+                _get_feat_extract_output_lengths,
+            )
+        except Exception:
+            return False
+
+        orig_forward = Qwen3ASRAudioEncoder.forward
+        if getattr(orig_forward, "_zhijiang_attn_mask_patched", False):
+            return True
+
+        try:
+            src = inspect.getsource(orig_forward)
+            if "_prepare_attention_mask" in src:
+                return False
+        except (OSError, TypeError):
+            pass
+
+        def _patched_audio_encoder_forward(
+            self: Any,
+            input_features: Any,
+            feature_lens: Any = None,
+            aftercnn_lens: Any = None,
+        ) -> Any:
+            aftercnn_lens = _get_feat_extract_output_lengths(feature_lens)
+            chunk_num = torch.ceil(feature_lens / (self.n_window * 2)).long()
+
+            chunk_lengths = torch.tensor(
+                [self.n_window * 2] * chunk_num.sum(),
+                dtype=torch.long,
+                device=feature_lens.device,
+            )
+            tail_chunk_index = F.pad(chunk_num, (1, 0), value=-1).cumsum(0)[1:]
+            chunk_lengths[tail_chunk_index] = feature_lens % (self.n_window * 2)
+            chunk_lengths[chunk_lengths == 0] = self.n_window * 2
+
+            chunk_list = input_features.T.split(chunk_lengths.tolist(), dim=0)
+            padded_feature = nn.utils.rnn.pad_sequence(chunk_list, batch_first=True).transpose(1, 2)
+            feature_lens_after_cnn = _get_feat_extract_output_lengths(chunk_lengths)
+            padded_mask_after_cnn = nn.utils.rnn.pad_sequence(
+                [
+                    torch.ones(length, dtype=torch.bool, device=padded_feature.device)
+                    for length in feature_lens_after_cnn
+                ],
+                batch_first=True,
+            )
+            padded_feature = padded_feature.unsqueeze(1)
+            padded_embeds = []
+            for chunk in padded_feature.split(self.conv_chunksize, dim=0):
+                padded_embed = F.gelu(self.conv2d1(chunk))
+                padded_embed = F.gelu(self.conv2d2(padded_embed))
+                padded_embed = F.gelu(self.conv2d3(padded_embed))
+                padded_embeds.append(padded_embed)
+            padded_embed = torch.cat(padded_embeds, dim=0)
+            b, c, f, t = padded_embed.size()
+            padded_embed = self.conv_out(
+                padded_embed.permute(0, 3, 1, 2).contiguous().view(b, t, c * f)
+            )
+
+            positional_embedding = (
+                self.positional_embedding.positional_embedding[: padded_embed.shape[1], :]
+                .unsqueeze(0)
+                .to(padded_embed.dtype)
+            )
+            padded_embed = padded_embed + positional_embedding
+            hidden_states = padded_embed[padded_mask_after_cnn]
+            cu_chunk_lens = [0]
+            window_aftercnn = padded_mask_after_cnn.shape[-1] * (
+                self.n_window_infer // (self.n_window * 2)
+            )
+            for cnn_len in aftercnn_lens:
+                cu_chunk_lens += [window_aftercnn] * (cnn_len // window_aftercnn)
+                remainder = cnn_len % window_aftercnn
+                if remainder != 0:
+                    cu_chunk_lens += [remainder]
+            cu_seqlens = torch.tensor(
+                cu_chunk_lens, device=aftercnn_lens.device
+            ).cumsum(-1, dtype=torch.int32)
+            # 超过单个 8s 窗口（len(cu_seqlens) > 2）时，在非 FA2 后端必须构造分块对角掩码
+            attention_mask = (
+                self._prepare_attention_mask(hidden_states, cu_seqlens)
+                if len(cu_seqlens) > 2
+                else None
+            )
+
+            for encoder_layer in self.layers:
+                layer_outputs = encoder_layer(
+                    hidden_states,
+                    cu_seqlens,
+                    attention_mask=attention_mask,
+                )
+                hidden_states = layer_outputs[0]
+
+            hidden_states = self.ln_post(hidden_states)
+            hidden_states = self.proj1(hidden_states)
+            hidden_states = self.act(hidden_states)
+            hidden_states = self.proj2(hidden_states)
+            return BaseModelOutput(last_hidden_state=hidden_states)
+
+        setattr(_patched_audio_encoder_forward, "_zhijiang_attn_mask_patched", True)
+        Qwen3ASRAudioEncoder.forward = _patched_audio_encoder_forward
+        return True
 
 
 def is_qwen3_asr_available() -> bool:
@@ -196,7 +321,8 @@ def resolve_asr_subtitle_lan(
             tail = tail[len(prefix) :]
             break
     slug = re.sub(r"[^a-z0-9._-]+", "-", tail).strip("-") or "model"
-    return f"asr-qwen3-{slug}"
+    # v2 标识：已包含非 FA2 音频窗口注意力掩码修复与温和 Silero VAD，便于对旧版 asr-qwen3-* 断点续跑升级
+    return f"asr-qwen3-v2-{slug}"
 
 
 def resolve_asr_source(engine: str) -> str:
@@ -245,8 +371,18 @@ def _find_ffmpeg() -> str:
     raise RuntimeError("未找到 ffmpeg 可执行文件，请确认 ffmpeg 已加入系统 PATH。")
 
 
-def convert_to_16k_wav(input_audio: Path, output_wav: Path) -> Path:
-    """用 FFmpeg 将 B 站 m4a/mp4 音频轨快速转为 16kHz 单声道 WAV."""
+# 温和动态响度均衡（带 -36dB 静音门限 t=0.015 与 6x 增益封顶 m=6）：
+# 拉平直播中“轻声/气声紧挨爆音大笑”的巨大音量差，同时绝不放大纯静音底噪或纯背景环境声
+DEFAULT_ASR_AUDIO_FILTER = "dynaudnorm=f=150:g=11:p=0.9:m=6:t=0.015"
+
+
+def convert_to_16k_wav(
+    input_audio: Path,
+    output_wav: Path,
+    *,
+    normalize_audio: bool = True,
+) -> Path:
+    """用 FFmpeg 将 B 站 m4a/mp4 音频轨快速转为 16kHz 单声道 WAV（默认启用带门限动态响度均衡）."""
     ffmpeg = _find_ffmpeg()
     cmd = [
         ffmpeg,
@@ -257,14 +393,20 @@ def convert_to_16k_wav(input_audio: Path, output_wav: Path) -> Path:
         "-i",
         str(input_audio),
         "-vn",
-        "-ac",
-        "1",
-        "-ar",
-        "16000",
-        "-c:a",
-        "pcm_s16le",
-        str(output_wav),
     ]
+    if normalize_audio:
+        cmd.extend(["-af", DEFAULT_ASR_AUDIO_FILTER])
+    cmd.extend(
+        [
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "pcm_s16le",
+            str(output_wav),
+        ]
+    )
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0 or not output_wav.exists() or output_wav.stat().st_size == 0:
         raise RuntimeError(f"FFmpeg 音频转码失败: {proc.stderr.strip() or proc.stdout.strip()}")
@@ -845,6 +987,310 @@ def _is_punct_or_space_char(ch: str) -> bool:
     return bool(_PUNCT_OR_SPACE_RE.match(ch))
 
 
+def _token_content_weight(toks: Sequence[Tuple[float, float, str]]) -> float:
+    """计算 token 序列中有效文字（不含纯标点/空格）的加权长度."""
+    w = 0.0
+    for _, _, t in toks:
+        for ch in t:
+            if not _is_punct_or_space_char(ch):
+                w += 0.45 if ord(ch) < 128 else 1.0
+    return w
+
+
+def _token_ends_with_punct(text: str, puncts: Tuple[str, ...]) -> bool:
+    s = text.rstrip()
+    while s and s[-1] in _CLOSING_PUNCT_CHARS:
+        s = s[:-1].rstrip()
+    return bool(s) and s.endswith(puncts)
+
+
+def _split_clause_tokens_balanced(
+    toks: List[Tuple[float, float, str]],
+    *,
+    max_w: float,
+    min_side_w: float = 4.0,
+) -> List[List[Tuple[float, float, str]]]:
+    """对无内部标点的超长 token 串做均衡切分（优先较大停顿/口语连接词/空格，严禁切出 1~3 字残尾）."""
+    total_w = _token_content_weight(toks)
+    if total_w <= max_w + 4.0 or len(toks) <= 2:
+        return [toks]
+
+    k = max(2, int(math.ceil(total_w / max_w)))
+    out: List[List[Tuple[float, float, str]]] = []
+    cur = toks
+    rem_k = k
+
+    while cur:
+        rem_w = _token_content_weight(cur)
+        if rem_k <= 1 or rem_w <= max_w + 4.0 or len(cur) <= 2:
+            out.append(cur)
+            break
+
+        target = rem_w / rem_k
+        # 计算前缀权重与字符位置，寻找最接近 target 且左右均 >= min_side_w 的切点
+        prefix_w: List[float] = [0.0]
+        for _, _, t in cur:
+            w_tok = sum(0.45 if ord(c) < 128 else 1.0 for c in t if not _is_punct_or_space_char(c))
+            prefix_w.append(prefix_w[-1] + w_tok)
+
+        valid_cuts = [
+            idx
+            for idx in range(1, len(cur))
+            if prefix_w[idx] >= min_side_w and (rem_w - prefix_w[idx]) >= min_side_w
+        ]
+        if not valid_cuts:
+            out.append(cur)
+            break
+
+        # 评分：基础偏离 |prefix_w - target|，若有自然停顿 / 口语连接词 / 空格给予奖励
+        best_cut = valid_cuts[0]
+        best_score = float("inf")
+        for idx in valid_cuts:
+            lw = prefix_w[idx]
+            if lw > max_w + 3.0 and any(prefix_w[c] <= max_w + 1.0 for c in valid_cuts):
+                continue
+            score = abs(lw - target)
+            gap = cur[idx][0] - cur[idx - 1][1]
+            if gap >= 0.25:
+                score -= min(4.0, gap * 5.0)
+            if cur[idx - 1][2].endswith(" ") or cur[idx][2].startswith(" "):
+                score -= 1.8
+            next_pair = "".join(t for _, _, t in cur[idx : idx + 3])
+            if _CLAUSE_HINT_RE.match(next_pair):
+                score -= 2.2
+            if score < best_score:
+                best_score = score
+                best_cut = idx
+
+        out.append(cur[:best_cut])
+        cur = cur[best_cut:]
+        rem_k = max(1, rem_k - 1)
+
+    return out
+
+
+def _segment_qwen_aligned_tokens(
+    tokens: Sequence[Tuple[float, float, str]],
+    *,
+    fallback_start: float,
+    fallback_end: float,
+    fallback_text: str,
+    max_chars: int = 22,
+    max_dur_sec: float = 6.5,
+    weak_pause_sec: float = 0.50,
+    unpunct_pause_sec: float = 0.60,
+    min_side_w: float = 4.0,
+) -> List[Tuple[float, float, str]]:
+    """标点优先的 Qwen3 + ForcedAligner 断句融合：严禁在无标点词中或句末 1~3 字处强行断开."""
+    if not tokens:
+        return _split_text_proportionally(fallback_start, fallback_end, fallback_text, max_chars=max_chars)
+
+    max_w = float(max_chars)
+    tok_list = list(tokens)
+
+    # 1) 第 1 级：严格按句末强标点（。！？!?）切出完整句子
+    sentences: List[List[Tuple[float, float, str]]] = []
+    cur_sent: List[Tuple[float, float, str]] = []
+    for tok in tok_list:
+        cur_sent.append(tok)
+        if _token_ends_with_punct(tok[2], _HARD_PUNCT_END):
+            sentences.append(cur_sent)
+            cur_sent = []
+    if cur_sent:
+        sentences.append(cur_sent)
+
+    # 2) 第 2 级：句子内部仅在弱标点（，、；：…）处按真实停顿或超长均衡分块
+    line_token_groups: List[List[Tuple[float, float, str]]] = []
+    for sent in sentences:
+        # 切出弱标点子句列表
+        clauses: List[List[Tuple[float, float, str]]] = []
+        cur_cl: List[Tuple[float, float, str]] = []
+        for tok in sent:
+            cur_cl.append(tok)
+            if _token_ends_with_punct(tok[2], _SOFT_PUNCT_END):
+                clauses.append(cur_cl)
+                cur_cl = []
+        if cur_cl:
+            clauses.append(cur_cl)
+
+        # 按弱标点处的显著停顿（>= weak_pause_sec 且两侧均 >= min_side_w）先拆出自然停顿组
+        clause_groups: List[List[List[Tuple[float, float, str]]]] = []
+        if len(clauses) > 1:
+            cl_weights = [_token_content_weight(c) for c in clauses]
+            cur_grp: List[List[Tuple[float, float, str]]] = [clauses[0]]
+            left_w = cl_weights[0]
+            rem_w = sum(cl_weights[1:])
+            for idx_c in range(1, len(clauses)):
+                gap = clauses[idx_c][0][0] - cur_grp[-1][-1][1]
+                if gap >= weak_pause_sec and left_w >= min_side_w and rem_w >= min_side_w:
+                    clause_groups.append(cur_grp)
+                    cur_grp = [clauses[idx_c]]
+                    left_w = cl_weights[idx_c]
+                else:
+                    cur_grp.append(clauses[idx_c])
+                    left_w += cl_weights[idx_c]
+                rem_w -= cl_weights[idx_c]
+            clause_groups.append(cur_grp)
+        else:
+            clause_groups = [clauses]
+
+        # 对仍超长（> max_w + 4）或超长时（> max_dur_sec 且 >= 12 字）的弱标点组做均衡分块
+        for grp in clause_groups:
+            flat_grp = [t for cl in grp for t in cl]
+            grp_w = _token_content_weight(flat_grp)
+            grp_dur = max(0.0, flat_grp[-1][1] - flat_grp[0][0]) if flat_grp else 0.0
+            if len(grp) > 1 and (grp_w > max_w + 4.0 or (grp_dur > max_dur_sec and grp_w >= 12.0)):
+                cl_w = [_token_content_weight(c) for c in grp]
+                total_gw = sum(cl_w)
+                k = max(2, int(math.ceil(total_gw / max_w)))
+                idx_g = 0
+                n_g = len(grp)
+                rem_gw = total_gw
+                rem_gk = k
+                while idx_g < n_g:
+                    if rem_gk <= 1 or rem_gw <= max_w + 4.0:
+                        line_token_groups.append([t for cl in grp[idx_g:] for t in cl])
+                        break
+                    target = rem_gw / rem_gk
+                    acc = 0.0
+                    best_end = idx_g + 1
+                    best_diff = float("inf")
+                    j = idx_g
+                    while j < n_g:
+                        nxt = acc + cl_w[j]
+                        if j > idx_g and nxt > max_w + 2.0:
+                            break
+                        acc = nxt
+                        diff = abs(acc - target)
+                        # 避免最后一块只剩 < min_side_w 的残尾巴
+                        tail_after = rem_gw - acc
+                        if tail_after > 0 and tail_after < min_side_w and (j + 1) < n_g:
+                            j += 1
+                            continue
+                        if diff <= best_diff:
+                            best_diff = diff
+                            best_end = j + 1
+                        if acc >= target and (j + 1) < n_g:
+                            break
+                        j += 1
+                    line_token_groups.append([t for cl in grp[idx_g:best_end] for t in cl])
+                    rem_gw -= sum(cl_w[idx_g:best_end])
+                    rem_gk = max(1, rem_gk - 1)
+                    idx_g = best_end
+            else:
+                line_token_groups.append(flat_grp)
+
+    # 3) 第 3 级：处理无内部标点的长片段（仅在距离前后标点均 >= min_side_w 且停顿 >= unpunct_pause_sec 时才允许词间切分）
+    refined_groups: List[List[Tuple[float, float, str]]] = []
+    for grp in line_token_groups:
+        if not grp:
+            continue
+        sub_parts: List[List[Tuple[float, float, str]]] = []
+        tok_w = [
+            sum(0.45 if ord(c) < 128 else 1.0 for c in t if not _is_punct_or_space_char(c))
+            for _, _, t in grp
+        ]
+        # 预计算每个位置距离上一个标点（或段首）与下一个标点（或段尾）的有效字重，
+        # 彻底杜绝在逗号/句号前 1~3 字（如 “我看不下去 | 了，救命啊！” / “下水道老 | 鼠啊！”）处被强行断开
+        n_tok = len(grp)
+        dist_from_punct = [0.0] * (n_tok + 1)
+        acc_p = 0.0
+        for i in range(n_tok):
+            dist_from_punct[i] = acc_p
+            acc_p += tok_w[i]
+            if _token_ends_with_punct(grp[i][2], _SOFT_PUNCT_END) or _token_ends_with_punct(
+                grp[i][2], _HARD_PUNCT_END
+            ):
+                acc_p = 0.0
+        dist_from_punct[n_tok] = acc_p
+
+        dist_to_punct = [0.0] * (n_tok + 1)
+        acc_r = 0.0
+        for i in range(n_tok - 1, -1, -1):
+            if _token_ends_with_punct(grp[i][2], _SOFT_PUNCT_END) or _token_ends_with_punct(
+                grp[i][2], _HARD_PUNCT_END
+            ):
+                acc_r = tok_w[i]
+            else:
+                acc_r += tok_w[i]
+            dist_to_punct[i] = acc_r
+
+        seg_start_idx = 0
+        left_acc = 0.0
+        rem_acc = sum(tok_w)
+        for i in range(n_tok):
+            if i > seg_start_idx:
+                gap = grp[i][0] - grp[i - 1][1]
+                prev_is_punct = _token_ends_with_punct(
+                    grp[i - 1][2], _SOFT_PUNCT_END
+                ) or _token_ends_with_punct(grp[i - 1][2], _HARD_PUNCT_END)
+                clause_left_ok = prev_is_punct or dist_from_punct[i] >= min_side_w
+                clause_right_ok = dist_to_punct[i] >= min_side_w
+                if (
+                    gap >= unpunct_pause_sec
+                    and left_acc >= min_side_w
+                    and rem_acc >= min_side_w
+                    and clause_left_ok
+                    and clause_right_ok
+                ):
+                    sub_parts.append(grp[seg_start_idx:i])
+                    seg_start_idx = i
+                    left_acc = 0.0
+            left_acc += tok_w[i]
+            rem_acc -= tok_w[i]
+        sub_parts.append(grp[seg_start_idx:])
+
+        for sp in sub_parts:
+            refined_groups.extend(_split_clause_tokens_balanced(sp, max_w=max_w, min_side_w=min_side_w))
+
+    # 4) 第 4 级：由每组对齐 token 计算去拉伸时间戳并生成文本行
+    raw_lines: List[Tuple[float, float, str, float]] = []
+    for grp in refined_groups:
+        joined = _LEADING_WEAK_PUNCT_RE.sub("", _sanitize_asr_text("".join(t for _, _, t in grp))).strip()
+        if not joined:
+            continue
+        spans = [
+            (s, max(s, e))
+            for s, e, t in grp
+            if not _PUNCT_OR_SPACE_RE.match(t)
+        ]
+        if spans:
+            ls, le = _destretch_token_span(spans)
+        else:
+            ls, le = grp[0][0], max(grp[0][0], grp[-1][1])
+        cw = _token_content_weight(grp)
+        raw_lines.append((ls, le, joined, cw))
+
+    # 5) 第 5 级：吸附紧邻的 1~2 字孤立尾片（如 "这。" / "了。" / "上。"），彻底消除单字独立成行
+    merged_lines: List[Tuple[float, float, str, float]] = []
+    for ls, le, txt, cw in raw_lines:
+        if (
+            merged_lines
+            and cw <= 2.5
+            and (ls - merged_lines[-1][1]) <= 0.55
+            and (merged_lines[-1][3] + cw) <= (max_w + 4.0)
+            and (le - merged_lines[-1][0]) <= (max_dur_sec + 1.5)
+        ):
+            ps, pe, ptxt, pcw = merged_lines[-1]
+            sep = " " if (ptxt and ptxt[-1].isascii() and txt[0].isascii()) else ""
+            merged_lines[-1] = (ps, max(pe, le), f"{ptxt}{sep}{txt}", pcw + cw)
+        elif (
+            merged_lines
+            and merged_lines[-1][3] <= 2.0
+            and (ls - merged_lines[-1][1]) <= 0.45
+            and (merged_lines[-1][3] + cw) <= (max_w + 4.0)
+            and (le - merged_lines[-1][0]) <= (max_dur_sec + 1.5)
+        ):
+            ps, pe, ptxt, pcw = merged_lines[-1]
+            sep = " " if (ptxt and ptxt[-1].isascii() and txt[0].isascii()) else ""
+            merged_lines[-1] = (ps, max(pe, le), f"{ptxt}{sep}{txt}", pcw + cw)
+        else:
+            merged_lines.append((ls, le, txt, cw))
+
+    out = [(ls, le, txt) for ls, le, txt, _ in merged_lines]
+    return out or _split_text_proportionally(fallback_start, fallback_end, fallback_text, max_chars=max_chars)
+
+
 def _align_text_with_qwen_timestamps(
     raw_text: str,
     raw_timestamps: Any,
@@ -890,15 +1336,18 @@ def _align_text_with_qwen_timestamps(
     matched_chars = 0
     total_content_chars = 0
 
-    # 将原文切分成：连续 ASCII 字母数字单词 | 单个中文字符 | 单个标点/空格
-    units = re.findall(r"[A-Za-z0-9]+|.", cleaned)
+    # 将原文切分成：连续 ASCII 字母数字单词（含英文缩写如 don't / I'm）| 单个中文字符 | 单个标点/空格
+    units = re.findall(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)*|.", cleaned)
+    pending_prefix = ""
     for unit in units:
         if all(_is_punct_or_space_char(c) for c in unit):
-            if tokens:
+            if unit in _OPENING_PUNCT_CHARS:
+                pending_prefix += unit
+            elif tokens:
                 ps, pe, pt = tokens[-1]
                 tokens[-1] = (ps, pe, pt + unit)
             else:
-                tokens.append((last_time, last_time, unit))
+                pending_prefix += unit
             continue
 
         unit_norm = [c.lower() for c in unit if not _is_punct_or_space_char(c)]
@@ -933,19 +1382,27 @@ def _align_text_with_qwen_timestamps(
                 u_end = min(chunk_end, last_time + 0.12)
                 last_time = u_end
         assert u_end is not None
-        tokens.append((u_start, max(u_start, u_end), unit))
+        out_unit = f"{pending_prefix}{unit}" if pending_prefix else unit
+        pending_prefix = ""
+        tokens.append((u_start, max(u_start, u_end), out_unit))
+
+    if pending_prefix:
+        if tokens:
+            ps, pe, pt = tokens[-1]
+            tokens[-1] = (ps, pe, pt + pending_prefix)
+        else:
+            tokens.append((last_time, last_time, pending_prefix))
 
     # 若文本与对齐项匹配率过低（<40%），安全退回按字符占比分配，绝不产出错乱时间轴
     if total_content_chars > 0 and (matched_chars / total_content_chars) < 0.40:
         return _split_text_proportionally(chunk_start, chunk_end, cleaned, max_chars=max_chars)
 
-    return _group_timed_tokens_into_lines(
+    return _segment_qwen_aligned_tokens(
         tokens,
         fallback_start=chunk_start,
         fallback_end=chunk_end,
         fallback_text=cleaned,
         max_chars=max_chars,
-        destretch=True,
     )
 
 
@@ -997,13 +1454,19 @@ def segment_audio_for_qwen3(
     *,
     sample_rate: int = 16000,
     max_chunk_sec: float = 30.0,
-    max_gap_merge_sec: float = 1.2,
-    pad_sec: float = 0.25,
+    max_gap_merge_sec: float = 1.5,
+    pad_sec: float = 0.50,
+    vad_threshold: float = 0.20,
+    vad_neg_threshold: float = 0.12,
+    min_silence_duration_ms: int = 550,
     use_silero_vad: bool = True,
 ) -> List[Tuple[float, float, Any]]:
-    """将长直播音频按自然停顿切分为 <= max_chunk_sec 的语音块（优先 Silero VAD，缺省退化为能量 VAD）.
+    """将长直播音频按自然停顿切分为 <= max_chunk_sec 的语音块（优先温和 Silero VAD，缺省退化为能量 VAD）.
 
-    说明：Qwen3-ForcedAligner-0.6B 单次对齐上限为 300s，控制在 20~45s 兼顾上下文语境与 12GB 显存安全。
+    说明：
+      1. Qwen3-ForcedAligner-0.6B 单次对齐上限为 300s，控制在 20~30s 兼顾上下文语境与 12GB 显存安全；
+      2. 直播音频普遍带游戏/电影 BGM 与轻声句尾，Silero VAD 阈值放宽至 0.20/0.12 + 500ms 前后留白，
+         避免默认 0.50 阈值将句首/句尾音节截断或漏检整段轻声对话。
     """
     import numpy as np
 
@@ -1020,7 +1483,9 @@ def segment_audio_for_qwen3(
             from faster_whisper.vad import VadOptions, get_speech_timestamps
 
             vad_opts = VadOptions(
-                min_silence_duration_ms=350,
+                threshold=float(vad_threshold),
+                neg_threshold=float(vad_neg_threshold),
+                min_silence_duration_ms=int(min_silence_duration_ms),
                 speech_pad_ms=int(pad_sec * 1000),
                 max_speech_duration_s=eff_max_sec,
             )
@@ -1635,6 +2100,8 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
             load_kwargs["forced_aligner_kwargs"] = aligner_kwargs
 
         _silence_third_party_asr_loggers()
+        # 在加载 ASR 与 ForcedAligner 之前修补 qwen-asr 0.0.6 非 FA2 后端的音频窗口注意力掩码 Bug
+        _patch_qwen3_audio_encoder_attention_mask()
         try:
             self._model = Qwen3ASRModel.from_pretrained(model_source, **load_kwargs)
         except Exception:
@@ -1644,15 +2111,22 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                 load_kwargs["forced_aligner_kwargs"].pop("attn_implementation", None)
             self._model = Qwen3ASRModel.from_pretrained(model_source, **load_kwargs)
         _silence_third_party_asr_loggers()
-        # 补齐 pad_token_id，避免每次 generate() 重复打印提示
+        # 补齐 model 与 thinker 的 pad_token_id（优先沿用真正的 <|endoftext|>，避免每次 generate() 告警）
         try:
-            gen_cfg = getattr(getattr(self._model, "model", None), "generation_config", None)
-            if gen_cfg is not None and getattr(gen_cfg, "pad_token_id", None) is None:
-                eos_id = getattr(gen_cfg, "eos_token_id", None)
+            outer_model = getattr(self._model, "model", None)
+            outer_cfg = getattr(outer_model, "generation_config", None)
+            thinker_cfg = getattr(getattr(outer_model, "thinker", None), "generation_config", None)
+            preferred_pad = getattr(outer_cfg, "pad_token_id", None)
+            if preferred_pad is None:
+                eos_id = getattr(outer_cfg, "eos_token_id", None)
                 if isinstance(eos_id, (list, tuple)) and eos_id:
-                    eos_id = eos_id[0]
-                if eos_id is not None:
-                    gen_cfg.pad_token_id = eos_id
+                    preferred_pad = eos_id[0]
+                else:
+                    preferred_pad = eos_id
+            if preferred_pad is not None:
+                for gen_cfg in (outer_cfg, thinker_cfg):
+                    if gen_cfg is not None and getattr(gen_cfg, "pad_token_id", None) is None:
+                        gen_cfg.pad_token_id = preferred_pad
         except Exception:
             pass
         # 归还 from_pretrained() 加载分片权重期间残留的 ~4GB 临时 CUDA 缓存池，防止一启动就顶到 10GB 显存红线

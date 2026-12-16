@@ -245,6 +245,23 @@ def get_asr_progress(db: CorpusDB) -> Dict[str, Any]:
              WHERE subtitle_status = 'ok' AND subtitle_lan LIKE 'asr-qwen3-%'
             """
         ).fetchone()
+        qwen3_v2 = conn.execute(
+            """
+            SELECT COUNT(*) AS parts, COALESCE(SUM(duration_sec), 0) AS dur,
+                   COALESCE(SUM(line_count), 0) AS lines
+              FROM videos
+             WHERE subtitle_status = 'ok' AND subtitle_lan LIKE 'asr-qwen3-v2-%'
+            """
+        ).fetchone()
+        qwen3_v1 = conn.execute(
+            """
+            SELECT COUNT(*) AS parts, COALESCE(SUM(duration_sec), 0) AS dur
+              FROM videos
+             WHERE subtitle_status = 'ok'
+               AND subtitle_lan LIKE 'asr-qwen3-%'
+               AND subtitle_lan NOT LIKE 'asr-qwen3-v2-%'
+            """
+        ).fetchone()
         asr_all = conn.execute(
             """
             SELECT COUNT(*) AS parts, COALESCE(SUM(duration_sec), 0) AS dur,
@@ -268,12 +285,16 @@ def get_asr_progress(db: CorpusDB) -> Dict[str, Any]:
     legacy_parts = int(legacy["parts"] or 0)
     v2_parts = int(v2["parts"] or 0)
     qwen3_parts = int(qwen3["parts"] or 0)
+    qwen3_v2_parts = int(qwen3_v2["parts"] or 0)
+    qwen3_v1_parts = int(qwen3_v1["parts"] or 0)
     asr_all_parts = int(asr_all["parts"] or 0)
     whisper_parts = max(0, asr_all_parts - qwen3_parts)
 
     legacy_dur = int(legacy["dur"] or 0)
     v2_dur = int(v2["dur"] or 0)
     qwen3_dur = int(qwen3["dur"] or 0)
+    qwen3_v2_dur = int(qwen3_v2["dur"] or 0)
+    qwen3_v1_dur = int(qwen3_v1["dur"] or 0)
     asr_all_dur = int(asr_all["dur"] or 0)
     whisper_dur = max(0, asr_all_dur - qwen3_dur)
 
@@ -283,6 +304,8 @@ def get_asr_progress(db: CorpusDB) -> Dict[str, Any]:
     pct_dur = round((v2_dur / total_dur) * 100, 1) if total_dur > 0 else 100.0
     qwen3_pct_parts = round((qwen3_parts / asr_all_parts) * 100, 1) if asr_all_parts > 0 else 0.0
     qwen3_pct_hours = round((qwen3_dur / asr_all_dur) * 100, 1) if asr_all_dur > 0 else 0.0
+    qwen3_v2_pct_parts = round((qwen3_v2_parts / asr_all_parts) * 100, 1) if asr_all_parts > 0 else 0.0
+    qwen3_v2_pct_hours = round((qwen3_v2_dur / asr_all_dur) * 100, 1) if asr_all_dur > 0 else 0.0
 
     from .asr_backfill import is_qwen3_asr_available, is_whisper_asr_available
 
@@ -301,6 +324,13 @@ def get_asr_progress(db: CorpusDB) -> Dict[str, Any]:
         "qwen3_asr_done": qwen3_parts,
         "qwen3_hours_done": round(qwen3_dur / 3600.0, 1),
         "qwen3_lines_total": int(qwen3["lines"] or 0),
+        "qwen3_v2_asr_done": qwen3_v2_parts,
+        "qwen3_v2_hours_done": round(qwen3_v2_dur / 3600.0, 1),
+        "qwen3_v2_lines_total": int(qwen3_v2["lines"] or 0),
+        "qwen3_v1_remaining": qwen3_v1_parts,
+        "qwen3_v1_hours_remaining": round(qwen3_v1_dur / 3600.0, 1),
+        "qwen3_v2_upgrade_pct_parts": qwen3_v2_pct_parts,
+        "qwen3_v2_upgrade_pct_hours": qwen3_v2_pct_hours,
         "whisper_asr_remaining": whisper_parts,
         "whisper_hours_remaining": round(whisper_dur / 3600.0, 1),
         "asr_all_parts": asr_all_parts,

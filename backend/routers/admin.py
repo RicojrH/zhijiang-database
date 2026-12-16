@@ -196,6 +196,9 @@ class VoiceprintStartRequest(BaseModel):
     batch_size: int = Field(default=64, ge=8, le=256)
     processes: int = Field(default=1, ge=1, le=4)
     threads: int = Field(default=4, ge=1, le=8)
+    bvid: Optional[str] = None
+    page: Optional[int] = Field(default=None, ge=1, le=500)
+    force: bool = False
     limit: int = Field(default=0, ge=0, le=5000)
 
 
@@ -1180,7 +1183,8 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             try:
                 _vp_log(
                     f"启动声纹发言人标注：scope={body.scope}，device={body.device}，"
-                    f"batch_size={body.batch_size}，并行进程={n_procs}，每进程并发拉流={prefetch_per_proc}"
+                    f"batch_size={body.batch_size}，并行进程={n_procs}，每进程并发拉流={prefetch_per_proc}，"
+                    f"bvid={body.bvid or '全部'}，page={body.page or '全部'}，force={body.force}"
                 )
                 local_procs: List[subprocess.Popen] = []
                 for idx in range(n_procs):
@@ -1202,6 +1206,12 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                         "--prefetch",
                         str(prefetch_per_proc),
                     ]
+                    if body.bvid and body.bvid.strip():
+                        cmd.extend(["--bvid", body.bvid.strip()])
+                    if body.page is not None:
+                        cmd.extend(["--page", str(body.page)])
+                    if body.force:
+                        cmd.append("--force")
                     if n_procs > 1:
                         cmd.extend(["--shard-index", str(idx), "--shard-total", str(n_procs)])
                     proc = subprocess.Popen(

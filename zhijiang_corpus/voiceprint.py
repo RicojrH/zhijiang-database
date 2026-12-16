@@ -133,6 +133,16 @@ def _l2_norm(arr: np.ndarray) -> np.ndarray:
     return arr / np.maximum(np.linalg.norm(arr, axis=-1, keepdims=True), 1e-8)
 
 
+_MEMBER_TITLE_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "嘉然": ("嘉然", "然然", "然比", "小嘉然", "diana"),
+    "贝拉": ("贝拉", "拉姐", "小贝拉", "bella"),
+    "乃琳": ("乃琳", "乃宝", "奶琳", "eileen"),
+    "向晚": ("向晚", "晚晚", "小向晚", "晚比", "ava"),
+    "心宜": ("心宜", "宜宝", "小宜"),
+    "思诺": ("思诺", "小诺", "snow"),
+}
+
+
 def active_candidates_for_video(
     *,
     up_name: str,
@@ -146,6 +156,7 @@ def active_candidates_for_video(
 
     d = (pub_date or "")[:10]
     t = title or ""
+    t_lower = t.lower()
     if not d:
         cands = list(VOICEPRINT_MEMBERS)
     else:
@@ -155,9 +166,16 @@ def active_candidates_for_video(
         if d >= "2023-10-10":
             cands.extend(["心宜", "思诺"])
 
-    # 小心思双人专属标题/场次缩窄到 2 选 1，准确率接近 98%+
-    if scene_type == "duo" and up_name in ("心宜", "思诺"):
-        if not any(m in t for m in ("嘉然", "然然", "然比", "贝拉", "拉姐", "乃琳", "乃宝", "向晚")):
+    if scene_type == "duo" and up_name in VOICEPRINT_MEMBERS:
+        mentioned_others = [
+            m
+            for m in VOICEPRINT_MEMBERS
+            if m != up_name and any(alias in t_lower for alias in _MEMBER_TITLE_ALIASES.get(m, (m,)))
+        ]
+        if len(mentioned_others) == 1:
+            return [up_name, mentioned_others[0]]
+        # 小心思双人专属标题/场次缩窄到 2 选 1，准确率接近 98%+
+        if up_name in ("心宜", "思诺") and not mentioned_others:
             return ["心宜", "思诺"]
 
     if up_name in VOICEPRINT_MEMBERS and up_name not in cands:
@@ -957,19 +975,32 @@ def list_voiceprint_targets(
     shard_index: int = 0,
     shard_total: int = 1,
     force: bool = False,
+    bvids: Optional[Sequence[str]] = None,
+    page: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
-    """列出待执行声纹发言人标注的分 P 列表（支持断点续跑与多进程分片）."""
+    """列出待执行声纹发言人标注的分 P 列表（支持断点续跑、指定 BV/分P 与多进程分片）."""
     db.init_db()
     # 珈乐不在 6 人声纹库内，其个人单播直接归属「珈乐」而不送入 6 人声纹模型误判
     clauses = ["subtitle_status = 'ok'", "line_count > 0", "duration_sec >= 15", "up_name != '珈乐'"]
+    params: List[Any] = []
+    bvid_list = [str(b).strip() for b in (bvids or []) if str(b).strip()]
+    if bvid_list:
+        placeholders = ",".join("?" for _ in bvid_list)
+        clauses.append(f"bvid IN ({placeholders})")
+        params.extend(bvid_list)
+    if page is not None and int(page) > 0:
+        clauses.append("page = ?")
+        params.append(int(page))
     if not force:
         clauses.append("voiceprint_status != 'ok'")
-    if scope == "multi_only":
-        clauses.append("scene_type IN ('duo', 'group', 'special')")
-    elif scope == "multi_and_watch":
-        clauses.append(
-            f"(scene_type IN ('duo', 'group', 'special') OR (scene_type = 'solo' AND {_watch_along_sql_clause()}))"
-        )
+    # 显式指定 BV 号时跳过范围过滤，允许对任意指定场次/单播重跑声纹
+    if not bvid_list:
+        if scope == "multi_only":
+            clauses.append("scene_type IN ('duo', 'group', 'special')")
+        elif scope == "multi_and_watch":
+            clauses.append(
+                f"(scene_type IN ('duo', 'group', 'special') OR (scene_type = 'solo' AND {_watch_along_sql_clause()}))"
+            )
     where_sql = " AND ".join(clauses)
     with db.session() as conn:
         rows = conn.execute(
@@ -978,7 +1009,8 @@ def list_voiceprint_targets(
               FROM videos
              WHERE {where_sql}
              ORDER BY pub_date DESC, bvid ASC, page ASC
-            """
+            """,
+            params,
         ).fetchall()
     items = [dict(r) for r in rows]
     if shard_total > 1:
@@ -1076,6 +1108,8 @@ def run_voiceprint_batch(
     num_threads: int = 4,
     prefetch: int = 3,
     force: bool = False,
+    bvids: Optional[Sequence[str]] = None,
+    page: Optional[int] = None,
     progress_cb: Optional[ProgressCallback] = None,
 ) -> Dict[str, Any]:
     """后台流水线批量声纹标注（多线程并发预取音频 + GPU 批量推理 + WAL 事务写库 + 立即删临时音频）."""
@@ -1118,6 +1152,8 @@ def run_voiceprint_batch(
         shard_index=shard_index,
         shard_total=shard_total,
         force=force,
+        bvids=bvids,
+        page=page,
     )
     shard_tag = f"[分片 {shard_index + 1}/{shard_total}] " if shard_total > 1 else ""
     if not targets:

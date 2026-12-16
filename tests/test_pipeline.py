@@ -460,6 +460,18 @@ def test_fastapi_endpoints_public_and_admin_separation(tmp_path: Path) -> None:
     assert "向晚" not in active_candidates_for_video(up_name="嘉然", pub_date="2026-08-01", scene_type="group")
     assert active_candidates_for_video(up_name="贝拉", pub_date="2026-11-01", scene_type="solo") == ["贝拉"]
     assert active_candidates_for_video(up_name="心宜", pub_date="2026-08-09", scene_type="duo", title="【双人电台】") == ["心宜", "思诺"]
+    assert active_candidates_for_video(
+        up_name="嘉然",
+        pub_date="2026-12-15",
+        scene_type="duo",
+        title="【直播回放】【突击】和糕糕心宜一起三角洲摸金！ 2026年12月14日20点场",
+    ) == ["嘉然", "心宜"]
+    assert active_candidates_for_video(
+        up_name="心宜",
+        pub_date="2026-12-15",
+        scene_type="duo",
+        title="【直播回放】【2D】和然然糕糕三角洲！^ ^ 2026年12月14日17点场",
+    ) == ["心宜", "嘉然"]
     s0, e0 = _snap_audio_bounds(10.0, 10.95, 320000, 16000)
     assert e0 - s0 == 15360  # 0.95s 精确对齐到 96 帧桶 (0.96s)
     # 校验单播 5 档粗桶对齐（防止单播炸出 23 种帧长桶导致 cuDNN 反复搜参）
@@ -716,6 +728,10 @@ def test_domain_normalization_and_fuzzy_search(tmp_path: Path) -> None:
     assert apply_domain_corrections("我是夹心糖，不是水果夹心糖果", up_name="嘉然") == "我是嘉心糖，不是水果夹心糖果"
     assert apply_domain_corrections("星球一呼叫，但不是这颗星球一同诞生", up_name="心宜") == "心球仪呼叫，但不是这颗星球一同诞生"
     assert apply_domain_corrections("hi小洛，我不是小洛克也不是小洛可可", up_name="思诺") == "hi小诺，我不是小洛克也不是小洛可可"
+    assert apply_domain_corrections("小罗跟诺说是历史最低价，诺宝跟小罗说晚安，不是小罗伯特", up_name="思诺") == "小螺跟诺说是历史最低价，诺宝跟小螺说晚安，不是小罗伯特"
+    assert apply_domain_corrections("祝我们男老师单播顺利，趁南老师直播给南老师工位打扫，也请奶老师和奈老师吃饭，高中男老师不变") == (
+        "祝我们乃老师单播顺利，趁乃老师直播给乃老师工位打扫，也请乃老师和乃老师吃饭，高中男老师不变"
+    )
 
     # 2. 同音模糊查询 + 中阿数词双向模糊扩展 + 规则文件热重载校验
     from zhijiang_corpus.normalizer import expand_numeral_variants, load_rules
@@ -1089,8 +1105,8 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     # 1. 模型别名、subtitle_lan 与 source 映射校验
     assert resolve_model_name("qwen3", None) == "Qwen/Qwen3-ASR-1.7B"
     assert resolve_model_name("qwen3", "0.6b") == "Qwen/Qwen3-ASR-0.6B"
-    assert resolve_asr_subtitle_lan("qwen3", "1.7b") == "asr-qwen3-1.7b"
-    assert resolve_asr_subtitle_lan("qwen3", "Qwen/Qwen3-ASR-0.6B") == "asr-qwen3-0.6b"
+    assert resolve_asr_subtitle_lan("qwen3", "1.7b") == "asr-qwen3-v2-1.7b"
+    assert resolve_asr_subtitle_lan("qwen3", "Qwen/Qwen3-ASR-0.6B") == "asr-qwen3-v2-0.6b"
     assert resolve_asr_subtitle_lan("whisper", "large-v3-turbo", word_timestamps=True) == "asr-v2-large-v3-turbo"
     assert resolve_asr_source("qwen3") == "asr_qwen3"
     assert resolve_asr_source("whisper") == "asr_whisper"
@@ -1139,6 +1155,98 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     assert aligned_lines[1][2] == "大家看A-SOUL直播吧！"
     assert aligned_lines[1][0] == pytest.approx(101.35, abs=0.05)
     assert aligned_lines[1][1] == pytest.approx(102.95, abs=0.05)
+
+    # 3b. 开引号/书名号不挂到上一句行尾，英文缩写 don't 不在撇号处被切碎
+    fake_align_punct = types.SimpleNamespace(
+        items=[
+            types.SimpleNamespace(text="要", start_time=0.10, end_time=0.25),
+            types.SimpleNamespace(text="是", start_time=0.25, end_time=0.40),
+            types.SimpleNamespace(text="玩", start_time=0.40, end_time=0.55),
+            types.SimpleNamespace(text="了", start_time=0.55, end_time=0.70),
+            types.SimpleNamespace(text="生", start_time=1.35, end_time=1.50),
+            types.SimpleNamespace(text="化", start_time=1.50, end_time=1.65),
+            types.SimpleNamespace(text="危", start_time=1.65, end_time=1.80),
+            types.SimpleNamespace(text="机", start_time=1.80, end_time=1.95),
+        ]
+    )
+    punct_lines = _align_text_with_qwen_timestamps(
+        "要是玩了《生化危机》",
+        fake_align_punct,
+        chunk_start=0.0,
+        chunk_end=3.0,
+    )
+    assert len(punct_lines) == 2
+    assert punct_lines[0][2] == "要是玩了"
+    assert punct_lines[1][2] == "《生化危机》"
+
+    fake_align_en = types.SimpleNamespace(
+        items=[
+            types.SimpleNamespace(text="I", start_time=0.10, end_time=0.20),
+            types.SimpleNamespace(text="don't", start_time=0.20, end_time=0.45),
+            types.SimpleNamespace(text="know", start_time=0.45, end_time=0.70),
+        ]
+    )
+    en_aligned = _align_text_with_qwen_timestamps(
+        "I don't know",
+        fake_align_en,
+        chunk_start=0.0,
+        chunk_end=2.0,
+        max_chars=4,
+    )
+    assert all(not ln[2].endswith("'") for ln in en_aligned)
+    assert "don't" in " ".join(ln[2] for ln in en_aligned)
+
+    # 3b2. 标点优先断句：ForcedAligner 词中抖动停顿绝不得把句末 1~2 字（如 了、怖、鼠啊、塞）单独切开
+    fake_align_jitter = types.SimpleNamespace(
+        items=[
+            types.SimpleNamespace(text="我", start_time=0.10, end_time=0.20),
+            types.SimpleNamespace(text="看", start_time=0.20, end_time=0.30),
+            types.SimpleNamespace(text="不", start_time=0.30, end_time=0.40),
+            types.SimpleNamespace(text="下", start_time=0.40, end_time=0.50),
+            types.SimpleNamespace(text="去", start_time=0.50, end_time=0.60),
+            # 模拟 ForcedAligner 在句末“了”前出现 1.2s 抖动停顿
+            types.SimpleNamespace(text="了", start_time=1.80, end_time=1.90),
+            types.SimpleNamespace(text="救", start_time=1.95, end_time=2.05),
+            types.SimpleNamespace(text="命", start_time=2.05, end_time=2.15),
+            types.SimpleNamespace(text="啊", start_time=2.15, end_time=2.30),
+        ]
+    )
+    jitter_lines = _align_text_with_qwen_timestamps(
+        "我看不下去了，救命啊！",
+        fake_align_jitter,
+        chunk_start=10.0,
+        chunk_end=15.0,
+    )
+    assert len(jitter_lines) == 1
+    assert jitter_lines[0][2] == "我看不下去了，救命啊！"
+
+    # 25 字无逗号完整句在 +4 容差内保留完整，不切出 3 字残尾“喘气儿。”
+    long_txt = "他在之前在雪地里面打那个碎花裙的时候都没有大喘气儿。"
+    fake_align_long = types.SimpleNamespace(
+        items=[
+            types.SimpleNamespace(text=ch, start_time=i * 0.15, end_time=(i + 1) * 0.15)
+            for i, ch in enumerate(long_txt[:-1])
+        ]
+    )
+    long_lines = _align_text_with_qwen_timestamps(
+        long_txt,
+        fake_align_long,
+        chunk_start=0.0,
+        chunk_end=6.0,
+        max_chars=22,
+    )
+    assert len(long_lines) == 1
+    assert long_lines[0][2] == long_txt
+
+    # 3c. Qwen3 AudioEncoder 窗口注意力掩码热补丁幂等性校验
+    from zhijiang_corpus.asr_backfill import _patch_qwen3_audio_encoder_attention_mask
+
+    patched_ok = _patch_qwen3_audio_encoder_attention_mask()
+    assert patched_ok is True
+    assert _patch_qwen3_audio_encoder_attention_mask() is True
+    from qwen_asr.core.transformers_backend.modeling_qwen3_asr import Qwen3ASRAudioEncoder
+
+    assert getattr(Qwen3ASRAudioEncoder.forward, "_zhijiang_attn_mask_patched", False) is True
 
     # 4. 构造真实 16kHz 单声道 WAV 测试 LocalQwen3AsrEngine 端到端转录与领域纠错
     wav_file = tmp_path / "sample.wav"
@@ -1199,6 +1307,10 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     assert "贝极星" in built_ctx
     assert "小海诺" not in built_ctx
     assert "心球仪" not in built_ctx
+    assert "乃老师" in built_ctx and "诺宝" in built_ctx
+
+    sinuo_ctx = qwen_engine.build_prompt(up_name="思诺", title="【直播回放】【2D】小诺影厅~")
+    assert "诺宝" in sinuo_ctx and "小海螺" in sinuo_ctx and "小螺" in sinuo_ctx and "乃老师" in sinuo_ctx
 
     duo_ctx = qwen_engine.build_prompt(up_name="贝拉", title="【双播】和然比一起玩游戏")
     assert "贝极星" in duo_ctx and "嘉心糖" in duo_ctx
@@ -1383,20 +1495,22 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     _seed_part("BV1EMPTY0001", "2026-01-02", "asr_empty", "asr-v2-large-v3-turbo")
     _seed_part("BV1LEGAC0001", "2026-01-03", "ok", "asr-large-v3-turbo", "旧粗断句字幕", "asr_whisper", "ok")
     _seed_part("BV1WHISP0001", "2026-02-01", "ok", "asr-v2-large-v3-turbo", "旧Whisper精断句字幕", "asr_whisper", "ok")
-    _seed_part("BV1QWEN30001", "2026-03-01", "ok", "asr-qwen3-1.7b", "已用Qwen3推理字幕", "asr_qwen3", "ok")
+    _seed_part("BV1QWEN30001", "2026-03-01", "ok", "asr-qwen3-1.7b", "修复前旧版Qwen3字幕", "asr_qwen3", "ok")
+    _seed_part("BV1QWEN3V201", "2026-03-15", "ok", "asr-qwen3-v2-1.7b", "已升级Qwen3v2精修字幕", "asr_qwen3", "ok")
     _seed_part("BV1OFFIC0001", "2026-04-01", "ok", "ai-zh", "官方字幕不要误改", "bilibili_ai", "ok")
 
-    target_lan = "asr-qwen3-1.7b"
+    target_lan = "asr-qwen3-v2-1.7b"
     assert [t["bvid"] for t in list_asr_targets(db, limit=20, retranscribe_mode="none")] == ["BV1NOSUB0001"]
     assert [t["bvid"] for t in list_asr_targets(db, limit=20, retranscribe_mode="legacy")] == ["BV1LEGAC0001"]
     assert sorted(
         t["bvid"]
         for t in list_asr_targets(db, limit=20, retranscribe_mode="whisper", target_subtitle_lan=target_lan)
     ) == ["BV1LEGAC0001", "BV1WHISP0001"]
+    # asr_all 断点续跑自动选中旧版 Whisper + 修复前旧版 Qwen3 (asr-qwen3-1.7b)，跳过已升级的 v2 (BV1QWEN3V201)
     assert sorted(
         t["bvid"]
         for t in list_asr_targets(db, limit=20, retranscribe_mode="asr_all", target_subtitle_lan=target_lan)
-    ) == ["BV1LEGAC0001", "BV1WHISP0001"]
+    ) == ["BV1LEGAC0001", "BV1QWEN30001", "BV1WHISP0001"]
     assert sorted(
         t["bvid"]
         for t in list_asr_targets(
@@ -1406,7 +1520,7 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
             target_subtitle_lan=target_lan,
             include_asr_empty=True,
         )
-    ) == ["BV1EMPTY0001", "BV1LEGAC0001", "BV1WHISP0001"]
+    ) == ["BV1EMPTY0001", "BV1LEGAC0001", "BV1QWEN30001", "BV1WHISP0001"]
     assert sorted(
         t["bvid"]
         for t in list_asr_targets(
@@ -1416,7 +1530,7 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
             target_subtitle_lan=target_lan,
             include_ok_force=True,
         )
-    ) == ["BV1LEGAC0001", "BV1QWEN30001", "BV1WHISP0001"]
+    ) == ["BV1LEGAC0001", "BV1QWEN30001", "BV1QWEN3V201", "BV1WHISP0001"]
     assert [
         t["bvid"]
         for t in list_asr_targets(
@@ -1437,14 +1551,16 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
         )
     ] == ["BV1WHISP0001"]
 
-    # 校验 get_asr_progress 返回 Qwen3 与 Whisper 细粒度统计
+    # 校验 get_asr_progress 返回 Qwen3 v2 / 旧版 Qwen3 v1 与 Whisper 细粒度统计
     prog = get_asr_progress(db)
     assert prog["no_subtitle_parts"] == 1
     assert prog["asr_empty_parts"] == 1
-    assert prog["qwen3_asr_done"] == 1
+    assert prog["qwen3_asr_done"] == 2
+    assert prog["qwen3_v2_asr_done"] == 1
+    assert prog["qwen3_v1_remaining"] == 1
     assert prog["whisper_asr_remaining"] == 2
-    assert prog["asr_all_parts"] == 3
-    assert len(prog["by_lan"]) == 3
+    assert prog["asr_all_parts"] == 4
+    assert len(prog["by_lan"]) == 4
 
     # 端到端重推理执行：Mock B 站下载与转码，把 BV1WHISP0001 从 Whisper 升级为 Qwen3
     import zhijiang_corpus.asr_backfill as asr_mod
@@ -1491,13 +1607,13 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
         ),
     )
     assert summary.engine == "qwen3"
-    assert summary.subtitle_lan == "asr-qwen3-1.7b"
+    assert summary.subtitle_lan == "asr-qwen3-v2-1.7b"
     assert summary.parts_ok == 1
     assert summary.parts_failed == 0
 
     upgraded = db.get_video("BV1WHISP0001", 1)
     assert upgraded is not None
-    assert upgraded["subtitle_lan"] == "asr-qwen3-1.7b"
+    assert upgraded["subtitle_lan"] == "asr-qwen3-v2-1.7b"
     # 重推理覆盖新字幕后，voiceprint_status 必须自动清零以便重跑声纹标注
     assert upgraded["voiceprint_status"] == ""
     with db.session() as conn:
@@ -1539,10 +1655,18 @@ def test_qwen3_asr_engine_and_retranscribe_pipeline(tmp_path: Path, monkeypatch:
     assert by_bv["BV1LEGAC0001"]["source_label"] == "源：旧ASR语音识别"
     assert "误差较大" in by_bv["BV1LEGAC0001"]["asr_notice"]
 
+    # 修复前旧版 Qwen3 (asr-qwen3-1.7b) 必须返回 legacy_qwen3 强提醒
+    assert by_bv["BV1QWEN30001"]["is_asr"] is True
+    assert by_bv["BV1QWEN30001"]["asr_tier"] == "legacy_qwen3"
+    assert by_bv["BV1QWEN30001"]["source_label"] == "源：旧版ASR（Qwen3待重录）"
+    assert "修复前" in by_bv["BV1QWEN30001"]["asr_notice"]
+    assert "重录升级" in by_bv["BV1QWEN30001"]["asr_notice"]
+
+    # 已升级为 Qwen3 v2 (asr-qwen3-v2-1.7b) 返回 new 标识
     assert by_bv["BV1WHISP0001"]["is_asr"] is True
     assert by_bv["BV1WHISP0001"]["asr_tier"] == "new"
-    assert by_bv["BV1WHISP0001"]["source_label"] == "源：本地ASR语音识别（Qwen3）"
-    assert "误差较大" in by_bv["BV1WHISP0001"]["asr_notice"]
+    assert by_bv["BV1WHISP0001"]["source_label"] == "源：本地ASR语音识别（Qwen3 v2）"
+    assert "Qwen3 v2" in by_bv["BV1WHISP0001"]["asr_notice"]
     assert "官方字幕" in by_bv["BV1WHISP0001"]["asr_notice"]
     assert "自动语音识别" in by_bv["BV1WHISP0001"]["asr_notice"]
 

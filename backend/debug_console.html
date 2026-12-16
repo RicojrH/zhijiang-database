@@ -100,6 +100,7 @@
     .badge.src-official,
     .badge.asr-new { background: var(--warn-soft); color: var(--warn); border: 1px solid #fcd34d; }
     .badge.asr-legacy { background: var(--warn-soft); color: var(--warn); border: 1px solid #fcd34d; }
+    .badge.asr-legacy-qwen3 { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
     .src-popover {
       position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 30;
       width: max-content; max-width: min(310px, 78vw); padding: 6px 10px; border-radius: 6px;
@@ -115,6 +116,7 @@
       display: flex; align-items: flex-start; gap: 6px;
     }
     .asr-notice.is-legacy { background: var(--warn-soft); color: var(--warn); border: 1px solid #fcd34d; }
+    .asr-notice.is-legacy-qwen3 { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
     .sub-text { font-size: 16px; line-height: 1.65; color: #0f172a; }
     mark { background: #fef08a; color: #111827; padding: 0 2px; border-radius: 3px; }
     .card-foot {
@@ -785,6 +787,15 @@
             <option value="3">3 进程（高配）</option>
           </select>
         </label>
+        <label>限定 BV 号（可选）：
+          <input id="vpBvid" type="text" placeholder="如 BV1xxxx" style="width:128px;" />
+        </label>
+        <label>分P（可选）：
+          <input id="vpPage" type="number" min="1" max="500" placeholder="全部" style="width:64px;" />
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="vpForce" type="checkbox" /> 强制重标已完成分P
+        </label>
         <button class="btn" onclick="startVpJob()">启动声纹标注（断点续跑）</button>
         <button class="btn sec" style="color:#dc2626;border-color:#fca5a5;" onclick="stopVpJob()">安全停止声纹任务</button>
       </div>
@@ -1154,10 +1165,15 @@ async function runSearch(page) {
     let sourceBadge = '';
     let asrNotice = '';
     if (it.is_asr && it.asr_tier === 'new') {
-      const tip = it.source_tip || it.asr_notice || '本场次暂缺 B 站官方字幕，当前由本地 ASR（自动语音识别 · Qwen3）技术补录，识别误差较大，建议结合原片核对（若后续 B 站生成官方字幕将自动覆盖）';
-      const label = it.source_label || '源：本地ASR语音识别（Qwen3）';
+      const tip = it.source_tip || it.asr_notice || '本场次暂缺 B 站官方字幕，当前由本地 ASR（自动语音识别 · Qwen3 v2 精修版）技术补录，可能仍存在少量口语误差，建议结合原片核对（若后续 B 站生成官方字幕将自动覆盖）';
+      const label = it.source_label || '源：本地ASR语音识别（Qwen3 v2）';
       sourceBadge = `<span class="badge src-badge asr-new" tabindex="0" onclick="event.stopPropagation();this.classList.toggle('tip-open')">${esc(label)}<span class="src-popover">${esc(tip)}</span></span>`;
       asrNotice = `<div class="asr-notice is-legacy"><span>⚠</span><span>${esc(tip)}</span></div>`;
+    } else if (it.is_asr && it.asr_tier === 'legacy_qwen3') {
+      const tip = it.source_tip || it.asr_notice || '本场次暂缺 B 站官方字幕，由修复前的旧版 Qwen3-ASR 补录（存在漏句、吞尾字与识别偏差缺陷），正在排队重录升级，请务必结合原片核对';
+      const label = it.source_label || '源：旧版ASR（Qwen3待重录）';
+      sourceBadge = `<span class="badge src-badge asr-legacy-qwen3" tabindex="0" onclick="event.stopPropagation();this.classList.toggle('tip-open')">${esc(label)}<span class="src-popover">${esc(tip)}</span></span>`;
+      asrNotice = `<div class="asr-notice is-legacy-qwen3"><span>⚠</span><span>${esc(tip)}</span></div>`;
     } else if (it.is_asr) {
       const tip = it.source_tip || it.asr_notice || '本场次暂缺 B 站官方字幕，当前由旧版 ASR（自动语音识别）技术补录，识别误差较大，建议结合原片核对';
       const label = it.source_label || '源：旧ASR语音识别';
@@ -2586,14 +2602,15 @@ async function pollAsrStatus() {
   const p = data.progress || {};
   const j = data.job || {};
   const noSubParts = Number(p.no_subtitle_parts || 0);
-  const qwenDone = Number(p.qwen3_asr_done || 0);
+  const qwenV2Done = Number(p.qwen3_v2_asr_done || 0);
+  const qwenV1Rem = Number(p.qwen3_v1_remaining || 0);
   const whisperRem = Number(p.whisper_asr_remaining || 0);
   const asrAll = Number(p.asr_all_parts || 0);
-  const qwenPct = Number(p.qwen3_upgrade_pct_hours || 0);
+  const qwenV2Pct = Number(p.qwen3_v2_upgrade_pct_hours || 0);
   const qwenReadyTag = p.qwen3_ready
-    ? '<span style="color:var(--ok);font-weight:600;">Qwen3-ASR 已就绪</span>'
+    ? '<span style="color:var(--ok);font-weight:600;">Qwen3-ASR v2 已就绪</span>'
     : '<span style="color:var(--warn);font-weight:600;">Qwen3-ASR 未安装</span>';
-  const barLabel = `Qwen3-ASR 升级进度：<b>${qwenDone} / ${asrAll}</b> 个 ASR 分P（按时长 <b>${qwenPct}%</b>，旧 Whisper 剩 ${whisperRem} 个 / ${p.whisper_hours_remaining || 0} 小时）`;
+  const barLabel = `Qwen3-ASR v2 升级进度：<b>${qwenV2Done} / ${asrAll}</b> 个 ASR 分P（按时长 <b>${qwenV2Pct}%</b>，旧版 Qwen3 待重录 ${qwenV1Rem} 个 / ${p.qwen3_v1_hours_remaining || 0} 小时，旧 Whisper 剩 ${whisperRem} 个 / ${p.whisper_hours_remaining || 0} 小时）`;
   document.getElementById('asrProgressBox').innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
       <span>引擎状态：${qwenReadyTag}</span>
@@ -2602,7 +2619,7 @@ async function pollAsrStatus() {
       <span>后台托管状态：<b>${j.running ? '运行中 (' + esc(j.mode) + ')' : '空闲'}</b></span>
     </div>
     <div style="margin-top:8px;height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;">
-      <div style="height:100%;width:${Math.min(100, qwenPct)}%;background:var(--primary);transition:width 0.3s;"></div>
+      <div style="height:100%;width:${Math.min(100, qwenV2Pct)}%;background:var(--primary);transition:width 0.3s;"></div>
     </div>
   `;
   if (j.logs && j.logs.length) {
@@ -2694,12 +2711,19 @@ async function pollVpStatus() {
 }
 
 async function startVpJob() {
+  const bvid = (document.getElementById('vpBvid').value || '').trim() || null;
+  const pageRaw = (document.getElementById('vpPage').value || '').trim();
+  const page = pageRaw ? parseInt(pageRaw, 10) : null;
+  const force = !!document.getElementById('vpForce').checked;
   const body = {
     scope: document.getElementById('vpScope').value || 'multi_and_watch',
     device: document.getElementById('vpDevice').value || 'auto',
     batch_size: parseInt(document.getElementById('vpBatch').value || '64', 10),
     processes: parseInt(document.getElementById('vpProcs').value || '1', 10),
     threads: 4,
+    bvid,
+    page: (page && page > 0) ? page : null,
+    force,
     limit: 0
   };
   const r = await fetch('/api/v1/admin/voiceprint/start', {

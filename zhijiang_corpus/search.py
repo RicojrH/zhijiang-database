@@ -66,19 +66,30 @@ def format_sec_hms(sec: float) -> str:
 
 
 def classify_subtitle_asr(source: str, subtitle_lan: str) -> Dict[str, Any]:
-    """判定字幕数据来源（B站官方AI字幕 / 本地ASR补录）及对应展示文案."""
+    """判定字幕数据来源（B站官方AI字幕 / Qwen3 v2 精修ASR / 修复前旧版Qwen3 ASR / 旧Whisper ASR）及对应展示文案."""
     src = str(source or "").strip().lower()
     lan = str(subtitle_lan or "").strip().lower()
 
-    if lan.startswith("asr-qwen3") or src == "asr_qwen3":
-        notice = "本场次暂缺 B 站官方字幕，当前由本地 ASR（自动语音识别 · Qwen3）技术补录，识别误差较大，建议结合原片核对（若后续 B 站生成官方字幕将自动覆盖）"
+    if lan.startswith("asr-qwen3-v2-"):
+        notice = "本场次暂缺 B 站官方字幕，当前由本地 ASR（自动语音识别 · Qwen3 v2 精修版）技术补录，可能仍存在少量口语误差，建议结合原片核对（若后续 B 站生成官方字幕将自动覆盖）"
         return {
             "is_asr": True,
             "asr_tier": "new",
-            "asr_label": "本地 ASR（Qwen3）",
-            "asr_engine": "Qwen3-ASR",
+            "asr_label": "本地 ASR（Qwen3 v2）",
+            "asr_engine": "Qwen3-ASR v2",
             "asr_notice": notice,
-            "source_label": "源：本地ASR语音识别（Qwen3）",
+            "source_label": "源：本地ASR语音识别（Qwen3 v2）",
+            "source_tip": notice,
+        }
+    if lan.startswith("asr-qwen3") or src == "asr_qwen3":
+        notice = "本场次暂缺 B 站官方字幕，由修复前的旧版 Qwen3-ASR 补录（存在漏句、吞尾字与识别偏差缺陷），正在排队重录升级，请务必结合原片核对"
+        return {
+            "is_asr": True,
+            "asr_tier": "legacy_qwen3",
+            "asr_label": "旧版 ASR（Qwen3 待重录）",
+            "asr_engine": "Qwen3-ASR (v1)",
+            "asr_notice": notice,
+            "source_label": "源：旧版ASR（Qwen3待重录）",
             "source_tip": notice,
         }
     if lan.startswith("asr") or src.startswith("asr"):
