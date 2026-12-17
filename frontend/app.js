@@ -39,6 +39,13 @@
     special: "特别场次",
     unknown: "未标注"
   };
+  const FEEDBACK_REASONS = [
+    { value: "typo", label: "错别字 / 识别乱码" },
+    { value: "timeline", label: "时间轴不同步" },
+    { value: "wrong_video", label: "对应影片 / 集数错误" },
+    { value: "missing_text", label: "漏词 / 缺失片段" },
+    { value: "other", label: "其他" }
+  ];
 
   const EXTRA_MEMBERS = new Set(["向晚"]);
 
@@ -62,6 +69,11 @@
       author_bilibili_url: CFG.AUTHOR_BILIBILI_URL || "https://space.bilibili.com/396896138",
       author_email: CFG.AUTHOR_EMAIL || "ricohejr@gmail.com",
       github_url: CFG.GITHUB_REPO_URL || ""
+    },
+    feedback: {
+      enabled: CFG.ENABLE_FEEDBACK === true,
+      bilibiliUid: String(CFG.BILIBILI_UID || "").replace(/\D+/g, ""),
+      submitting: new Set()
     }
   };
 
@@ -75,6 +87,111 @@
 
   function formatNumber(n) {
     return Number(n || 0).toLocaleString("zh-CN");
+  }
+
+  function applyFeedbackConfig(payload) {
+    if (!payload || typeof payload !== "object") return;
+    if (typeof payload.enableFeedback === "boolean") {
+      state.feedback.enabled = payload.enableFeedback;
+    }
+    if (payload.bilibiliUid != null) {
+      state.feedback.bilibiliUid = String(payload.bilibiliUid).replace(/\D+/g, "");
+    }
+  }
+
+  function feedbackControlHtml(it) {
+    const id = Number(it.id);
+    if (!state.feedback.enabled) return "";
+    const reasonsHtml = FEEDBACK_REASONS.map((item) => `
+      <button type="button" class="feedback-reason" data-feedback-reason="${item.value}" data-feedback-id="${id}">
+        ${esc(item.label)}
+      </button>`).join("");
+    return `
+      <div class="hit-feedback-row" data-feedback-row="${id}">
+        <span class="feedback-prompt">识别结果准确吗？</span>
+        <button type="button" class="feedback-choice" data-feedback-verdict="1" data-feedback-id="${id}">准确</button>
+        <button type="button" class="feedback-choice" data-feedback-open="${id}" aria-expanded="false" aria-controls="feedback-pop-${id}">不准确</button>
+        <div class="feedback-popover hidden" id="feedback-pop-${id}" role="group" aria-label="字幕哪里不准确">
+          <span class="feedback-popover-label">请选择原因</span>
+          <div class="feedback-reasons">${reasonsHtml}</div>
+        </div>
+        <span class="feedback-inline-status" role="status"></span>
+      </div>`;
+  }
+
+  function setFeedbackStatus(row, message, kind = "", autoHideMs = 0) {
+    const el = row ? row.querySelector(".feedback-inline-status") : null;
+    if (!el) return;
+    clearTimeout(el._hideTimer);
+    el.className = `feedback-inline-status${kind ? ` ${kind}` : ""}`;
+    el.textContent = message || "";
+    if (row) row.classList.toggle("is-showing-status", Boolean(message));
+    if (message && autoHideMs > 0) {
+      el._hideTimer = setTimeout(() => {
+        if (el.textContent === message) {
+          el.className = "feedback-inline-status";
+          el.textContent = "";
+          if (row) row.classList.remove("is-showing-status");
+        }
+      }, autoHideMs);
+    }
+  }
+
+  function closeFeedbackPopover(row) {
+    const pop = row ? row.querySelector(".feedback-popover") : null;
+    if (pop) pop.classList.add("hidden");
+    const openBtn = row ? row.querySelector("[data-feedback-open]") : null;
+    if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  }
+
+  async function submitSubtitleFeedback(subtitleId, isAccurate, reason, row) {
+    const id = Number(subtitleId);
+    if (!row || state.feedback.submitting.has(id)) return;
+    state.feedback.submitting.add(id);
+    row.querySelectorAll("button").forEach((btn) => { btn.disabled = true; });
+    setFeedbackStatus(row, "");
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/feedback/subtitle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subtitle_id: String(id),
+          search_query: $("qInput") ? $("qInput").value.trim() : "",
+          is_accurate: isAccurate ? 1 : 0,
+          reason: isAccurate ? null : reason
+        })
+      });
+      let data = {};
+      try { data = await resp.json(); } catch (_) {}
+      if (!resp.ok) {
+        if (resp.status === 403) {
+          closeFeedbackPopover(row);
+          setFeedbackStatus(row, data.detail || "反馈入口暂未开放", "is-error");
+          return;
+        }
+        const message = typeof data.detail === "string"
+          ? data.detail
+          : (resp.status === 429 ? "反馈过于频繁，请稍后再试。" : "反馈提交失败，请稍后再试。");
+        closeFeedbackPopover(row);
+        setFeedbackStatus(row, message, "is-error", 2600);
+        row.querySelectorAll("button").forEach((btn) => { btn.disabled = false; });
+        return;
+      }
+      closeFeedbackPopover(row);
+      setFeedbackStatus(
+        row,
+        data.message || "感谢反馈",
+        "is-success",
+        2200
+      );
+      row.querySelectorAll("button").forEach((btn) => { btn.disabled = false; });
+    } catch (_) {
+      closeFeedbackPopover(row);
+      setFeedbackStatus(row, "网络暂时不可用，请稍后再试。", "is-error", 2600);
+      row.querySelectorAll("button").forEach((btn) => { btn.disabled = false; });
+    } finally {
+      state.feedback.submitting.delete(id);
+    }
   }
 
   function isDarkMode() {
@@ -981,6 +1098,7 @@
               <span class="badge badge-time">${esc(it.start_hms)} ~ ${esc(it.end_hms)}</span>
               <span>${esc(it.pub_date)}</span>
               <span>${esc(it.bvid)} · P${it.page}</span>
+              ${feedbackControlHtml(it)}
             </div>
             <div class="hit-content">${highlightText(it.content, q, data.fuzzy_expanded)}</div>
             ${asrNoticeHtml}
@@ -1053,6 +1171,47 @@
             other.classList.remove("tip-open");
           });
           if (!wasOpen) el.classList.add("tip-open");
+        });
+      });
+
+      $("hitList").querySelectorAll("[data-feedback-verdict]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const row = btn.closest("[data-feedback-row]");
+          const id = Number(btn.dataset.feedbackId);
+          submitSubtitleFeedback(id, true, null, row);
+        });
+      });
+
+      $("hitList").querySelectorAll("[data-feedback-open]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const id = btn.dataset.feedbackOpen;
+          const row = btn.closest("[data-feedback-row]");
+          const pop = row ? row.querySelector(".feedback-popover") : null;
+          if (!pop) return;
+          const willOpen = pop.classList.contains("hidden");
+          document.querySelectorAll(".feedback-popover:not(.hidden)").forEach((other) => {
+            other.classList.add("hidden");
+            const owner = other.closest(".hit-feedback-row");
+            const ownerBtn = owner ? owner.querySelector("[data-feedback-open]") : null;
+            if (ownerBtn) ownerBtn.setAttribute("aria-expanded", "false");
+          });
+          pop.classList.toggle("hidden", !willOpen);
+          btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        });
+      });
+
+      $("hitList").querySelectorAll("[data-feedback-reason]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const row = btn.closest("[data-feedback-row]");
+          submitSubtitleFeedback(
+            Number(btn.dataset.feedbackId),
+            false,
+            btn.dataset.feedbackReason || "other",
+            row
+          );
         });
       });
 
@@ -1502,9 +1661,10 @@
     });
 
     try {
-      const [mRes, sRes] = await Promise.all([
+      const [mRes, sRes, cRes] = await Promise.all([
         fetch(`${API_BASE}/api/v1/members`, { cache: "no-store" }),
-        fetch(`${API_BASE}/api/v1/stats?track=1`, { cache: "no-store" })
+        fetch(`${API_BASE}/api/v1/stats?track=1`, { cache: "no-store" }),
+        fetch(`${API_BASE}/api/v1/config`, { cache: "no-store" })
       ]);
       if (mRes.ok) {
         const mData = await mRes.json();
@@ -1517,6 +1677,9 @@
         state.stats = await sRes.json();
         lastStatsFetchAt = Date.now();
       }
+      if (cRes.ok) {
+        applyFeedbackConfig(await cRes.json());
+      }
     } catch (err) {
       // 后端不可达时保留默认成员卡片
     }
@@ -1524,6 +1687,12 @@
     document.addEventListener("click", () => {
       document.querySelectorAll(".badge-source.tip-open").forEach((el) => {
         el.classList.remove("tip-open");
+      });
+      document.querySelectorAll(".feedback-popover:not(.hidden)").forEach((pop) => {
+        pop.classList.add("hidden");
+        const owner = pop.closest(".hit-feedback-row");
+        const ownerBtn = owner ? owner.querySelector("[data-feedback-open]") : null;
+        if (ownerBtn) ownerBtn.setAttribute("aria-expanded", "false");
       });
     });
 

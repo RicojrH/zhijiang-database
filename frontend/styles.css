@@ -1684,6 +1684,7 @@ html[data-theme="dark"] .hot-rank-badge.is-hot {
 }
 
 .hit-card {
+  position: relative;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -1706,6 +1707,7 @@ html[data-theme="dark"] .hot-rank-badge.is-hot {
   font-size: 12.5px;
   color: var(--ink-muted);
   margin-bottom: 9px;
+  padding-right: 168px;
 }
 
 .badge {
@@ -1922,6 +1924,130 @@ mark {
 
 .act-link:hover {
   background: var(--m-bg, var(--accent-bg));
+}
+
+/* 字幕结果角落的轻量点击反馈：不抢主操作权重 */
+.hit-feedback-row {
+  position: absolute;
+  top: 13px;
+  right: 18px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.feedback-prompt {
+  opacity: 0.82;
+}
+
+.feedback-choice {
+  padding: 2px 3px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.feedback-choice:hover:not(:disabled),
+.feedback-choice:focus-visible {
+  color: var(--ink-secondary);
+  background: var(--control-bg);
+}
+
+.feedback-choice:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+.feedback-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 7px);
+  bottom: auto;
+  z-index: 18;
+  width: min(430px, 88vw);
+  padding: 9px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
+}
+
+.feedback-popover-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+}
+
+.feedback-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.feedback-reason {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--control-bg);
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.feedback-reason:hover:not(:disabled),
+.feedback-reason:focus-visible {
+  border-color: var(--border-strong);
+  background: var(--control-hover-bg);
+  color: var(--ink);
+}
+
+.feedback-reason:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+.feedback-inline-status {
+  display: none;
+  align-items: center;
+  max-width: min(320px, calc(100vw - 48px));
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.hit-feedback-row.is-showing-status > .feedback-prompt,
+.hit-feedback-row.is-showing-status > .feedback-choice {
+  display: none;
+}
+
+.hit-feedback-row.is-showing-status > .feedback-inline-status {
+  display: inline-flex;
+}
+
+.feedback-inline-status.is-error {
+  color: var(--tag-danger-ink);
+  white-space: normal;
+}
+
+.feedback-inline-status.is-success {
+  color: var(--tag-change-ink);
 }
 
 /* 本场模式横幅 */
@@ -2912,6 +3038,7 @@ body.modal-open {
     gap: 5px 6px;
     font-size: 11.5px;
     margin-bottom: 8px;
+    padding-right: 0;
   }
   .badge {
     font-size: 11px;
@@ -2946,6 +3073,34 @@ body.modal-open {
     min-width: 0;
     font-size: 12px;
     line-height: 1.45;
+  }
+  .hit-feedback-row {
+    position: static;
+    align-self: center;
+    justify-content: flex-start;
+    gap: 5px;
+    margin: 0;
+    padding: 0;
+  }
+  .hit-feedback-row .feedback-choice {
+    padding: 2px 3px;
+    font-size: 11.5px;
+  }
+  .feedback-popover {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    top: 42px;
+    bottom: auto;
+    width: auto;
+    margin: 0;
+    box-shadow: var(--shadow-md);
+  }
+  .feedback-inline-status {
+    max-width: calc(100vw - 48px);
+    font-size: 11.5px;
+    white-space: normal;
+    text-align: right;
   }
   /* 手机端两排按钮：上排 前后上下文/查本场/复制链接，下排整行直连 B 站 App */
   .hit-actions {

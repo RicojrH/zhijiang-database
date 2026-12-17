@@ -1,6 +1,6 @@
 # 枝江数据库 — 枝江直播回放 AI 字幕语料库与检索系统
 
-面向二创剪辑师与社区粉丝的直播回放字幕语料库，覆盖 **嘉然、贝拉、乃琳、向晚、心宜、思诺** 等成员近 6 年直播回放（通过官方回放 + 第三方归档补齐 `2020-12` 至今持续更新，现已收录 **3,100+ 场 / 3,900+ 回放分 P、700 万+ 条纠错字幕**）。系统集成了 B 站官方 AI 字幕增量抓取、过往无字幕/ASR 分 P 官方字幕复检覆盖、早期录播与二创计画缺失场次补全（智能优先无弹幕纯净版并剔除防撞车末尾分 P）、合集级场景标签校准、本地 GPU **Qwen3-ASR + ForcedAligner** 语音补录（兼容保留 `faster-whisper`）、跨时期双模型声纹发言人识别、专有名词纠错、同音/别称模糊检索、公网反爬防护与 SQLite WAL 零停服云端增量热同步。
+面向二创剪辑师与社区粉丝的直播回放字幕语料库，覆盖 **嘉然、贝拉、乃琳、向晚、心宜、思诺** 等成员近 6 年直播回放（通过官方回放 + 第三方归档补齐 `2020-12` 至今持续更新，现已收录 **3,100+ 场 / 3,900+ 回放分 P、700 万+ 条纠错字幕**）。系统集成了 B 站官方 AI 字幕增量抓取、过往无字幕/ASR 分 P 官方字幕复检覆盖、早期录播与二创计画缺失场次补全（智能优先无弹幕纯净版并剔除防撞车末尾分 P）、合集级场景标签校准、本地 GPU **Qwen3-ASR + ForcedAligner** 语音补录（兼容保留 `faster-whisper`）、跨时期双模型声纹发言人识别、专有名词纠错、同音/别称模糊检索、字幕点击纠错反馈、公网反爬防护与 SQLite WAL 零停服云端增量热同步。
 
 - **作者**：B 站 [`@没品人类之一`](https://space.bilibili.com/396896138)
 - **GitHub 仓库**：https://github.com/RicojrH/zhijiang-database
@@ -19,10 +19,11 @@
 - **多维精准筛选**：按 6 位成员官方应援色区分角色，支持 **直播间多选、发言人多选（声纹识别，单播默认本人，可与直播间自由组合，自动过滤电影/动画/游戏原声）、场景多选（单播/双播/团播/特别场次）、日期范围、BV 号限定与同音/别称模糊扩展**。
 - **面向剪辑的检索交互**：支持上下双翻页/跳页、前后 25 秒上下文展开、「**查本场**」一键浏览整场全部字幕、一键复制台词与精确秒级空降 B 站原视频；命中卡片清晰区分 **B 站官方 AI 字幕** 与 **本地 ASR（Qwen3）补录**，并对本地 ASR 补录场次给出醒目误差警示提示。
 - **实时动态、Q&A 与轻量统计**：首页实时同步收录规模（含场次数与库体积）、时间跨度与最新收录回放直达，内置 **站点公告与更新动态看板**（实时读取 `config/announcements.json`）、常见问题 Q&A 及隐私友好访客/检索统计（`site_metrics.db` 独立隔离、单向截断哈希不存原始 IP）。
+- **轻量字幕纠错**：搜索结果卡片仅提供「准确 / 不准确」和五种预设原因点击，不设备注输入框；提交成功后在浏览器本地记住状态。服务端以单 IP 每分钟 10 次限流、同 IP 对同字幕 24 小时幂等去重，并提供可热切换的总开关。
 
 ### 2. 前后端彻底分离、公网反爬与本地运维控制台（`backend/`）
-- **公网只读模式（`public_app`）与反爬防护（`anti_scrape.py`）**：云端仅暴露纯只读 `/api/v1/*` 接口，无写操作、无 Cookie 暴露、不挂载 `/debug` 且不对外公开检索热词；内置滑动窗口频率限制、恶意爬虫/空 UA/伪装 UA 拦截与单页参数保护。
-- **本地运维台（`local_app` + `/debug`）**：仅本地开发模式启用，集成四大功能面板：
+- **公网受限 API（`public_app`）与反爬防护（`anti_scrape.py`）**：云端暴露只读检索接口和唯一受限反馈入口 `POST /api/v1/feedback/subtitle`，不提供 Cookie、备注正文或其它写操作；不挂载 `/debug` 且不对外公开检索热词。内置滑动窗口频率限制、恶意爬虫/空 UA/伪装 UA 拦截与单页参数保护。
+- **本地运维台（`local_app` + `/debug`）**：仅本地开发模式启用，集成五大功能面板（含云端/本地字幕反馈列表、待核实筛选、状态标记与高频报错热点聚合）：
   - **字幕检索与已入库场次管理**：支持单条/按时间段批量修正发言人标签、场景标签批量修正与人工锁定、彻底删除指定分 P/场次，以及 **隐藏旧场次并换源重定向**（原回放失效后无缝映射至新 BV 补档，自动继承直播间/日期/场景元数据且检索不重复）；
   - **抓取入库与归档管理**：B 站扫码登录、合集增量抓取、**指定 BV 号/链接预检与手动入库**、**过往无字幕/ASR 分 P 官方字幕复检覆盖**（支持 Dry-Run 预览与安全停止）、**二创计画补漏/标签校准 & 飞书早期录播补全**；
   - **云端运维与数据统计**：一键云端增量热同步中心、**检索热词统计**（仅本地后台可见，支持拉取云端/本地真实去重热词与 Nginx 历史日志回填）、站点公告在线编辑发布；
@@ -56,12 +57,12 @@
 ## 目录结构
 
 ```text
-├── backend/                          # FastAPI 独立后端（公网只读 public_app / 本地运维 local_app）
+├── backend/                          # FastAPI 独立后端（公网受限 API public_app / 本地运维 local_app）
 │   ├── app.py
 │   ├── anti_scrape.py                # 公网滑动窗口限流、恶意爬虫/UA 过滤与参数安全守卫
 │   ├── debug_console.html            # 本地一站式运维控制台（仅本地模式挂载在 /debug）
 │   └── routers/
-│       ├── public.py                 # 公网只读 API (/api/v1/*)
+│       ├── public.py                 # 公网检索 API + 受限字幕点击反馈
 │       └── admin.py                  # 本地私有运维 API (/api/v1/admin/*)
 ├── frontend/                         # 纯静态公开前端（可直接托管至 Cloudflare Pages / Nginx / FastAPI）
 │   ├── index.html
@@ -71,7 +72,8 @@
 ├── config/
 │   ├── up_list.json                  # 6 位成员 UID、应援色、粉丝名与「直播回放」合集 ID
 │   ├── correction_rules.json         # 分级专有名词纠错规则（含时间条件）与同音模糊词表
-│   └── announcements.json            # 站点公告与更新动态（实时生效，无需重启服务）
+│   ├── announcements.json            # 站点公告与更新动态（实时生效，无需重启服务）
+│   └── feedback.json                 # 两站共用反馈开关与 B 站 UID（实时生效）
 ├── zhijiang_corpus/                  # 核心引擎层
 │   ├── db.py / schema.sql            # SQLite WAL + FTS5 建库、换源重定向与表结构定义
 │   ├── bilibili_client.py / wbi.py   # B 站 WBI 签名与回放/字幕客户端
@@ -84,9 +86,10 @@
 │   ├── scene_tagger.py               # 直播场景轻量规则初筛（单播/双播/团播/特别场）
 │   ├── sync_delta.py / cloud_ops.py  # SQLite WAL 增量热同步与云端运维编排
 │   ├── metrics.py                    # 隐私友好 UV/PV/检索统计、检索热词统计与 Nginx 日志回填
+│   ├── feedback.py                   # 字幕点击反馈存取、去重、限流与可信代理 IP 解析
 │   └── cli.py                        # 统一命令行入口
 ├── scripts/
-│   ├── deploy_cloud.sh               # Ubuntu 云端公网只读服务一键部署脚本
+│   ├── deploy_cloud.sh               # Ubuntu 云端公网 API 服务一键部署脚本
 │   ├── sync_to_cloud.ps1             # Windows 本地增量抓取 + 官方字幕复检 + 增量热同步上云脚本
 │   ├── deploy_code_only.ps1          # 仅发布线上代码与公告（可选附带增量补丁）
 │   ├── run_asr_backfill.ps1          # Windows GPU 多进程分片 ASR 补录脚本
@@ -173,19 +176,31 @@ python run.py run-voiceprint --scope multi_and_watch --limit 0
 
 ---
 
-## 公网只读 API 概览
+## 公网 API 概览
 
-云端部署通过 `uvicorn backend.app:public_app`（或 `python run.py serve --public-only`）仅暴露以下只读接口：
+云端部署通过 `uvicorn backend.app:public_app`（或 `python run.py serve --public-only`）暴露以下检索接口和唯一受限反馈入口：
 
 | 方法 | 路径 | 说明 |
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/health` | 服务健康检查 |
+| `GET` | `/api/v1/config` | 实时读取反馈总开关与 B 站 UID（无缓存） |
 | `GET` | `/api/v1/members` | 6 位成员应援色、粉丝名与场景类型元数据 |
 | `GET` | `/api/v1/announcements` | 站点公告与更新动态（实时读取，无缓存） |
 | `GET` | `/api/v1/stats` | 语料库实时规模（含场次数与库体积）、最新回放、成员分布与访客/检索统计 |
 | `GET` | `/api/v1/search` | 全文检索（支持 `up_name` 直播间、`speaker` 声纹发言人、场景、日期、BV、模糊扩展、换源自动重定向与上下文） |
 | `GET` | `/api/v1/videos` | 分页浏览已收录的直播回放分 P 列表 |
 | `GET` | `/api/v1/videos/{bvid}/subtitles` | 按时间窗口读取指定场次的前后上下文字幕（支持换源自动重定向） |
+| `POST` | `/api/v1/feedback/subtitle` | 仅提交字幕 ID、搜索词、准确判定与预设原因；带白名单校验、限流与 24 小时去重 |
+
+### 反馈总开关与管理
+
+`config/feedback.json` 中的 `enableFeedback` 可即时控制字幕反馈按钮、公网提交接口与记账本纠错/漏记入口；修改后无需重启。`bilibiliUid` 为记账本引导使用的站长 B 站 UID（当前项目默认 `396896138`）。
+
+- 本地运维台反馈页右上角提供“一键关闭反馈 / 一键开启反馈”按钮：本地来源直接原子更新配置 JSON，云端来源通过 SSH 更新线上配置，保存后即时生效。
+- 两站同机部署时，可让 `ZJ_FEEDBACK_CONFIG_PATH` 与 `LEDGER_FEEDBACK_CONFIG_PATH` 指向同一份文件，实现真正的一键全站关闭。
+- 环境变量 `ZJ_ENABLE_FEEDBACK`、`ZJ_BILIBILI_UID`（记账本对应 `LEDGER_*`）可覆盖文件值。
+- 本地运维台「字幕纠错反馈」默认查看本地库，也可通过现有 SSH 配置选择云端线上库，直接处理生产反馈。管理路由只在 `local_app` 挂载。
+- 同机 Caddy/Nginx 回环代理默认受信任；Cloudflare 等上游请把出口网段写入 `ZJ_FEEDBACK_TRUSTED_PROXY_CIDRS`，避免客户端伪造 `X-Forwarded-For`。
 
 完整部署流程（Ubuntu 一键脚本 `scripts/deploy_cloud.sh`、Caddy/Nginx 反代限流与 Cloudflare Pages 托管）请参考 [DEPLOY.md](DEPLOY.md)。
 

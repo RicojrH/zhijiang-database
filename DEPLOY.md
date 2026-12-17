@@ -33,7 +33,7 @@ git push -u origin main
 - **参考价格**：
   - 国内云（腾讯云 / 阿里云轻量应用服务器）：约 ¥35~60/月（需域名备案才能绑定 80/443 端口；若走境外如香港/新加坡轻量，无需备案，国内直连延迟低）
   - 海外 VPS（RackNerd / Hetzner / Vultr 等）：约 $3~6/月
-- **不需要 GPU！** 云端只跑纯只读检索后端（`backend.app:public_app`），平时追新与 GPU 补录继续在你本地 5070 Ti 电脑跑，定期增量同步 `.db` 文件上云即可。
+- **不需要 GPU！** 云端只跑检索与受限点击反馈后端（`backend.app:public_app`），平时追新与 GPU 补录继续在你本地 5070 Ti 电脑跑，定期增量同步 `.db` 文件上云即可。
 
 ---
 
@@ -75,7 +75,7 @@ rm -f zhijiang_subtitles.db.tar.gz
 
 ```ini
 [Unit]
-Description=Zhijiang Subtitle Corpus Public Read-Only API
+Description=Zhijiang Subtitle Corpus Public API
 After=network.target
 
 [Service]

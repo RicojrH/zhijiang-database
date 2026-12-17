@@ -15,6 +15,9 @@ window.ZHIJIANG_CONFIG = {
   GITHUB_REPO_URL: "https://github.com/RicojrH/zhijiang-database",
   // 关联的《枝江记账本》地址：留空时自动识别（本地 :8000 -> http://127.0.0.1:8010/，同域线上 -> /ledger/）
   LEDGER_SITE_URL: "",
+  // 反馈入口兜底配置；线上以 config/feedback.json（或 ZJ_FEEDBACK_CONFIG_PATH）的 /api/v1/config 为准
+  ENABLE_FEEDBACK: true,
+  BILIBILI_UID: "396896138",
   HOT_KEYWORDS: [
     "小作文",
     "嘉心糖",

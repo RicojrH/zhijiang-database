@@ -123,3 +123,28 @@ CREATE TABLE IF NOT EXISTS ingest_logs (
 
 CREATE INDEX IF NOT EXISTS idx_ingest_logs_bvid
     ON ingest_logs (bvid, created_at DESC);
+
+
+-- 5. 公网字幕反馈（只允许预设点击，不接受自由文本内容）
+CREATE TABLE IF NOT EXISTS subtitle_feedback (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    subtitle_id   INTEGER NOT NULL,
+    search_query  TEXT    NOT NULL DEFAULT '',
+    is_accurate   INTEGER NOT NULL DEFAULT 0 CHECK (is_accurate IN (0, 1)),
+    reason        TEXT             CHECK (
+        reason IS NULL OR reason IN ('typo', 'timeline', 'wrong_video', 'missing_text', 'other')
+    ),
+    client_ip     TEXT    NOT NULL,
+    status        INTEGER NOT NULL DEFAULT 0 CHECK (status IN (0, 1, 2)),
+    created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    updated_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_status
+    ON subtitle_feedback (status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_subtitle
+    ON subtitle_feedback (subtitle_id, is_accurate);
+
+CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_ip_time
+    ON subtitle_feedback (client_ip, created_at DESC);

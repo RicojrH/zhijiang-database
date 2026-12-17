@@ -205,6 +205,38 @@
     .modal-field input, .modal-field select {
       width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px;
     }
+    .feedback-summary-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 8px; margin: 10px 0 12px;
+    }
+    .feedback-stat {
+      padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px;
+      background: #f8fafc; font-size: 12px; color: var(--muted);
+    }
+    .feedback-stat b { display: block; margin-top: 2px; font-size: 18px; color: var(--text); }
+    .feedback-table-wrap { overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .feedback-table-wrap table { min-width: 960px; }
+    .feedback-sub-text {
+      max-width: 360px; color: var(--text); line-height: 1.5;
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .feedback-sub-meta { margin-top: 4px; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+    .feedback-verdict { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+    .feedback-verdict.bad { color: #b91c1c; background: #fef2f2; }
+    .feedback-verdict.good { color: #047857; background: #ecfdf5; }
+    .feedback-status-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+    .feedback-status-actions button { padding: 3px 7px; font-size: 11.5px; }
+    .feedback-hot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+    .feedback-hot-card {
+      border: 1px solid var(--border); border-radius: 9px; background: #fafafa;
+      padding: 11px 12px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .feedback-hot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .feedback-hot-rank { font-size: 12px; color: var(--muted); }
+    .feedback-hot-count { color: #b91c1c; font-weight: 700; font-size: 13px; }
+    .feedback-hot-good { color: #047857; font-weight: 700; font-size: 12px; }
+    .feedback-hot-text { color: var(--text); font-size: 13px; line-height: 1.55; }
+    .feedback-hot-meta { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -227,6 +259,7 @@
     <button class="tab-btn" id="tab-videos" onclick="switchTab('videos')">已入库场次</button>
     <button class="tab-btn" id="tab-ingest" onclick="switchTab('ingest')">批量抓取与本地运维</button>
     <button class="tab-btn" id="tab-cloud" onclick="switchTab('cloud')">云端同步 · 公告 · GPU补录</button>
+    <button class="tab-btn" id="tab-feedback" onclick="switchTab('feedback')">字幕纠错反馈</button>
   </div>
 </header>
 
@@ -802,6 +835,80 @@
       <div id="vpLog" class="log-box" style="max-height:220px;">暂无声纹标注日志。</div>
     </div>
   </section>
+
+  <section id="view-feedback" class="hidden">
+    <div class="panel">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;">
+        <div>
+          <h3 style="margin:0;">1. 字幕点击反馈</h3>
+          <span style="font-size:12px;color:var(--muted);">公网只保存“准确 / 不准确 + 预设原因”点击；不接收备注或自由文本。</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <label style="font-size:12.5px;">数据来源：
+            <select id="feedbackSourceFilter" onchange="loadFeedbackView()" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+              <option value="local" selected>本地测试库</option>
+              <option value="cloud">云端线上库（SSH）</option>
+            </select>
+          </label>
+          <label style="font-size:12.5px;">处理状态：
+            <select id="feedbackStatusFilter" onchange="loadFeedbackList(1)" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+              <option value="0" selected>待核实</option>
+              <option value="1">已处理</option>
+              <option value="2">已忽略</option>
+              <option value="">全部</option>
+            </select>
+          </label>
+          <label style="font-size:12.5px;">判定：
+            <select id="feedbackAccuracyFilter" onchange="loadFeedbackList(1)" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+              <option value="" selected>全部判定</option>
+              <option value="0">仅不准确</option>
+              <option value="1">仅准确</option>
+            </select>
+          </label>
+          <button class="btn orange" id="feedbackMasterToggleBtn" style="padding:5px 12px;font-size:12.5px;" onclick="toggleFeedbackFeature()">一键关闭反馈</button>
+          <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="loadFeedbackView()">刷新</button>
+        </div>
+      </div>
+      <div id="feedbackSettingsLine" style="font-size:12.5px;color:var(--muted);"></div>
+      <div class="feedback-summary-grid" id="feedbackSummary"></div>
+      <div class="feedback-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>时间 / ID</th>
+              <th>字幕内容与场次</th>
+              <th>反馈</th>
+              <th>当时搜索词</th>
+              <th>来源 IP</th>
+              <th>处理</th>
+            </tr>
+          </thead>
+          <tbody id="feedbackTbody">
+            <tr><td colspan="6" style="color:var(--muted);text-align:center;padding:24px;">切到本页后自动加载反馈。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="toolbar" style="padding:10px 0 0;">
+        <div id="feedbackPagerSummary" style="font-size:12px;color:var(--muted);"></div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn sec" id="feedbackPrevBtn" style="padding:4px 10px;font-size:12px;" onclick="loadFeedbackList(feedbackPage - 1)">上一页</button>
+          <button class="btn sec" id="feedbackNextBtn" style="padding:4px 10px;font-size:12px;" onclick="loadFeedbackList(feedbackPage + 1)">下一页</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0;">2. 高频报错热点聚合</h3>
+          <span style="font-size:12px;color:var(--muted);">按字幕条目汇总“不准确”次数并降序排列；点击“查看本场”可直接跳到字幕检索页核对。</span>
+        </div>
+        <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="loadFeedbackHotspots()">刷新热点</button>
+      </div>
+      <div id="feedbackHotSummary" style="font-size:12.5px;color:var(--muted);margin-bottom:8px;"></div>
+      <div class="feedback-hot-grid" id="feedbackHotGrid"></div>
+    </div>
+  </section>
 </main>
 
 <div id="speakerBatchModal" class="modal-mask hidden" onclick="if(event.target===this) closeSpeakerModal()">
@@ -955,6 +1062,9 @@ let asrTimer = null;
 let vpTimer = null;
 let annItems = [];
 let sceneSummary = { today_locked_bvids: 0, today_locked_parts: 0, total_locked_bvids: 0, total_locked_parts: 0 };
+let feedbackPage = 1;
+let feedbackTotalPages = 1;
+let feedbackSettingsState = { enableFeedback: true, envOverride: false, source: 'local' };
 
 function hasQuery() {
   return Boolean(
@@ -994,13 +1104,14 @@ function copyText(text, btn) {
 }
 
 function switchTab(tab) {
-  for (const name of ['search', 'videos', 'ingest', 'cloud']) {
+  for (const name of ['search', 'videos', 'ingest', 'cloud', 'feedback']) {
     document.getElementById('view-' + name).classList.toggle('hidden', name !== tab);
     document.getElementById('tab-' + name).classList.toggle('active', name === tab);
   }
   if (tab === 'videos') loadVideos(videoPage || 1);
   if (tab === 'ingest') { checkAuth(); pollIngestStatus(); pollOfficialSubStatus(); pollArchiveStatus(); }
   if (tab === 'cloud') { loadCloudPanel(); }
+  if (tab === 'feedback') { loadFeedbackView(); }
 }
 
 function toggleUp(el) {
@@ -2310,6 +2421,250 @@ async function loadCloudPanel() {
   loadAdminHotSearches();
   if (!asrTimer) asrTimer = setInterval(pollAsrStatus, 5000);
   if (!vpTimer) vpTimer = setInterval(pollVpStatus, 5000);
+}
+
+const FEEDBACK_REASON_LABELS = {
+  typo: '错别字 / 识别乱码',
+  timeline: '时间轴不同步',
+  wrong_video: '对应影片 / 集数错误',
+  missing_text: '漏词 / 缺失片段',
+  other: '其他',
+};
+const FEEDBACK_STATUS_LABELS = { 0: '待核实', 1: '已处理', 2: '已忽略' };
+
+function formatFeedbackTime(raw) {
+  if (!raw) return '—';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw);
+  return d.toLocaleString('zh-CN', { hour12: false });
+}
+
+async function loadFeedbackView() {
+  await Promise.all([loadFeedbackList(feedbackPage || 1), loadFeedbackHotspots()]);
+}
+
+async function loadFeedbackList(page) {
+  const tbody = document.getElementById('feedbackTbody');
+  const summaryEl = document.getElementById('feedbackSummary');
+  const settingsEl = document.getElementById('feedbackSettingsLine');
+  if (!tbody || !summaryEl) return;
+
+  const statusValue = document.getElementById('feedbackStatusFilter')?.value ?? '0';
+  const accuracyValue = document.getElementById('feedbackAccuracyFilter')?.value ?? '';
+  const sourceValue = document.getElementById('feedbackSourceFilter')?.value || 'local';
+  const limit = 50;
+  const requestedPage = Math.max(1, Number(page) || 1);
+  const params = new URLSearchParams({
+    source: sourceValue,
+    limit: String(limit),
+    offset: String((requestedPage - 1) * limit),
+  });
+  if (statusValue !== '') params.set('status', statusValue);
+  if (accuracyValue !== '') params.set('is_accurate', accuracyValue);
+
+  tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);text-align:center;padding:24px;">正在读取字幕反馈...</td></tr>';
+  try {
+    const r = await fetch('/api/v1/admin/feedback?' + params.toString(), { cache: 'no-store' });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || '读取失败');
+
+    const counts = data.counts || {};
+    const total = Number(data.total || 0);
+    feedbackPage = requestedPage;
+    feedbackTotalPages = Math.max(1, Math.ceil(total / limit));
+
+    const settings = data.settings || {};
+    feedbackSettingsState = { ...settings, source: sourceValue };
+    syncFeedbackMasterToggle();
+    if (settingsEl) {
+      settingsEl.innerHTML =
+        `数据来源：<b>${sourceValue === 'cloud' ? '云端线上库' : '本地测试库'}</b>` +
+        ` ｜ ` +
+        `入口状态：<b style="color:${settings.enableFeedback ? 'var(--ok)' : '#b91c1c'};">${settings.enableFeedback ? '已开启' : '已关闭（公网提交返回 403）'}</b>` +
+        ` ｜ B 站 UID：<b>${esc(String(settings.bilibiliUid || ''))}</b>` +
+        ` ｜ 开关文件：config/feedback.json（保存后即时生效）` +
+        (settings.envOverride
+          ? ` ｜ <span style="color:#b91c1c;">环境变量正在覆盖文件开关，移除环境变量后可由后台控制</span>`
+          : '');
+    }
+
+    summaryEl.innerHTML = `
+      <div class="feedback-stat">全部反馈<b>${Number(counts.total || 0).toLocaleString()}</b></div>
+      <div class="feedback-stat">待核实<b>${Number(counts.pending || 0).toLocaleString()}</b></div>
+      <div class="feedback-stat">不准确<b>${Number(counts.inaccurate || 0).toLocaleString()}</b></div>
+      <div class="feedback-stat">准确<b>${Number(counts.accurate || 0).toLocaleString()}</b></div>
+      <div class="feedback-stat">已处理<b>${Number(counts.handled || 0).toLocaleString()}</b></div>
+      <div class="feedback-stat">已忽略<b>${Number(counts.ignored || 0).toLocaleString()}</b></div>
+    `;
+
+    const items = data.items || [];
+    const pagerText = document.getElementById('feedbackPagerSummary');
+    if (pagerText) pagerText.textContent = `共 ${total.toLocaleString()} 条 · 第 ${feedbackPage} / ${feedbackTotalPages} 页`;
+    const prevBtn = document.getElementById('feedbackPrevBtn');
+    const nextBtn = document.getElementById('feedbackNextBtn');
+    if (prevBtn) prevBtn.disabled = feedbackPage <= 1;
+    if (nextBtn) nextBtn.disabled = feedbackPage >= feedbackTotalPages;
+
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);text-align:center;padding:26px;">当前筛选条件下没有反馈记录。</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = items.map(it => {
+      const accurate = Number(it.is_accurate) === 1;
+      const verdictText = accurate ? '准确' : `不准确 · ${FEEDBACK_REASON_LABELS[it.reason] || it.reason || '未分类'}`;
+      const hasSubtitle = Boolean(it.bvid);
+      const fbStatus = Number(it.status || 0);
+      const statusButtons = [0, 1, 2]
+        .filter(s => s !== fbStatus)
+        .map(s => `<button class="btn sec" data-feedback-status-id="${it.id}" data-feedback-status="${s}">${FEEDBACK_STATUS_LABELS[s]}</button>`)
+        .join('');
+      return `
+        <tr>
+          <td style="white-space:nowrap;">
+            <div>${esc(formatFeedbackTime(it.created_at))}</div>
+            <div style="color:var(--muted);font-size:11.5px;">#${it.id}</div>
+          </td>
+          <td>
+            <div class="feedback-sub-text">${esc(it.subtitle_content || '（字幕条目已删除或不可见）')}</div>
+            <div class="feedback-sub-meta">
+              ${it.up_name ? esc(it.up_name) + '直播间 · ' : ''}${esc(it.pub_date || '')}
+              ${it.bvid ? ' · ' + esc(it.bvid) + ' P' + Number(it.page || 1) : ''}
+              · 字幕 ID ${it.subtitle_id}
+            </div>
+          </td>
+          <td><span class="feedback-verdict ${accurate ? 'good' : 'bad'}">${esc(verdictText)}</span></td>
+          <td>${it.search_query ? esc(it.search_query) : '<span style="color:var(--muted);">未携带搜索词</span>'}</td>
+          <td style="font-family:monospace;font-size:12px;">${esc(it.client_ip || '—')}</td>
+          <td>
+            <div style="margin-bottom:6px;"><b>${esc(FEEDBACK_STATUS_LABELS[fbStatus] || String(fbStatus))}</b></div>
+            <div class="feedback-status-actions">
+              ${hasSubtitle ? `<button class="btn sec" data-feedback-locate-bvid="${esc(it.bvid)}">查看本场</button>` : ''}
+              ${statusButtons}
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('[data-feedback-status-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        updateFeedbackStatus(Number(btn.dataset.feedbackStatusId), Number(btn.dataset.feedbackStatus));
+      });
+    });
+    tbody.querySelectorAll('[data-feedback-locate-bvid]').forEach(btn => {
+      btn.addEventListener('click', () => searchByBvid(btn.dataset.feedbackLocateBvid || ''));
+    });
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="6" style="color:#b91c1c;text-align:center;padding:24px;">读取失败：${esc(err.message || String(err))}</td></tr>`;
+  }
+}
+
+async function updateFeedbackStatus(feedbackId, status) {
+  const sourceValue = document.getElementById('feedbackSourceFilter')?.value || 'local';
+  const r = await fetch(`/api/v1/admin/feedback/${feedbackId}?source=${encodeURIComponent(sourceValue)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    alert(data.detail || '更新反馈状态失败');
+    return;
+  }
+  await loadFeedbackView();
+}
+
+function syncFeedbackMasterToggle() {
+  const btn = document.getElementById('feedbackMasterToggleBtn');
+  if (!btn) return;
+  const enabled = Boolean(feedbackSettingsState.enableFeedback);
+  btn.textContent = enabled ? '一键关闭反馈' : '一键开启反馈';
+  btn.className = enabled ? 'btn orange' : 'btn green';
+  btn.style.padding = '5px 12px';
+  btn.style.fontSize = '12.5px';
+  btn.disabled = Boolean(feedbackSettingsState.envOverride);
+  btn.title = feedbackSettingsState.envOverride
+    ? '当前环境变量 ZJ_ENABLE_FEEDBACK 正在覆盖文件开关'
+    : (enabled ? '立即隐藏全部反馈入口，并拒绝公网反馈提交' : '立即恢复全部反馈入口');
+}
+
+async function toggleFeedbackFeature() {
+  const btn = document.getElementById('feedbackMasterToggleBtn');
+  if (!btn || btn.disabled) return;
+  const sourceValue = document.getElementById('feedbackSourceFilter')?.value || 'local';
+  const nextEnabled = !Boolean(feedbackSettingsState.enableFeedback);
+  btn.disabled = true;
+  btn.textContent = '正在切换...';
+  try {
+    const r = await fetch(`/api/v1/admin/feedback/config?source=${encodeURIComponent(sourceValue)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enableFeedback: nextEnabled }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || '切换失败');
+    feedbackSettingsState = { ...(data.settings || {}), source: sourceValue };
+    await loadFeedbackView();
+  } catch (err) {
+    alert('切换反馈总开关失败：' + (err.message || String(err)));
+    syncFeedbackMasterToggle();
+  }
+}
+
+async function loadFeedbackHotspots() {
+  const summaryEl = document.getElementById('feedbackHotSummary');
+  const gridEl = document.getElementById('feedbackHotGrid');
+  if (!summaryEl || !gridEl) return;
+  const sourceValue = document.getElementById('feedbackSourceFilter')?.value || 'local';
+  summaryEl.textContent = '正在聚合不准确反馈...';
+  try {
+    const r = await fetch(`/api/v1/admin/feedback/hotspots?source=${encodeURIComponent(sourceValue)}&limit=50`, { cache: 'no-store' });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || '读取失败');
+    const items = data.items || [];
+    summaryEl.textContent = items.length
+      ? `按“不准确”次数降序 · 当前显示 ${items.length} 条高频字幕`
+      : '暂无“不准确”反馈记录。';
+    if (!items.length) {
+      gridEl.innerHTML = '<div style="color:var(--muted);font-size:13px;padding:12px 0;">还没有可供聚合的报错字幕。</div>';
+      return;
+    }
+    gridEl.innerHTML = items.map((it, idx) => {
+      const reasons = (it.reasons || []).map(x => FEEDBACK_REASON_LABELS[x] || x).join(' / ');
+      const startSec = Number(it.start_sec || 0);
+      const h = Math.floor(startSec / 3600);
+      const m = Math.floor((startSec % 3600) / 60);
+      const s = Math.floor(startSec % 60);
+      const hms = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      return `
+        <div class="feedback-hot-card">
+          <div class="feedback-hot-head">
+            <span class="feedback-hot-rank">#${idx + 1} · 字幕 ID ${it.subtitle_id}</span>
+            <span>
+              <span class="feedback-hot-count">${Number(it.inaccurate_count || 0)} 次不准确</span>
+              <span class="feedback-hot-good"> / ${Number(it.accurate_count || 0)} 次准确</span>
+            </span>
+          </div>
+          <div class="feedback-hot-text">${esc(it.subtitle_content || '（字幕条目已删除或不可见）')}</div>
+          <div class="feedback-hot-meta">
+            ${it.bvid ? esc(it.bvid) + ' P' + Number(it.page || 1) + ' · ' + hms + ' · ' : ''}
+            ${it.up_name ? esc(it.up_name) + '直播间 · ' : ''}${esc(it.pub_date || '')}<br />
+            原因：${esc(reasons || '未分类')} ｜ 不准确独立 IP：${Number(it.reporter_count || 0)}
+            ｜ 不准确占比：${Number(it.inaccurate_ratio || 0).toFixed(1)}%（${Number(it.total_count || 0)} 条）
+            ${it.latest_search_query ? `<br />最近搜索词：${esc(it.latest_search_query)}` : ''}
+          </div>
+          ${it.bvid ? `<div><button class="btn sec" data-hot-locate-bvid="${esc(it.bvid)}" style="padding:4px 10px;font-size:12px;">查看本场字幕</button></div>` : ''}
+        </div>
+      `;
+    }).join('');
+    gridEl.querySelectorAll('[data-hot-locate-bvid]').forEach(btn => {
+      btn.addEventListener('click', () => searchByBvid(btn.dataset.hotLocateBvid || ''));
+    });
+  } catch (err) {
+    summaryEl.innerHTML = `<span style="color:#b91c1c;">热点聚合失败：${esc(err.message || String(err))}</span>`;
+    gridEl.innerHTML = '';
+  }
 }
 
 async function loadAdminHotSearches() {

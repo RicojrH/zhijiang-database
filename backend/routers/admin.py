@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import qrcode
 import qrcode.image.svg
@@ -25,12 +25,16 @@ from zhijiang_corpus.clip_planner import plan_clip_job
 from zhijiang_corpus.cloud_ops import (
     backfill_cloud_metrics,
     deploy_code_and_announcements,
+    fetch_cloud_feedback_hotspots,
+    fetch_cloud_feedback_list,
     fetch_cloud_hot_searches,
     get_asr_progress,
     get_scene_edit_summary,
     load_announcements_file,
     load_cloud_config,
+    patch_cloud_feedback_status,
     save_announcements_file,
+    save_cloud_feedback_enabled,
     save_cloud_config,
     setup_ssh_key,
     sync_database_to_cloud,
@@ -39,6 +43,13 @@ from zhijiang_corpus.cloud_ops import (
 )
 from zhijiang_corpus.config import PROJECT_ROOT, VALID_SCENE_TYPES, load_config, save_cookie_to_env
 from zhijiang_corpus.db import CorpusDB
+from zhijiang_corpus.feedback import (
+    FEEDBACK_REASON_SET,
+    FeedbackNotFoundError,
+    FeedbackService,
+    load_feedback_settings,
+    save_feedback_settings,
+)
 from zhijiang_corpus.ingest import (
     VALID_OFFICIAL_SUB_SCOPES,
     get_official_subtitle_upgrade_stats,
@@ -62,6 +73,14 @@ class ScenePatchRequest(BaseModel):
     lock: bool = Field(default=True, description="是否锁定标签避免自动初筛覆盖")
     reason: str = Field(default="manual_admin", description="备注说明")
     is_visible: Optional[int] = Field(default=None, description="1=可见，0=隐藏")
+
+
+class FeedbackStatusPatchRequest(BaseModel):
+    status: Literal[0, 1, 2] = Field(..., description="0=待核实，1=已处理，2=已忽略")
+
+
+class FeedbackConfigPatchRequest(BaseModel):
+    enableFeedback: bool = Field(..., description="是否启用全站反馈入口")
 
 
 class SubtitlePatchRequest(BaseModel):
@@ -252,6 +271,7 @@ def _make_qr_svg_data_uri(url: str) -> str:
 
 def build_admin_router(db: CorpusDB) -> APIRouter:
     router = APIRouter(prefix="/api/v1/admin", tags=["Local Admin API (Private)"])
+    feedback_service = FeedbackService(db)
 
     ingest_lock = threading.Lock()
     ingest_state: Dict[str, Any] = {
@@ -1604,5 +1624,104 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         if stopped:
             _official_sub_log("已发送停止信号，将在当前分 P 处理完成后安全停止（已覆盖分 P 全部保留）。")
         return {"stopped": stopped}
+
+    @router.get("/feedback", summary="查询字幕点击反馈列表与处理统计")
+    def api_admin_feedback_list(
+        source: str = Query(default="local", pattern="^(cloud|local)$"),
+        status: Optional[int] = Query(default=None, ge=0, le=2),
+        is_accurate: Optional[int] = Query(default=None, ge=0, le=1),
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> Dict[str, Any]:
+        if source == "cloud":
+            try:
+                result = fetch_cloud_feedback_list(
+                    load_cloud_config(),
+                    status=status,
+                    is_accurate=is_accurate,
+                    limit=limit,
+                    offset=offset,
+                )
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=str(exc).strip() or repr(exc)) from exc
+        else:
+            result = feedback_service.list_feedback(
+                status=status,
+                is_accurate=is_accurate,
+                limit=limit,
+                offset=offset,
+            )
+            result["settings"] = load_feedback_settings(PROJECT_ROOT)
+            result["settings"]["envOverride"] = bool(
+                os.getenv("ZJ_ENABLE_FEEDBACK", "").strip()
+            )
+            result["source"] = "local"
+        result["reasons"] = [
+            {"value": key, "label": label}
+            for key, label in (
+                ("typo", "错别字 / 识别乱码"),
+                ("timeline", "时间轴不同步"),
+                ("wrong_video", "对应影片 / 集数错误"),
+                ("missing_text", "漏词 / 缺失片段"),
+                ("other", "其他"),
+            )
+            if key in FEEDBACK_REASON_SET
+        ]
+        return result
+
+    @router.get("/feedback/hotspots", summary="按字幕聚合不准确反馈热点")
+    def api_admin_feedback_hotspots(
+        source: str = Query(default="local", pattern="^(cloud|local)$"),
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> Dict[str, Any]:
+        if source == "cloud":
+            try:
+                return fetch_cloud_feedback_hotspots(load_cloud_config(), limit=limit)
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=str(exc).strip() or repr(exc)) from exc
+        return {**feedback_service.get_hotspots(limit=limit), "source": "local"}
+
+    @router.put("/feedback/config", summary="一键开关全站字幕反馈入口")
+    def api_admin_feedback_config(
+        body: FeedbackConfigPatchRequest,
+        source: str = Query(default="local", pattern="^(cloud|local)$"),
+    ) -> Dict[str, Any]:
+        if source == "cloud":
+            try:
+                settings = save_cloud_feedback_enabled(
+                    load_cloud_config(),
+                    body.enableFeedback,
+                )
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=str(exc).strip() or repr(exc)) from exc
+            return {"ok": True, "settings": settings, "source": "cloud"}
+        try:
+            settings = save_feedback_settings(enable_feedback=body.enableFeedback)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"保存反馈开关失败: {exc}") from exc
+        settings["envOverride"] = bool(os.getenv("ZJ_ENABLE_FEEDBACK", "").strip())
+        return {"ok": True, "settings": settings, "source": "local"}
+
+    @router.patch("/feedback/{feedback_id}", summary="更新单条反馈处理状态")
+    def api_admin_feedback_patch(
+        feedback_id: int,
+        body: FeedbackStatusPatchRequest,
+        source: str = Query(default="local", pattern="^(cloud|local)$"),
+    ) -> Dict[str, Any]:
+        if source == "cloud":
+            try:
+                item = patch_cloud_feedback_status(
+                    load_cloud_config(),
+                    feedback_id,
+                    body.status,
+                )
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=str(exc).strip() or repr(exc)) from exc
+            return {"ok": True, "item": item, "source": "cloud"}
+        try:
+            item = feedback_service.update_status(feedback_id, body.status)
+        except FeedbackNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"ok": True, "item": item}
 
     return router

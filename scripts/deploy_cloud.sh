@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 枝江数据库 — Ubuntu 22.04/24.04 云端公网只读服务一键部署脚本
+# 枝江数据库 — Ubuntu 22.04/24.04 云端公网 API 服务一键部署脚本
 # 用法（在服务器上以 root 运行）：
 #   bash /opt/zhijiang/scripts/deploy_cloud.sh
 # 或首次直接：
@@ -63,7 +63,7 @@ fi
 echo "==> [6/7] 配置并启动 systemd 只读后端服务 (zhijiang-api)"
 cat > /etc/systemd/system/zhijiang-api.service <<EOF
 [Unit]
-Description=Zhijiang Subtitle Corpus Public Read-Only API
+Description=Zhijiang Subtitle Corpus Public API
 After=network.target
 
 [Service]

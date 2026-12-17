@@ -1,4 +1,4 @@
-"""公网只读检索 API（部署至云端对外开放时仅挂载本路由，无任何写操作或 Cookie 暴露）."""
+"""公网 API：只读检索 + 一个严格受限的字幕点击反馈入口."""
 
 from __future__ import annotations
 
@@ -8,13 +8,78 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from zhijiang_corpus.config import AppConfig, PROJECT_ROOT, VALID_SCENE_TYPES
 from zhijiang_corpus.db import CorpusDB
+from zhijiang_corpus.feedback import (
+    FEEDBACK_REASON_SET,
+    FeedbackRateLimiter,
+    FeedbackSecurityConfig,
+    FeedbackService,
+    SubtitleNotFoundError,
+    clean_feedback_text,
+    load_feedback_settings,
+    resolve_feedback_client_ip,
+)
 from zhijiang_corpus.metrics import SiteMetricsDB
 from zhijiang_corpus.search import SearchQuery, SearchService
 
 from ..anti_scrape import AntiScrapeConfig, extract_client_ip
+
+
+class SubtitleFeedbackRequest(BaseModel):
+    subtitle_id: int = Field(..., ge=1, description="关联字幕条目 ID")
+    search_query: str = Field(default="", max_length=128, description="用户当时的搜索词（纯文本）")
+    is_accurate: int = Field(..., description="1=准确，0=不准确")
+    reason: Optional[str] = Field(default=None, description="不准确原因枚举")
+
+    @field_validator("subtitle_id", mode="before")
+    @classmethod
+    def validate_subtitle_id(cls, value: Any) -> int:
+        if isinstance(value, bool):
+            raise ValueError("subtitle_id 必须是正整数")
+        text = str(value).strip()
+        if not text.isascii() or not text.isdigit() or len(text) > 19:
+            raise ValueError("subtitle_id 必须是正整数")
+        parsed = int(text)
+        if parsed < 1 or parsed > 9_223_372_036_854_775_807:
+            raise ValueError("subtitle_id 超出 SQLite 整数范围")
+        return parsed
+
+    @field_validator("search_query", mode="before")
+    @classmethod
+    def validate_search_query(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        if not isinstance(value, (str, int, float)):
+            raise ValueError("search_query 必须是纯文本")
+        return clean_feedback_text(value, max_length=128)
+
+    @field_validator("is_accurate", mode="before")
+    @classmethod
+    def validate_is_accurate(cls, value: Any) -> int:
+        if isinstance(value, bool) or value not in (0, 1, "0", "1"):
+            raise ValueError("is_accurate 只能是 0 或 1")
+        return int(value)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def validate_reason(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        text = str(value).strip().lower()
+        return text or None
+
+    @model_validator(mode="after")
+    def validate_reason_for_verdict(self) -> "SubtitleFeedbackRequest":
+        if self.is_accurate == 1:
+            if self.reason is not None and self.reason not in FEEDBACK_REASON_SET:
+                raise ValueError("reason 不在预设白名单内")
+            self.reason = None
+        elif self.reason not in FEEDBACK_REASON_SET:
+            raise ValueError("不准确时必须选择预设原因")
+        return self
 
 
 def _load_announcements() -> List[Dict[str, Any]]:
@@ -66,14 +131,63 @@ def build_public_router(
     *,
     anti_scrape_cfg: Optional[AntiScrapeConfig] = None,
 ) -> APIRouter:
-    router = APIRouter(prefix="/api/v1", tags=["Public Read-Only API"])
+    router = APIRouter(prefix="/api/v1", tags=["Public API"])
     search_svc = SearchService(db)
     metrics_db = SiteMetricsDB(db.db_path.parent / "site_metrics.db")
     guard = anti_scrape_cfg or AntiScrapeConfig(enabled=False)
+    feedback_service = FeedbackService(db)
+    feedback_security = FeedbackSecurityConfig.from_env()
+    feedback_limiter = FeedbackRateLimiter(limit=feedback_security.per_minute_limit)
 
     @router.get("/health", summary="服务健康检查")
     def health() -> Dict[str, Any]:
-        return {"status": "ok", "mode": "read_only_api"}
+        return {"status": "ok", "mode": "public_api"}
+
+    @router.get("/config", summary="读取可即时热更新的一键反馈开关与 B 站 UID")
+    def public_config(response: Response) -> Dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        return load_feedback_settings(PROJECT_ROOT)
+
+    @router.post("/feedback/subtitle", summary="提交字幕识别结果准确度反馈（仅预设点击）")
+    def submit_subtitle_feedback(
+        body: SubtitleFeedbackRequest,
+        request: Request,
+        response: Response,
+    ) -> Dict[str, Any]:
+        settings = load_feedback_settings(PROJECT_ROOT)
+        if not settings["enableFeedback"]:
+            raise HTTPException(status_code=403, detail="字幕反馈入口已暂时关闭")
+
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        client_ip = resolve_feedback_client_ip(request, feedback_security.trusted_proxy_cidrs)
+        decision = feedback_limiter.check(client_ip)
+        response.headers["X-RateLimit-Limit"] = str(decision.limit)
+        response.headers["X-RateLimit-Remaining"] = str(decision.remaining)
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=429,
+                detail=f"反馈过于频繁，请等待 {decision.retry_after} 秒后再试。",
+                headers={
+                    "Retry-After": str(decision.retry_after),
+                    "X-RateLimit-Limit": str(decision.limit),
+                    "X-RateLimit-Remaining": "0",
+                },
+            )
+
+        try:
+            result = feedback_service.submit(
+                subtitle_id=body.subtitle_id,
+                search_query=body.search_query,
+                is_accurate=body.is_accurate,
+                reason=body.reason,
+                client_ip=client_ip,
+                dedup_hours=feedback_security.dedup_hours,
+            )
+        except SubtitleNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, **result}
 
     @router.get("/members", summary="获取成员应援色、粉丝名与场景枚举元数据（供前端渲染）")
     def list_members() -> Dict[str, Any]:

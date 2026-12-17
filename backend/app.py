@@ -1,11 +1,11 @@
-"""FastAPI 后端主入口：严格区分「公网只读部署模式」与「本地运维调试模式」.
+"""FastAPI 后端主入口：严格区分「公网受限 API 模式」与「本地运维调试模式」.
 
 启动方式：
   - 本地开发与抓取运维（挂载 /api/v1/* + /api/v1/admin/* + /debug）：
       python run.py serve
       或 uvicorn backend.app:local_app --host 127.0.0.1 --port 8000
 
-  - 云端公网只读部署（仅挂载 /api/v1/*，零写操作、零管理接口、零调试页面）：
+  - 云端公网受限部署（仅挂载检索/反馈 /api/v1/*，无管理接口、无调试页面）：
       uvicorn backend.app:public_app --host 0.0.0.0 --port 8000
       或设置环境变量 ZJ_ENABLE_ADMIN=0 后启动 uvicorn backend.app:app
 """
@@ -79,7 +79,7 @@ def create_app(
         version="0.3.0",
         description=(
             "前后端分离架构后端服务。"
-            "公网部署时请使用 public_app（仅暴露 /api/v1/* 只读检索接口）；"
+            "公网部署时请使用 public_app（暴露 /api/v1/* 检索接口与受限点击反馈）；"
             "本地数据入库运维时启用 admin 路由（/api/v1/admin/*）与 /debug 调试台。"
         ),
         docs_url="/docs" if enable_docs else None,
@@ -93,7 +93,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=_parse_cors_origins(),
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] if enable_admin else ["GET", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] if enable_admin else ["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
     )
 
@@ -101,7 +101,7 @@ def create_app(
     def robots_txt() -> PlainTextResponse:
         return PlainTextResponse(ROBOTS_TXT_CONTENT, media_type="text/plain; charset=utf-8")
 
-    # 1. 公网只读检索 API（始终挂载）
+    # 1. 公网检索 API 与唯一受限点击反馈入口（始终挂载）
     app.include_router(build_public_router(db, cfg, anti_scrape_cfg=anti_scrape_cfg))
 
     # 2. 本地私有管理 API 与运维调试台（仅本地模式挂载，云端部署默认彻底关闭且不加载 admin 依赖）
@@ -163,7 +163,7 @@ def create_app(
         def public_root() -> dict[str, str]:
             return {
                 "service": "zhijiang-subtitle-backend",
-                "mode": "public_read_only" if not enable_admin else "local_admin",
+                "mode": "public_api" if not enable_admin else "local_admin",
                 "docs": "/docs" if enable_docs else "",
                 "health": "/api/v1/health",
             }

@@ -1,0 +1,484 @@
+"""字幕点击反馈：配置、防刷、落库与管理端聚合测试."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+from fastapi import Request
+from fastapi.testclient import TestClient
+
+from backend.app import create_app
+from zhijiang_corpus import cloud_ops
+from zhijiang_corpus.config import PROJECT_ROOT
+from zhijiang_corpus.db import CorpusDB
+from zhijiang_corpus.feedback import (
+    FeedbackRateLimiter,
+    FeedbackService,
+    load_feedback_settings,
+    resolve_feedback_client_ip,
+    save_feedback_settings,
+)
+from zhijiang_corpus.ingest import seed_demo_data
+
+_BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"
+)
+
+
+def _seed_db(tmp_path: Path) -> tuple[Path, int]:
+    db_file = tmp_path / "feedback.db"
+    db = CorpusDB(db_file)
+    seed_demo_data(db)
+    with db.session() as conn:
+        row = conn.execute(
+            "SELECT id FROM subtitles WHERE is_visible = 1 ORDER BY id LIMIT 1"
+        ).fetchone()
+    assert row is not None
+    return db_file, int(row["id"])
+
+
+def _write_config(path: Path, *, enabled: bool, uid: str = "396896138") -> None:
+    path.write_text(
+        json.dumps({"enableFeedback": enabled, "bilibiliUid": uid}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+def _configure(monkeypatch: pytest.MonkeyPatch, config_path: Path) -> None:
+    monkeypatch.setenv("ZJ_FEEDBACK_CONFIG_PATH", str(config_path))
+    monkeypatch.delenv("ZJ_ENABLE_FEEDBACK", raising=False)
+    monkeypatch.delenv("ZJ_BILIBILI_UID", raising=False)
+    monkeypatch.delenv("ZJ_FEEDBACK_TRUSTED_PROXY_CIDRS", raising=False)
+    monkeypatch.delenv("ZJ_FEEDBACK_PER_MINUTE", raising=False)
+    monkeypatch.delenv("ZJ_FEEDBACK_DEDUP_HOURS", raising=False)
+
+
+def test_feedback_config_hot_reload_and_public_validation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_file, subtitle_id = _seed_db(tmp_path)
+    config_path = tmp_path / "feedback.json"
+    _write_config(config_path, enabled=True)
+    _configure(monkeypatch, config_path)
+
+    client = TestClient(create_app(db_path=db_file, enable_admin=False))
+    cfg = client.get("/api/v1/config")
+    assert cfg.status_code == 200
+    assert cfg.json() == {"enableFeedback": True, "bilibiliUid": "396896138"}
+
+    # 配置修改后无需重建应用即可关闭入口，公网提交直接 403。
+    _write_config(config_path, enabled=False)
+    assert client.get("/api/v1/config").json()["enableFeedback"] is False
+    disabled = client.post(
+        "/api/v1/feedback/subtitle",
+        json={
+            "subtitle_id": str(subtitle_id),
+            "search_query": "测试",
+            "is_accurate": 1,
+            "reason": None,
+        },
+        headers={"User-Agent": _BROWSER_UA},
+    )
+    assert disabled.status_code == 403
+    _write_config(config_path, enabled=True)
+
+    bad_payloads = [
+        {"subtitle_id": "abc", "is_accurate": 1},
+        {"subtitle_id": "99999999999999999999", "is_accurate": 1},
+        {"subtitle_id": subtitle_id, "is_accurate": 2},
+        {"subtitle_id": subtitle_id, "is_accurate": 0},
+        {"subtitle_id": subtitle_id, "is_accurate": 0, "reason": "free_text"},
+        {"subtitle_id": subtitle_id, "is_accurate": 1, "reason": "free_text"},
+        {"subtitle_id": subtitle_id, "is_accurate": 1, "search_query": "x" * 129},
+    ]
+    for payload in bad_payloads:
+        response = client.post(
+            "/api/v1/feedback/subtitle",
+            json=payload,
+            headers={"User-Agent": _BROWSER_UA},
+        )
+        assert response.status_code == 422, payload
+
+    missing = client.post(
+        "/api/v1/feedback/subtitle",
+        json={"subtitle_id": 99999999, "is_accurate": 1},
+        headers={"User-Agent": _BROWSER_UA},
+    )
+    assert missing.status_code == 404
+
+    # 跨域分离部署时，预检必须允许唯一的新增 POST 入口。
+    preflight = client.options(
+        "/api/v1/feedback/subtitle",
+        headers={
+            "Origin": "https://zjdb.mprlzy.top",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert "POST" in preflight.headers.get("access-control-allow-methods", "")
+
+
+def test_feedback_dedup_sanitization_and_24_hour_window(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_file, subtitle_id = _seed_db(tmp_path)
+    config_path = tmp_path / "feedback.json"
+    _write_config(config_path, enabled=True)
+    _configure(monkeypatch, config_path)
+
+    client = TestClient(create_app(db_path=db_file, enable_admin=False))
+    first = client.post(
+        "/api/v1/feedback/subtitle",
+        json={
+            "subtitle_id": str(subtitle_id),
+            "search_query": "  玉米\x00\t粑粑   测试  ",
+            "is_accurate": 1,
+            "reason": None,
+        },
+        headers={"User-Agent": _BROWSER_UA},
+    )
+    assert first.status_code == 200
+    assert first.json()["duplicate"] is False
+    assert first.json()["message"] == "感谢反馈"
+    assert first.headers.get("cache-control", "").startswith("no-store")
+
+    duplicate = client.post(
+        "/api/v1/feedback/subtitle",
+        json={
+            "subtitle_id": subtitle_id,
+            "search_query": "其他词",
+            "is_accurate": 0,
+            "reason": "typo",
+        },
+        headers={"User-Agent": _BROWSER_UA},
+    )
+    assert duplicate.status_code == 200
+    assert duplicate.json()["duplicate"] is True
+    assert duplicate.json()["updated"] is True
+
+    conn = sqlite3.connect(str(db_file))
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute("SELECT * FROM subtitle_feedback").fetchall()
+    assert len(rows) == 1
+    # 同一 24 小时窗口内允许纠正误点：仍只有一行，但判定与原因更新为新选择。
+    assert rows[0]["search_query"] == "其他词"
+    assert rows[0]["is_accurate"] == 0
+    assert rows[0]["reason"] == "typo"
+    assert rows[0]["status"] == 0
+
+    # 把唯一记录移到 25 小时前，同一 IP 对同一字幕即可再次成功落库。
+    conn.execute(
+        "UPDATE subtitle_feedback SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-25 hours')"
+    )
+    conn.commit()
+    conn.close()
+
+    after_window = client.post(
+        "/api/v1/feedback/subtitle",
+        json={
+            "subtitle_id": subtitle_id,
+            "search_query": "关键词",
+            "is_accurate": 0,
+            "reason": "timeline",
+        },
+        headers={"User-Agent": _BROWSER_UA},
+    )
+    assert after_window.status_code == 200
+    assert after_window.json()["duplicate"] is False
+
+    with CorpusDB(db_file).session() as check_conn:
+        assert check_conn.execute("SELECT COUNT(*) FROM subtitle_feedback").fetchone()[0] == 2
+
+
+def test_feedback_rate_limit_and_limiter_recovery() -> None:
+    now = [1000.0]
+    limiter = FeedbackRateLimiter(limit=10, window_seconds=60, clock=lambda: now[0])
+    decisions = [limiter.check("203.0.113.10") for _ in range(10)]
+    assert all(item.allowed for item in decisions)
+    assert decisions[-1].remaining == 0
+    blocked = limiter.check("203.0.113.10")
+    assert blocked.allowed is False
+    assert blocked.retry_after == 60
+    assert limiter.check("203.0.113.11").allowed is True
+    now[0] += 60.1
+    assert limiter.check("203.0.113.10").allowed is True
+
+
+def test_feedback_endpoint_returns_429_after_ten_attempts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_file, subtitle_id = _seed_db(tmp_path)
+    config_path = tmp_path / "feedback.json"
+    _write_config(config_path, enabled=True)
+    _configure(monkeypatch, config_path)
+    client = TestClient(create_app(db_path=db_file, enable_admin=False))
+    payload = {"subtitle_id": subtitle_id, "is_accurate": 1}
+
+    for _ in range(10):
+        response = client.post(
+            "/api/v1/feedback/subtitle",
+            json=payload,
+            headers={"User-Agent": _BROWSER_UA},
+        )
+        assert response.status_code == 200
+    limited = client.post(
+        "/api/v1/feedback/subtitle",
+        json=payload,
+        headers={"User-Agent": _BROWSER_UA},
+    )
+    assert limited.status_code == 429
+    assert int(limited.headers.get("retry-after", "0")) >= 1
+    assert limited.headers.get("x-ratelimit-limit") == "10"
+    assert limited.json()["detail"].startswith("反馈过于频繁")
+
+
+def test_feedback_ip_resolution_rejects_spoofing_and_honors_trusted_proxy() -> None:
+    networks = (ipaddress.ip_network("10.0.0.0/8"),)
+    trusted_scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/v1/feedback/subtitle",
+        "headers": [(b"x-forwarded-for", b"198.51.100.200, 203.0.113.9")],
+        "client": ("10.0.0.2", 12345),
+        "scheme": "http",
+        "server": ("127.0.0.1", 8000),
+    }
+    assert resolve_feedback_client_ip(Request(trusted_scope), networks) == "203.0.113.9"
+
+    untrusted_scope = {
+        **trusted_scope,
+        "headers": [(b"x-forwarded-for", b"198.51.100.200")],
+        "client": ("203.0.113.9", 12345),
+    }
+    assert resolve_feedback_client_ip(Request(untrusted_scope), networks) == "203.0.113.9"
+
+    real_ip_scope = {
+        **trusted_scope,
+        "headers": [(b"x-real-ip", b"2001:db8::7")],
+    }
+    assert resolve_feedback_client_ip(Request(real_ip_scope), networks) == "2001:db8::7"
+
+
+def test_admin_feedback_list_status_patch_and_hotspots(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_file, subtitle_id = _seed_db(tmp_path)
+    config_path = tmp_path / "feedback.json"
+    _write_config(config_path, enabled=True)
+    _configure(monkeypatch, config_path)
+
+    service = FeedbackService(CorpusDB(db_file))
+    first = service.submit(
+        subtitle_id=subtitle_id,
+        search_query="错字",
+        is_accurate=0,
+        reason="typo",
+        client_ip="198.51.100.1",
+    )
+    service.submit(
+        subtitle_id=subtitle_id,
+        search_query="时间轴",
+        is_accurate=0,
+        reason="timeline",
+        client_ip="198.51.100.2",
+    )
+    service.submit(
+        subtitle_id=subtitle_id,
+        search_query="准确",
+        is_accurate=1,
+        reason=None,
+        client_ip="198.51.100.3",
+    )
+
+    admin = TestClient(create_app(db_path=db_file, enable_admin=True))
+    listing = admin.get("/api/v1/admin/feedback", params={"status": 0})
+    assert listing.status_code == 200
+    body = listing.json()
+    assert body["total"] == 3
+    assert body["counts"]["pending"] == 3
+    assert body["counts"]["inaccurate"] == 2
+    assert body["settings"]["enableFeedback"] is True
+    assert len(body["items"]) == 3
+
+    patch = admin.patch(
+        f"/api/v1/admin/feedback/{first['id']}",
+        json={"status": 1},
+    )
+    assert patch.status_code == 200
+    assert patch.json()["item"]["status"] == 1
+    assert admin.get("/api/v1/admin/feedback", params={"status": 0}).json()["total"] == 2
+    assert admin.get("/api/v1/admin/feedback", params={"status": 1}).json()["total"] == 1
+
+    hotspots = admin.get("/api/v1/admin/feedback/hotspots")
+    assert hotspots.status_code == 200
+    hot = hotspots.json()["items"]
+    assert len(hot) == 1
+    assert hot[0]["subtitle_id"] == subtitle_id
+    assert hot[0]["inaccurate_count"] == 2
+    assert hot[0]["accurate_count"] == 1
+    assert hot[0]["total_count"] == 3
+    assert hot[0]["reporter_count"] == 2
+    assert hot[0]["accurate_reporter_count"] == 1
+    assert hot[0]["inaccurate_ratio"] == 66.7
+    assert hot[0]["reasons"] == ["typo", "timeline"]
+    assert hot[0]["subtitle_content"]
+
+
+def test_admin_feedback_master_toggle_takes_effect_immediately(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_file, subtitle_id = _seed_db(tmp_path)
+    config_path = tmp_path / "feedback.json"
+    _write_config(config_path, enabled=True)
+    _configure(monkeypatch, config_path)
+
+    admin = TestClient(create_app(db_path=db_file, enable_admin=True))
+    off = admin.put(
+        "/api/v1/admin/feedback/config",
+        params={"source": "local"},
+        json={"enableFeedback": False},
+    )
+    assert off.status_code == 200
+    assert off.json()["settings"]["enableFeedback"] is False
+    assert json.loads(config_path.read_text(encoding="utf-8"))["enableFeedback"] is False
+    assert admin.get("/api/v1/config").json()["enableFeedback"] is False
+
+    public = TestClient(create_app(db_path=db_file, enable_admin=False))
+    blocked = public.post(
+        "/api/v1/feedback/subtitle",
+        json={"subtitle_id": subtitle_id, "is_accurate": 1},
+        headers={"User-Agent": _BROWSER_UA},
+    )
+    assert blocked.status_code == 403
+
+    on = admin.put(
+        "/api/v1/admin/feedback/config",
+        params={"source": "local"},
+        json={"enableFeedback": True},
+    )
+    assert on.status_code == 200
+    assert on.json()["settings"]["enableFeedback"] is True
+    assert admin.get("/api/v1/config").json()["enableFeedback"] is True
+
+
+def test_cloud_feedback_bridge_uses_ssh_read_and_status_update(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeClient:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    clients: list[FakeClient] = []
+    commands: list[str] = []
+    responses = iter(
+        [
+            {
+                "total": 1,
+                "items": [{"id": 7, "status": 0}],
+                "counts": {"pending": 1},
+                "settings": {"enableFeedback": True, "bilibiliUid": "396896138"},
+            },
+            {"items": [{"subtitle_id": 12, "inaccurate_count": 2}], "total": 1},
+            {"id": 7, "status": 1, "updated_at": "2026-12-17T00:00:00Z"},
+            {
+                "enableFeedback": False,
+                "bilibiliUid": "396896138",
+                "envOverride": False,
+            },
+        ]
+    )
+
+    def fake_open(*args, **kwargs):
+        client = FakeClient()
+        clients.append(client)
+        return client
+
+    def fake_exec(client, cmd, *, timeout=300):
+        commands.append(cmd)
+        return 0, json.dumps(next(responses), ensure_ascii=False), ""
+
+    monkeypatch.setattr(cloud_ops, "_open_ssh_client", fake_open)
+    monkeypatch.setattr(cloud_ops, "_exec_remote", fake_exec)
+    conf = {"cloud_host": "root@example.test", "cloud_app_dir": "/opt/zhijiang"}
+
+    listing = cloud_ops.fetch_cloud_feedback_list(
+        conf,
+        status=0,
+        is_accurate=None,
+        limit=50,
+        offset=0,
+    )
+    assert listing["source"] == "cloud"
+    assert listing["total"] == 1
+    assert "svc.list_feedback(status=0, is_accurate=None, limit=50, offset=0)" in commands[-1]
+
+    hotspots = cloud_ops.fetch_cloud_feedback_hotspots(conf, limit=20)
+    assert hotspots["source"] == "cloud"
+    assert "svc.get_hotspots(limit=20)" in commands[-1]
+
+    updated = cloud_ops.patch_cloud_feedback_status(conf, 7, 1)
+    assert updated["source"] == "cloud"
+    assert "svc.update_status(7, 1)" in commands[-1]
+
+    saved = cloud_ops.save_cloud_feedback_enabled(conf, False)
+    assert saved["source"] == "cloud"
+    assert saved["enableFeedback"] is False
+    assert "save_feedback_settings(enable_feedback=False)" in commands[-1]
+    assert all(client.closed for client in clients)
+
+
+def test_feedback_config_loader_fallback_and_env_override(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = tmp_path / "settings.json"
+    _write_config(config_path, enabled=False, uid="12345")
+    _configure(monkeypatch, config_path)
+    assert load_feedback_settings(tmp_path) == {
+        "enableFeedback": False,
+        "bilibiliUid": "12345",
+    }
+    monkeypatch.setenv("ZJ_ENABLE_FEEDBACK", "1")
+    monkeypatch.setenv("ZJ_BILIBILI_UID", "67890")
+    assert load_feedback_settings(tmp_path) == {
+        "enableFeedback": True,
+        "bilibiliUid": "67890",
+    }
+
+
+def test_subtitle_frontend_keeps_feedback_editable() -> None:
+    script = (PROJECT_ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+    styles = (PROJECT_ROOT / "frontend" / "styles.css").read_text(encoding="utf-8")
+    assert "hasSubmittedFeedback" not in script
+    assert "rememberFeedbackSubmitted" not in script
+    assert "感谢反馈" in script
+    assert "feedback-inline-status" in script
+    assert ".feedback-inline-status.is-success" in styles
+    assert ".hit-feedback-row.is-showing-status" in styles
+
+
+def test_save_feedback_settings_preserves_uid_and_is_atomic(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = tmp_path / "feedback.json"
+    _write_config(config_path, enabled=True, uid="12345")
+    _configure(monkeypatch, config_path)
+    saved = save_feedback_settings(enable_feedback=False)
+    assert saved == {"enableFeedback": False, "bilibiliUid": "12345"}
+    raw = json.loads(config_path.read_text(encoding="utf-8"))
+    assert raw == {"enableFeedback": False, "bilibiliUid": "12345"}

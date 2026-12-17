@@ -999,6 +999,140 @@ def fetch_cloud_hot_searches(
         client.close()
 
 
+def fetch_cloud_feedback_list(
+    conf: Dict[str, Any],
+    *,
+    status: Optional[int] = None,
+    is_accurate: Optional[int] = None,
+    limit: int = 50,
+    offset: int = 0,
+    password: Optional[str] = None,
+) -> Dict[str, Any]:
+    """通过 SSH 只读查询云端字幕反馈列表（仅本地后台调用）."""
+    cloud_host = str(conf.get("cloud_host") or "").strip()
+    if not cloud_host:
+        raise RuntimeError("尚未配置云端服务器地址，请先在「云端同步」页填写并保存。")
+    app_dir = str(conf.get("cloud_app_dir") or "/opt/zhijiang").strip()
+    client = _open_ssh_client(cloud_host, password=password)
+    try:
+        py_code = (
+            "import json, os; "
+            "from zhijiang_corpus.db import CorpusDB; "
+            "from zhijiang_corpus.feedback import FeedbackService, load_feedback_settings; "
+            "svc = FeedbackService(CorpusDB('data/zhijiang_subtitles.db')); "
+            f"res = svc.list_feedback(status={status!r}, is_accurate={is_accurate!r}, "
+            f"limit={max(1, min(200, int(limit)))}, offset={max(0, int(offset))}); "
+            "res['settings'] = load_feedback_settings(); "
+            "res['settings']['envOverride'] = bool(os.getenv('ZJ_ENABLE_FEEDBACK', '').strip()); "
+            "print(json.dumps(res, ensure_ascii=False))"
+        )
+        cmd = f'set -e; cd {app_dir}; .venv/bin/python -c "{py_code}"'
+        code, out, err = _exec_remote(client, cmd, timeout=30)
+        if code != 0:
+            raise RuntimeError(f"读取云端字幕反馈失败: {err or out}")
+        data = json.loads(out.strip())
+        data["source"] = "cloud"
+        return data
+    finally:
+        client.close()
+
+
+def fetch_cloud_feedback_hotspots(
+    conf: Dict[str, Any],
+    *,
+    limit: int = 50,
+    password: Optional[str] = None,
+) -> Dict[str, Any]:
+    """通过 SSH 查询云端不准确反馈热点聚合（仅本地后台调用）."""
+    cloud_host = str(conf.get("cloud_host") or "").strip()
+    if not cloud_host:
+        raise RuntimeError("尚未配置云端服务器地址，请先在「云端同步」页填写并保存。")
+    app_dir = str(conf.get("cloud_app_dir") or "/opt/zhijiang").strip()
+    client = _open_ssh_client(cloud_host, password=password)
+    try:
+        py_code = (
+            "import json; "
+            "from zhijiang_corpus.db import CorpusDB; "
+            "from zhijiang_corpus.feedback import FeedbackService; "
+            "svc = FeedbackService(CorpusDB('data/zhijiang_subtitles.db')); "
+            f"res = svc.get_hotspots(limit={max(1, min(200, int(limit)))}); "
+            "print(json.dumps(res, ensure_ascii=False))"
+        )
+        cmd = f'set -e; cd {app_dir}; .venv/bin/python -c "{py_code}"'
+        code, out, err = _exec_remote(client, cmd, timeout=30)
+        if code != 0:
+            raise RuntimeError(f"读取云端反馈热点失败: {err or out}")
+        data = json.loads(out.strip())
+        data["source"] = "cloud"
+        return data
+    finally:
+        client.close()
+
+
+def patch_cloud_feedback_status(
+    conf: Dict[str, Any],
+    feedback_id: int,
+    status: int,
+    *,
+    password: Optional[str] = None,
+) -> Dict[str, Any]:
+    """通过 SSH 更新云端单条反馈的处理状态（仅本地后台调用）."""
+    cloud_host = str(conf.get("cloud_host") or "").strip()
+    if not cloud_host:
+        raise RuntimeError("尚未配置云端服务器地址，请先在「云端同步」页填写并保存。")
+    app_dir = str(conf.get("cloud_app_dir") or "/opt/zhijiang").strip()
+    client = _open_ssh_client(cloud_host, password=password)
+    try:
+        py_code = (
+            "import json; "
+            "from zhijiang_corpus.db import CorpusDB; "
+            "from zhijiang_corpus.feedback import FeedbackService; "
+            "svc = FeedbackService(CorpusDB('data/zhijiang_subtitles.db')); "
+            f"res = svc.update_status({int(feedback_id)}, {int(status)}); "
+            "print(json.dumps(res, ensure_ascii=False))"
+        )
+        cmd = f'set -e; cd {app_dir}; .venv/bin/python -c "{py_code}"'
+        code, out, err = _exec_remote(client, cmd, timeout=30)
+        if code != 0:
+            raise RuntimeError(f"更新云端反馈状态失败: {err or out}")
+        data = json.loads(out.strip())
+        data["source"] = "cloud"
+        return data
+    finally:
+        client.close()
+
+
+def save_cloud_feedback_enabled(
+    conf: Dict[str, Any],
+    enable_feedback: bool,
+    *,
+    password: Optional[str] = None,
+) -> Dict[str, Any]:
+    """通过 SSH 原子更新云端反馈总开关，文件保存后公网接口即时生效."""
+    cloud_host = str(conf.get("cloud_host") or "").strip()
+    if not cloud_host:
+        raise RuntimeError("尚未配置云端服务器地址，请先在「云端同步」页填写并保存。")
+    app_dir = str(conf.get("cloud_app_dir") or "/opt/zhijiang").strip()
+    client = _open_ssh_client(cloud_host, password=password)
+    try:
+        py_code = (
+            "import json, os; "
+            "from zhijiang_corpus.feedback import save_feedback_settings; "
+            f"res = save_feedback_settings(enable_feedback={bool(enable_feedback)!r}); "
+            "res['envOverride'] = bool(os.getenv('ZJ_ENABLE_FEEDBACK', '').strip()); "
+            "print(json.dumps(res, ensure_ascii=False))"
+        )
+        cmd = f'set -e; cd {app_dir}; .venv/bin/python -c "{py_code}"'
+        code, out, err = _exec_remote(client, cmd, timeout=30)
+        if code != 0:
+            raise RuntimeError(f"更新云端反馈开关失败: {err or out}")
+        data = json.loads(out.strip())
+        data["source"] = "cloud"
+        return data
+    finally:
+        client.close()
+
+
 def sync_speakers_to_cloud(
     db: CorpusDB,
     conf: Dict[str, Any],
