@@ -34,19 +34,20 @@ import uuid
 import wave
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .bilibili_client import BilibiliClient
 from .cleaner import CleanedSubtitleItem, clean_subtitle_text, is_noise_line, normalize_timestamp
 from .config import AppConfig, PROJECT_ROOT
-from .db import CorpusDB, SubtitleRow, VideoRecord
+from .db import CorpusDB, SubtitleRow, VideoRecord, _parse_extra_meta
 from .scene_tagger import classify_video_scene
 
 ProgressCallback = Callable[[str], None]
 
 SUPPORTED_ASR_ENGINES = ("auto", "qwen3", "whisper")
-VALID_RETRANSCRIBE_MODES = ("none", "legacy", "whisper", "asr_all", "all")
+VALID_RETRANSCRIBE_MODES = ("none", "legacy", "whisper", "asr_all", "official_fuse", "all")
 
 DEFAULT_WHISPER_MODEL = "large-v3-turbo"
 DEFAULT_QWEN3_MODEL = "Qwen/Qwen3-ASR-1.7B"
@@ -2394,6 +2395,7 @@ class AsrBackfillSummary:
     prefetch: int = 1
     candidates: int = 0
     parts_ok: int = 0
+    parts_fused: int = 0
     parts_empty: int = 0
     parts_failed: int = 0
     lines_inserted: int = 0
@@ -2401,6 +2403,11 @@ class AsrBackfillSummary:
     total_asr_sec: float = 0.0
     wall_sec: float = 0.0
     errors: List[str] = field(default_factory=list)
+
+
+def _is_official_subtitle_lan(lan: Optional[str]) -> bool:
+    s = str(lan or "").strip().lower()
+    return bool(s and not s.startswith("asr") and not s.startswith("fused-"))
 
 
 def list_asr_targets(
@@ -2411,6 +2418,7 @@ def list_asr_targets(
     up_name: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
+    days: Optional[int] = None,
     min_duration: int = 15,
     max_duration: Optional[int] = None,
     shortest_first: bool = False,
@@ -2421,16 +2429,18 @@ def list_asr_targets(
     source_lan: Optional[str] = None,
     target_subtitle_lan: Optional[str] = None,
     include_asr_empty: bool = False,
+    fuse_official: bool = False,
 ) -> List[Dict[str, Any]]:
     """查询待 ASR 补录或重推理的回放分 P 列表.
 
     retranscribe_mode 说明：
-      - 'none'    : 默认仅补录无字幕分 P（subtitle_status='no_subtitle'）；若配合 source_lan 则按源语言筛选重录；
-      - 'legacy'  : 仅重录旧版粗断句 Whisper（subtitle_lan='asr-large-v3-turbo'）；
-      - 'whisper' : 重录全部 Whisper 推理过的分 P（legacy + v2 + 其他 Whisper 模型），自动跳过已是 target_subtitle_lan 的分 P；
-      - 'asr_all' : 重录全部历史上由本地 ASR 推理过的分 P（subtitle_lan LIKE 'asr%'），绝不触碰 B 站官方 ai-zh 字幕，
-                    自动跳过已是 target_subtitle_lan 的分 P（支持断点续跑）；
-      - 'all'     : 重录所有已入库分 P（含 B 站自带字幕与无字幕），同样默认跳过已是 target_subtitle_lan 的分 P；
+      - 'none'          : 默认仅补录无字幕分 P（subtitle_status='no_subtitle'）；若配合 source_lan 则按源语言筛选重录；
+      - 'legacy'        : 仅重录旧版粗断句 Whisper（subtitle_lan='asr-large-v3-turbo'）；
+      - 'whisper'       : 重录全部 Whisper 推理过的分 P（legacy + v2 + 其他 Whisper 模型），自动跳过已是 target_subtitle_lan 的分 P；
+      - 'asr_all'       : 重录全部历史上由本地 ASR 推理过的分 P（subtitle_lan LIKE 'asr%'），绝不触碰 B 站官方 ai-zh 字幕，
+                          自动跳过已是 target_subtitle_lan 的分 P（支持断点续跑）；
+      - 'official_fuse' : 筛选已有 B 站官方字幕（如 ai-zh / zh-CN）且尚未融合的分 P，用 Qwen3 跑一遍并与官方字幕互补融合为 fused-qwen3-ai-zh；
+      - 'all'           : 重录所有已入库分 P（含 B 站自带字幕与无字幕），同样默认跳过已是 target_subtitle_lan 的分 P；
       若传入 include_ok_force=True，则连已是 target_subtitle_lan 的分 P 也会强制重录覆盖。
     """
     eff_mode = str(retranscribe_mode or "none").strip().lower()
@@ -2440,6 +2450,10 @@ def list_asr_targets(
         )
     if retranscribe_legacy_asr and eff_mode == "none":
         eff_mode = "legacy"
+    if fuse_official and eff_mode == "none" and not (source_lan and source_lan.strip()):
+        eff_mode = "official_fuse"
+    if days is not None and int(days) > 0 and not date_from:
+        date_from = (datetime.now() - timedelta(days=int(days))).strftime("%Y-%m-%d")
 
     clauses = ["1=1"]
     params: List[Any] = []
@@ -2490,6 +2504,12 @@ def list_asr_targets(
         if target_subtitle_lan and not include_ok_force:
             clauses.append("NOT (subtitle_status = 'ok' AND subtitle_lan = ?)")
             params.append(target_subtitle_lan)
+    elif eff_mode == "official_fuse":
+        clauses.append("subtitle_status = 'ok'")
+        clauses.append("subtitle_lan != ''")
+        clauses.append("subtitle_lan NOT LIKE 'asr%'")
+        if not include_ok_force:
+            clauses.append("subtitle_lan NOT LIKE 'fused-%'")
     elif eff_mode == "all":
         if include_asr_empty:
             clauses.append("subtitle_status IN ('ok', 'no_subtitle', 'asr_empty')")
@@ -2605,6 +2625,7 @@ def run_asr_backfill(
     up_name: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
+    days: Optional[int] = None,
     limit: Optional[int] = 5,
     min_duration: int = 15,
     max_duration: Optional[int] = None,
@@ -2614,6 +2635,7 @@ def run_asr_backfill(
     retranscribe_mode: str = "none",
     source_lan: Optional[str] = None,
     include_asr_empty: bool = False,
+    fuse_official: bool = False,
     engine: str = "qwen3",
     model_name: Optional[str] = None,
     aligner_model_name: Optional[str] = DEFAULT_QWEN3_ALIGNER,
@@ -2654,8 +2676,15 @@ def run_asr_backfill(
     eff_retrans_mode = str(retranscribe_mode or "none").strip().lower()
     if retranscribe_legacy_asr and eff_retrans_mode == "none":
         eff_retrans_mode = "legacy"
+    eff_fuse_official = bool(fuse_official or eff_retrans_mode == "official_fuse")
+    if eff_fuse_official and eff_retrans_mode == "none" and not (source_lan and source_lan.strip()):
+        eff_retrans_mode = "official_fuse"
     should_replace = bool(
-        force or retranscribe_legacy_asr or eff_retrans_mode != "none" or (source_lan and source_lan.strip())
+        force
+        or retranscribe_legacy_asr
+        or eff_retrans_mode != "none"
+        or eff_fuse_official
+        or (source_lan and source_lan.strip())
     )
 
     targets = list_asr_targets(
@@ -2665,6 +2694,7 @@ def run_asr_backfill(
         up_name=up_name,
         date_from=date_from,
         date_to=date_to,
+        days=days,
         min_duration=min_duration,
         max_duration=max_duration,
         shortest_first=shortest_first,
@@ -2675,6 +2705,7 @@ def run_asr_backfill(
         source_lan=source_lan,
         target_subtitle_lan=target_subtitle_lan,
         include_asr_empty=include_asr_empty,
+        fuse_official=eff_fuse_official,
     )
     eff_shard_total = max(1, int(shard_total))
     eff_shard_index = int(shard_index) % eff_shard_total
@@ -2937,21 +2968,126 @@ def run_asr_backfill(
                             },
                             ensure_ascii=False,
                         )
-                rows = [
-                    SubtitleRow(
-                        up_name=cur_up,
-                        bvid=cur_bvid,
-                        page=cur_page,
-                        pub_date=str(v["pub_date"]),
-                        start_sec=it.start_sec,
-                        end_sec=it.end_sec,
-                        content=it.content,
-                        scene_type=eff_scene_type,
-                        is_visible=int(v.get("is_visible", 1)),
-                        source=eng.subtitle_source,
+                prev_status = str(v.get("subtitle_status") or "")
+                will_fuse_official = bool(
+                    eff_fuse_official
+                    and prev_status == "ok"
+                    and _is_official_subtitle_lan(prev_lan)
+                )
+
+                eff_subtitle_lan = eng.subtitle_lan
+                eff_extra_meta: Any = str(v.get("extra_meta") or "{}")
+                fusion_note = ""
+
+                if will_fuse_official:
+                    from .subtitle_fusion import (
+                        FUSED_SUBTITLE_LAN,
+                        FUSED_SUBTITLE_SOURCE,
+                        fuse_qwen3_and_official_subtitles,
                     )
-                    for it in cleaned_items
-                ]
+
+                    with db.session() as conn:
+                        existing_official = [
+                            dict(r)
+                            for r in conn.execute(
+                                """
+                                SELECT start_sec, end_sec, content, speaker_name, speaker_conf, source
+                                  FROM subtitles
+                                 WHERE bvid = ? AND page = ?
+                                 ORDER BY start_sec ASC, end_sec ASC
+                                """,
+                                (cur_bvid, cur_page),
+                            ).fetchall()
+                        ]
+                    if existing_official and not cleaned_items:
+                        emit(
+                            f"[W{w_id} 跳过空融合 {job.idx}/{job.total}] {cur_up} {cur_bvid} P{cur_page} "
+                            f"Qwen3 识别为空，保留原有官方字幕 [{prev_lan} {len(existing_official)}条]"
+                        )
+                        with summary_lock:
+                            summary.parts_empty += 1
+                            summary.total_audio_sec += cur_dur
+                            summary.total_asr_sec = round(summary.total_asr_sec + asr_sec, 2)
+                        db.log_ingest(
+                            run_id,
+                            cur_bvid,
+                            cur_page,
+                            "skipped",
+                            f"official_fuse_keep_official engine={eng.engine_name} prev={prev_lan}({len(existing_official)}) qwen_empty",
+                        )
+                        continue
+
+                    if existing_official:
+                        qwen_dicts = [
+                            {
+                                "start_sec": it.start_sec,
+                                "end_sec": it.end_sec,
+                                "content": it.content,
+                                "speaker_name": "",
+                                "speaker_conf": 0.0,
+                                "source": eng.subtitle_source,
+                            }
+                            for it in cleaned_items
+                        ]
+                        fused_dicts, fstats = fuse_qwen3_and_official_subtitles(
+                            qwen_dicts,
+                            existing_official,
+                            up_name=cur_up,
+                            pub_date=str(v["pub_date"]),
+                        )
+                        rows = [
+                            SubtitleRow(
+                                up_name=cur_up,
+                                bvid=cur_bvid,
+                                page=cur_page,
+                                pub_date=str(v["pub_date"]),
+                                start_sec=r["start_sec"],
+                                end_sec=r["end_sec"],
+                                content=r["content"],
+                                scene_type=eff_scene_type,
+                                speaker_name=str(r.get("speaker_name") or ""),
+                                speaker_conf=float(r.get("speaker_conf") or 0.0),
+                                is_visible=int(v.get("is_visible", 1)),
+                                source=FUSED_SUBTITLE_SOURCE,
+                            )
+                            for r in fused_dicts
+                        ]
+                        eff_subtitle_lan = FUSED_SUBTITLE_LAN
+                        meta_dict = _parse_extra_meta(v.get("extra_meta"))
+                        meta_dict["subtitle_fusion"] = {
+                            "qwen_lan": eng.subtitle_lan,
+                            "official_lan": prev_lan,
+                            "qwen_kept": fstats.qwen_kept,
+                            "official_gap_filled": fstats.official_gap_filled,
+                            "official_singing_kept": fstats.official_singing_kept,
+                            "official_music_dropped": fstats.official_music_dropped,
+                            "singing_regions": fstats.singing_regions,
+                            "fused_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        }
+                        eff_extra_meta = meta_dict
+                        fusion_note = (
+                            f" (Q:{fstats.qwen_kept}+补漏:{fstats.official_gap_filled}"
+                            f"+演唱:{fstats.official_singing_kept}-乱码:{fstats.official_music_dropped})"
+                        )
+                    else:
+                        will_fuse_official = False
+
+                if not will_fuse_official:
+                    rows = [
+                        SubtitleRow(
+                            up_name=cur_up,
+                            bvid=cur_bvid,
+                            page=cur_page,
+                            pub_date=str(v["pub_date"]),
+                            start_sec=it.start_sec,
+                            end_sec=it.end_sec,
+                            content=it.content,
+                            scene_type=eff_scene_type,
+                            is_visible=int(v.get("is_visible", 1)),
+                            source=eng.subtitle_source,
+                        )
+                        for it in cleaned_items
+                    ]
 
                 vid_rec = VideoRecord(
                     bvid=cur_bvid,
@@ -2965,7 +3101,7 @@ def run_asr_backfill(
                     pub_date=str(v["pub_date"]),
                     pub_ts=int(v.get("pub_ts") or 0),
                     duration_sec=cur_dur,
-                    subtitle_lan=eng.subtitle_lan,
+                    subtitle_lan=eff_subtitle_lan,
                     subtitle_status="ok" if rows else "asr_empty",
                     line_count=len(rows),
                     scene_type=eff_scene_type,
@@ -2974,7 +3110,7 @@ def run_asr_backfill(
                     scene_locked=eff_scene_locked,
                     voiceprint_status="",
                     is_visible=int(v.get("is_visible", 1)),
-                    extra_meta=str(v.get("extra_meta") or "{}"),
+                    extra_meta=eff_extra_meta,
                 )
 
                 inserted, _dup = db.save_video_and_subtitles(
@@ -2987,22 +3123,29 @@ def run_asr_backfill(
                     summary.lines_inserted += inserted
                     if rows:
                         summary.parts_ok += 1
+                        if will_fuse_official:
+                            summary.parts_fused += 1
                     else:
                         summary.parts_empty += 1
                     done_cnt = summary.parts_ok + summary.parts_empty + summary.parts_failed
 
-                upgrade_hint = f" [{prev_lan} -> {eng.subtitle_lan}]" if (should_replace and prev_lan) else f" [{eng.subtitle_lan}]"
+                upgrade_hint = (
+                    f" [{prev_lan} -> {eff_subtitle_lan}]"
+                    if (should_replace and prev_lan)
+                    else f" [{eff_subtitle_lan}]"
+                )
                 if rows:
+                    action_tag = "融合完成" if will_fuse_official else "完成"
                     emit(
-                        f"[W{w_id} 完成 {done_cnt}/{job.total}] {cur_up} {cur_bvid} P{cur_page} "
-                        f"({cur_dur/60:.1f}m){upgrade_hint} -> +{inserted}条 | 推理 {asr_sec:.1f}s ({rtf:.1f}x)"
+                        f"[W{w_id} {action_tag} {done_cnt}/{job.total}] {cur_up} {cur_bvid} P{cur_page} "
+                        f"({cur_dur/60:.1f}m){upgrade_hint} -> +{inserted}条{fusion_note} | 推理 {asr_sec:.1f}s ({rtf:.1f}x)"
                     )
                     db.log_ingest(
                         run_id,
                         cur_bvid,
                         cur_page,
                         "ok",
-                        f"engine={eng.engine_name} lan={eng.subtitle_lan} prev={prev_lan} inserted={inserted} sec={asr_sec:.1f}",
+                        f"engine={eng.engine_name} lan={eff_subtitle_lan} prev={prev_lan} inserted={inserted} sec={asr_sec:.1f}{fusion_note}",
                     )
                 else:
                     emit(

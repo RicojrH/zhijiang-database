@@ -71,3 +71,307 @@ def test_fuse_qwen3_and_official_complementary_merge():
     assert not any("任部长" in t for t in texts)
     assert "♪ 心像海底针 ♪" in texts
     assert not any("像海地震" in t for t in texts)
+
+
+def test_upgrade_official_auto_fuses_qwen3_v2_and_overwrites_legacy(tmp_path):
+    from zhijiang_corpus.bilibili_client import SubtitleTrack
+    from zhijiang_corpus.config import load_config
+    from zhijiang_corpus.db import CorpusDB, SubtitleRow, VideoRecord
+    from zhijiang_corpus.ingest import upgrade_asr_with_official_subtitles
+
+    db_path = tmp_path / "fuse_upgrade.db"
+    cfg = load_config(db_path=db_path)
+    db = CorpusDB(db_path)
+    db.init_db()
+
+    # Part 1: Qwen3 v2 -> should auto-fuse with newly arrived official ai-zh
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1QWENV2001",
+            page=1,
+            cid=101,
+            up_name="嘉然",
+            title="【直播回放】测试融合",
+            pub_date="2026-12-17",
+            duration_sec=3600,
+            subtitle_lan="asr-qwen3-v2-1.7b",
+            subtitle_status="ok",
+            scene_type="solo",
+            voiceprint_status="ok",
+        ),
+        [
+            SubtitleRow(
+                up_name="嘉然",
+                bvid="BV1QWENV2001",
+                page=1,
+                pub_date="2026-12-17",
+                start_sec=100.0,
+                end_sec=103.0,
+                content="怎么跟然部长讲话的？",
+                scene_type="solo",
+                speaker_name="嘉然",
+                speaker_conf=0.95,
+                source="asr_qwen3",
+            )
+        ],
+    )
+    # Part 2: Legacy Qwen3 v1 -> should still be directly overwritten by official ai-zh
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1QWENV1002",
+            page=1,
+            cid=102,
+            up_name="嘉然",
+            title="【直播回放】旧版v1",
+            pub_date="2026-12-10",
+            duration_sec=3600,
+            subtitle_lan="asr-qwen3-1.7b",
+            subtitle_status="ok",
+            scene_type="solo",
+        ),
+        [
+            SubtitleRow(
+                up_name="嘉然",
+                bvid="BV1QWENV1002",
+                page=1,
+                pub_date="2026-12-10",
+                start_sec=10.0,
+                end_sec=12.0,
+                content="旧版乱码",
+                scene_type="solo",
+                source="asr_qwen3",
+            )
+        ],
+    )
+
+    class FakeBili:
+        has_sessdata = True
+
+        def list_subtitle_tracks(self, bvid, cid):
+            return [SubtitleTrack(lan="ai-zh", lan_doc="中文", subtitle_url=f"https://example.com/{bvid}", ai_type=1)]
+
+        def pick_subtitle_track(self, tracks, prefer_lans=None):
+            return tracks[0]
+
+        def fetch_subtitle_json(self, url):
+            if "BV1QWENV2001" in url:
+                return {
+                    "body": [
+                        {"from": 10.0, "to": 14.0, "content": "♪ Green green dp by a humble company ♪"},
+                        {"from": 50.0, "to": 54.0, "content": "各位嘉心糖晚上好"},
+                        {"from": 99.8, "to": 103.5, "content": "怎么跟任部长讲话的"},
+                    ]
+                }
+            return {"body": [{"from": 10.0, "to": 12.0, "content": "官方新版正文"}]}
+
+    summary = upgrade_asr_with_official_subtitles(
+        db, cfg, client=FakeBili(), verify_login=False, delay=0.0, jitter=0.0
+    )
+    assert summary.found_official == 2
+    assert summary.fused_with_qwen3 == 1
+
+    v1 = db.get_video("BV1QWENV2001", 1)
+    assert v1["subtitle_lan"] == FUSED_SUBTITLE_LAN
+    with db.session() as conn:
+        sub1 = [dict(r) for r in conn.execute("SELECT content, speaker_name, source FROM subtitles WHERE bvid='BV1QWENV2001' ORDER BY start_sec")]
+    texts1 = [r["content"] for r in sub1]
+    assert "各位嘉心糖晚上好" in texts1
+    assert "怎么跟然部长讲话的？" in texts1
+    assert not any("Green green" in t for t in texts1)
+    assert not any("任部长" in t for t in texts1)
+    assert all(r["source"] == FUSED_SUBTITLE_SOURCE for r in sub1)
+    # Kept Qwen3 line preserves original speaker tag
+    assert next(r["speaker_name"] for r in sub1 if "然部长" in r["content"]) == "嘉然"
+
+    v2 = db.get_video("BV1QWENV1002", 1)
+    assert v2["subtitle_lan"] == "ai-zh"
+
+
+def test_list_and_run_asr_backfill_official_fuse(tmp_path, monkeypatch):
+    from zhijiang_corpus.asr_backfill import BaseAsrEngine, list_asr_targets, run_asr_backfill
+    from zhijiang_corpus.cleaner import CleanedSubtitleItem
+    from zhijiang_corpus.config import load_config
+    from zhijiang_corpus.db import CorpusDB, SubtitleRow, VideoRecord
+
+    db_path = tmp_path / "asr_fuse.db"
+    cfg = load_config(db_path=db_path)
+    db = CorpusDB(db_path)
+    db.init_db()
+
+    # Official ai-zh target (should be picked & fused)
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1OFFFUSE01",
+            page=1,
+            cid=201,
+            up_name="贝拉",
+            title="【直播回放】融合测试",
+            pub_date="2026-12-17",
+            duration_sec=1200,
+            subtitle_lan="ai-zh",
+            subtitle_status="ok",
+            scene_type="solo",
+            voiceprint_status="ok",
+        ),
+        [
+            SubtitleRow(
+                up_name="贝拉",
+                bvid="BV1OFFFUSE01",
+                page=1,
+                pub_date="2026-12-17",
+                start_sec=5.0,
+                end_sec=9.0,
+                content="♪ Green green dp humble company ♪",
+                scene_type="solo",
+                speaker_name="其他/原声",
+                speaker_conf=0.0,
+                source="bilibili_ai",
+            ),
+            SubtitleRow(
+                up_name="贝拉",
+                bvid="BV1OFFFUSE01",
+                page=1,
+                pub_date="2026-12-17",
+                start_sec=20.0,
+                end_sec=24.0,
+                content="这是官方独有的补漏句",
+                scene_type="solo",
+                speaker_name="贝拉",
+                speaker_conf=0.92,
+                source="bilibili_ai",
+            ),
+            SubtitleRow(
+                up_name="贝拉",
+                bvid="BV1OFFFUSE01",
+                page=1,
+                pub_date="2026-12-17",
+                start_sec=60.0,
+                end_sec=64.0,
+                content="拉姐跳得很好看",
+                scene_type="solo",
+                speaker_name="贝拉",
+                speaker_conf=0.91,
+                source="bilibili_ai",
+            ),
+        ],
+    )
+    # Already fused (must be skipped!)
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1FUSED0002",
+            page=1,
+            cid=202,
+            up_name="嘉然",
+            title="【直播回放】已融合",
+            pub_date="2026-12-17",
+            duration_sec=1200,
+            subtitle_lan=FUSED_SUBTITLE_LAN,
+            subtitle_status="ok",
+            scene_type="solo",
+        ),
+        [],
+    )
+    # Official target where fake ASR returns empty (safety guard: must keep official intact!)
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1OFFEMPTY3",
+            page=1,
+            cid=203,
+            up_name="乃琳",
+            title="【直播回放】空输出保护",
+            pub_date="2026-12-17",
+            duration_sec=1200,
+            subtitle_lan="ai-zh",
+            subtitle_status="ok",
+            scene_type="solo",
+        ),
+        [
+            SubtitleRow(
+                up_name="乃琳",
+                bvid="BV1OFFEMPTY3",
+                page=1,
+                pub_date="2026-12-17",
+                start_sec=10.0,
+                end_sec=14.0,
+                content="原官方字幕绝不能被空ASR清空",
+                scene_type="solo",
+                source="bilibili_ai",
+            )
+        ],
+    )
+
+    targets = list_asr_targets(db, retranscribe_mode="official_fuse", date_from="2026-12-17", limit=10)
+    assert {t["bvid"] for t in targets} == {"BV1OFFFUSE01", "BV1OFFEMPTY3"}
+
+    # Patch audio download & ffmpeg conversion so test runs completely offline on CPU
+    from zhijiang_corpus import asr_backfill as mod
+
+    class FakeClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get_audio_stream_urls(self, bvid, cid):
+            return ["https://example.com/audio.m4a"]
+
+        def download_stream_file(self, urls, out_path, **kw):
+            out_path.write_bytes(b"fake")
+            return out_path
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mod, "BilibiliClient", FakeClient)
+    monkeypatch.setattr(mod, "convert_to_16k_wav", lambda src, dst, **kw: dst.write_bytes(b"RIFF") and dst or dst)
+
+    class FakeQwenEngine(BaseAsrEngine):
+        engine_name = "qwen3"
+        model_name = "Qwen/Qwen3-ASR-1.7B"
+        subtitle_lan = "asr-qwen3-v2-1.7b"
+        subtitle_source = "asr_qwen3"
+        device = "cpu"
+        compute_type = "float32"
+
+        def load(self):
+            pass
+
+        def transcribe_file(self, wav_path, **kw):
+            if "BV1OFFEMPTY3" in str(wav_path):
+                return [], 0.1
+            return [
+                CleanedSubtitleItem(start_sec=60.1, end_sec=63.8, content="拉姐跳得很好看！")
+            ], 0.2
+
+    summary = run_asr_backfill(
+        db,
+        cfg,
+        retranscribe_mode="official_fuse",
+        date_from="2026-12-17",
+        limit=10,
+        engine="qwen3",
+        workers=1,
+        prefetch=1,
+        engine_factory=lambda: FakeQwenEngine(),
+    )
+    assert summary.parts_fused == 1
+    assert summary.parts_empty == 1
+
+    v_ok = db.get_video("BV1OFFFUSE01", 1)
+    assert v_ok["subtitle_lan"] == FUSED_SUBTITLE_LAN
+    with db.session() as conn:
+        rows_ok = [dict(r) for r in conn.execute("SELECT content, speaker_name FROM subtitles WHERE bvid='BV1OFFFUSE01' ORDER BY start_sec")]
+    texts_ok = [r["content"] for r in rows_ok]
+    assert "这是官方独有的补漏句" in texts_ok
+    assert "拉姐跳得很好看！" in texts_ok
+    assert not any("Green green" in t for t in texts_ok)
+
+    # Safety guard verified: empty ASR kept original official ai-zh intact!
+    v_emp = db.get_video("BV1OFFEMPTY3", 1)
+    assert v_emp["subtitle_lan"] == "ai-zh"
+    assert v_emp["line_count"] == 1
+

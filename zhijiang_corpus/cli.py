@@ -253,6 +253,7 @@ def cmd_check_official_subtitles(args: argparse.Namespace) -> int:
             include_hidden=args.include_hidden,
             dry_run=args.dry_run,
             auto_tag_scenes=not args.no_auto_tag,
+            fuse_qwen3_v2=not args.no_fuse,
             delay=args.delay,
             progress_cb=lambda m: print(m, flush=True),
         )
@@ -302,6 +303,7 @@ def cmd_backfill_asr(args: argparse.Namespace) -> int:
             up_name=args.up,
             date_from=args.date_from,
             date_to=args.date_to,
+            days=args.days if (args.days and args.days > 0) else None,
             limit=eff_limit,
             min_duration=args.min_duration,
             max_duration=args.max_duration,
@@ -311,6 +313,7 @@ def cmd_backfill_asr(args: argparse.Namespace) -> int:
             retranscribe_mode=args.retranscribe,
             source_lan=args.source_lan,
             include_asr_empty=args.include_asr_empty,
+            fuse_official=args.fuse_official,
             engine=args.engine,
             model_name=args.model,
             aligner_model_name=args.aligner,
@@ -830,6 +833,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_off.add_argument("--stats-only", action="store_true", help="仅输出当前库中候选 ASR/无字幕分 P 统计，不发网络请求")
     p_off.add_argument("--include-hidden", action="store_true", help="包含已软隐藏/换源的分 P")
     p_off.add_argument("--no-auto-tag", action="store_true", help="覆盖后不对 unknown 场次自动执行场景初筛")
+    p_off.add_argument(
+        "--no-fuse",
+        action="store_true",
+        help="禁用 Qwen3 v2 + 官方字幕自动融合（默认对 asr-qwen3-v2-* 自动互补融合为 fused-qwen3-ai-zh，开启后直接覆盖）",
+    )
     p_off.add_argument("--cookie", default=None, help="临时覆盖 B 站 Cookie")
     p_off.set_defaults(func=cmd_check_official_subtitles)
 
@@ -867,12 +875,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_asr.add_argument(
         "--retranscribe",
         default="none",
-        choices=["none", "legacy", "whisper", "asr_all", "all"],
+        choices=["none", "legacy", "whisper", "asr_all", "official_fuse", "all"],
         help=(
             "已推理场次重录模式：none=仅补录无字幕分P；legacy=仅重录旧粗断句Whisper；"
             "whisper=重录全部Whisper场次；asr_all=重录全部已ASR推理场次（不动B站官方字幕，自动跳过已是目标模型分P）；"
+            "official_fuse=对已有B站官方字幕且尚未融合的分P跑Qwen3并与官方互补融合为fused-qwen3-ai-zh；"
             "all=重录全部已入库分P（含官方字幕）"
         ),
+    )
+    p_asr.add_argument(
+        "--fuse-official",
+        action="store_true",
+        help="将本次 Qwen3 推理结果与分 P 原有的 B 站官方字幕互补融合为 fused-qwen3-ai-zh（可配合 --bvid / --date-from / --days 使用）",
+    )
+    p_asr.add_argument(
+        "--days",
+        type=int,
+        default=0,
+        help="快捷限定最近 N 天内发布的分 P（0=不限，常配合 --retranscribe official_fuse 使用）",
     )
     p_asr.add_argument(
         "--source-lan",

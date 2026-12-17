@@ -994,6 +994,7 @@ class OfficialSubtitleUpgradeSummary:
     checked: int = 0
     found_official: int = 0
     upgraded_from_asr: int = 0
+    fused_with_qwen3: int = 0
     filled_from_empty: int = 0
     still_no_subtitle: int = 0
     empty_cleaned: int = 0
@@ -1033,6 +1034,7 @@ def upgrade_asr_with_official_subtitles(
     include_hidden: bool = False,
     dry_run: bool = False,
     auto_tag_scenes: bool = True,
+    fuse_qwen3_v2: bool = True,
     prefer_lans: Sequence[str] = DEFAULT_LAN_PRIORITY,
     delay: Optional[float] = None,
     jitter: Optional[float] = None,
@@ -1189,6 +1191,20 @@ def upgrade_asr_with_official_subtitles(
                     else "bilibili_cc"
                 )
                 was_asr_ok = old_status == "ok" and old_lan.startswith("asr")
+                should_fuse_qwen3 = bool(
+                    fuse_qwen3_v2
+                    and old_status == "ok"
+                    and old_lan.lower().startswith("asr-qwen3-v2-")
+                )
+                from .subtitle_fusion import (
+                    FUSED_SUBTITLE_LAN,
+                    FUSED_SUBTITLE_SOURCE,
+                    fuse_qwen3_and_official_subtitles,
+                )
+
+                eff_new_lan = FUSED_SUBTITLE_LAN if should_fuse_qwen3 else chosen.lan
+                eff_new_source = FUSED_SUBTITLE_SOURCE if should_fuse_qwen3 else source_tag
+
                 item_info: Dict[str, Any] = {
                     "bvid": cur_bvid,
                     "page": cur_page,
@@ -1198,14 +1214,14 @@ def upgrade_asr_with_official_subtitles(
                     "old_status": old_status,
                     "old_lan": old_lan,
                     "old_lines": old_lines,
-                    "new_lan": chosen.lan,
-                    "new_source": source_tag,
+                    "new_lan": eff_new_lan,
+                    "new_source": eff_new_source,
                     "new_lines": len(cleaned_items),
                     "had_voiceprint": old_vp == "ok",
                     "action": (
-                        ("would_upgrade" if was_asr_ok else "would_fill")
+                        ("would_fuse" if should_fuse_qwen3 else ("would_upgrade" if was_asr_ok else "would_fill"))
                         if dry_run
-                        else ("upgraded" if was_asr_ok else "filled")
+                        else ("fused" if should_fuse_qwen3 else ("upgraded" if was_asr_ok else "filled"))
                     ),
                 }
 
@@ -1213,38 +1229,107 @@ def upgrade_asr_with_official_subtitles(
                     summary.upgraded_items.append(item_info)
                     if cur_bvid not in summary.upgraded_bvids:
                         summary.upgraded_bvids.append(cur_bvid)
+                    preview_tag = "预览融合官方字幕" if should_fuse_qwen3 else "预览发现官方字幕"
                     emit(
-                        f"[{idx}/{len(targets)}] [预览发现官方字幕] {cur_up} {cur_bvid} P{cur_page} "
+                        f"[{idx}/{len(targets)}] [{preview_tag}] {cur_up} {cur_bvid} P{cur_page} "
                         f"({cur_pub_date}) [{old_lan or old_status} {old_lines}条 -> "
-                        f"{chosen.lan} {len(cleaned_items)}条] | {cur_title[:28]}"
+                        f"{eff_new_lan} (官方{len(cleaned_items)}条)] | {cur_title[:28]}"
                     )
                     continue
 
-                rows = [
-                    SubtitleRow(
-                        up_name=cur_up,
-                        bvid=cur_bvid,
-                        page=cur_page,
-                        pub_date=cur_pub_date,
-                        start_sec=it.start_sec,
-                        end_sec=it.end_sec,
-                        content=it.content,
-                        scene_type=old_scene,
-                        is_visible=old_visible,
-                        source=source_tag,
-                    )
-                    for it in cleaned_items
-                ]
-
                 meta_dict = _parse_extra_meta(v.get("extra_meta"))
-                meta_dict["official_upgrade"] = {
-                    "from_status": old_status,
-                    "from_lan": old_lan,
-                    "from_lines": old_lines,
-                    "to_lan": chosen.lan,
-                    "to_source": source_tag,
-                    "upgraded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                }
+                next_vp_status = ""
+                fusion_detail = ""
+                if should_fuse_qwen3:
+                    with db.session() as conn:
+                        existing_qwen = [
+                            dict(r)
+                            for r in conn.execute(
+                                """
+                                SELECT start_sec, end_sec, content, speaker_name, speaker_conf, source
+                                  FROM subtitles
+                                 WHERE bvid = ? AND page = ?
+                                 ORDER BY start_sec ASC, end_sec ASC
+                                """,
+                                (cur_bvid, cur_page),
+                            ).fetchall()
+                        ]
+                    official_dicts = [
+                        {
+                            "start_sec": it.start_sec,
+                            "end_sec": it.end_sec,
+                            "content": it.content,
+                            "speaker_name": "",
+                            "speaker_conf": 0.0,
+                            "source": source_tag,
+                        }
+                        for it in cleaned_items
+                    ]
+                    fused_dicts, fstats = fuse_qwen3_and_official_subtitles(
+                        existing_qwen,
+                        official_dicts,
+                        up_name=cur_up,
+                        pub_date=cur_pub_date,
+                    )
+                    rows = [
+                        SubtitleRow(
+                            up_name=cur_up,
+                            bvid=cur_bvid,
+                            page=cur_page,
+                            pub_date=cur_pub_date,
+                            start_sec=r["start_sec"],
+                            end_sec=r["end_sec"],
+                            content=r["content"],
+                            scene_type=old_scene,
+                            speaker_name=str(r.get("speaker_name") or ""),
+                            speaker_conf=float(r.get("speaker_conf") or 0.0),
+                            is_visible=old_visible,
+                            source=FUSED_SUBTITLE_SOURCE,
+                        )
+                        for r in fused_dicts
+                    ]
+                    meta_dict["subtitle_fusion"] = {
+                        "qwen_lan": old_lan,
+                        "official_lan": chosen.lan,
+                        "qwen_kept": fstats.qwen_kept,
+                        "official_gap_filled": fstats.official_gap_filled,
+                        "official_singing_kept": fstats.official_singing_kept,
+                        "official_music_dropped": fstats.official_music_dropped,
+                        "singing_regions": fstats.singing_regions,
+                        "fused_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    }
+                    # 若仅保留了 Qwen3 原行（未新增无声纹官方行），可继续沿用旧声纹状态；否则清空待重标补齐行
+                    if old_vp == "ok" and (fstats.official_gap_filled + fstats.official_singing_kept) == 0:
+                        next_vp_status = "ok"
+                    fusion_detail = (
+                        f" (Q:{fstats.qwen_kept}+补漏:{fstats.official_gap_filled}"
+                        f"+演唱:{fstats.official_singing_kept}-乱码:{fstats.official_music_dropped})"
+                    )
+                else:
+                    rows = [
+                        SubtitleRow(
+                            up_name=cur_up,
+                            bvid=cur_bvid,
+                            page=cur_page,
+                            pub_date=cur_pub_date,
+                            start_sec=it.start_sec,
+                            end_sec=it.end_sec,
+                            content=it.content,
+                            scene_type=old_scene,
+                            is_visible=old_visible,
+                            source=source_tag,
+                        )
+                        for it in cleaned_items
+                    ]
+                    meta_dict["official_upgrade"] = {
+                        "from_status": old_status,
+                        "from_lan": old_lan,
+                        "from_lines": old_lines,
+                        "to_lan": chosen.lan,
+                        "to_source": source_tag,
+                        "upgraded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    }
+
                 vid_rec = VideoRecord(
                     bvid=cur_bvid,
                     page=cur_page,
@@ -1257,14 +1342,14 @@ def upgrade_asr_with_official_subtitles(
                     pub_date=cur_pub_date,
                     pub_ts=int(v.get("pub_ts") or 0),
                     duration_sec=int(v.get("duration_sec") or 0),
-                    subtitle_lan=chosen.lan,
+                    subtitle_lan=eff_new_lan,
                     subtitle_status="ok",
                     line_count=len(rows),
                     scene_type=old_scene,
                     scene_confidence=float(v.get("scene_confidence") or 0.0),
                     scene_reason=str(v.get("scene_reason") or ""),
                     scene_locked=old_scene_locked,
-                    voiceprint_status="",
+                    voiceprint_status=next_vp_status,
                     is_visible=old_visible,
                     extra_meta=meta_dict,
                 )
@@ -1273,32 +1358,37 @@ def upgrade_asr_with_official_subtitles(
                     vid_rec, rows, replace_existing=True
                 )
                 item_info["new_lines"] = inserted
-                if was_asr_ok:
+                if should_fuse_qwen3:
+                    summary.fused_with_qwen3 += 1
+                    summary.upgraded_from_asr += 1
+                    summary.old_lines_replaced += old_lines
+                elif was_asr_ok:
                     summary.upgraded_from_asr += 1
                     summary.old_lines_replaced += old_lines
                 else:
                     summary.filled_from_empty += 1
                 summary.new_lines_inserted += inserted
-                if old_vp == "ok":
+                if old_vp == "ok" and next_vp_status != "ok":
                     summary.voiceprint_reset_parts += 1
                 summary.upgraded_items.append(item_info)
                 if cur_bvid not in summary.upgraded_bvids:
                     summary.upgraded_bvids.append(cur_bvid)
 
+                log_verb = "official_fuse" if should_fuse_qwen3 else "official_upgrade"
                 db.log_ingest(
                     run_id,
                     cur_bvid,
                     cur_page,
                     "ok",
-                    f"official_upgrade prev={old_status}/{old_lan}({old_lines}) "
-                    f"-> lan={chosen.lan} inserted={inserted} dup={dup}",
+                    f"{log_verb} prev={old_status}/{old_lan}({old_lines}) "
+                    f"-> lan={eff_new_lan} inserted={inserted} dup={dup}{fusion_detail}",
                 )
-                vp_note = "（已重置声纹状态待重标）" if old_vp == "ok" else ""
-                tag_action = "覆盖ASR" if was_asr_ok else "补齐无字幕"
+                vp_note = "（已重置声纹状态待重标）" if (old_vp == "ok" and next_vp_status != "ok") else ""
+                tag_action = "融合Qwen3+官方" if should_fuse_qwen3 else ("覆盖ASR" if was_asr_ok else "补齐无字幕")
                 emit(
                     f"[{idx}/{len(targets)}] [{tag_action}成功] {cur_up} {cur_bvid} P{cur_page} "
                     f"({cur_pub_date}) [{old_lan or old_status} {old_lines}条 -> "
-                    f"{chosen.lan} {inserted}条]{vp_note} | {cur_title[:28]}"
+                    f"{eff_new_lan} {inserted}条{fusion_detail}]{vp_note} | {cur_title[:28]}"
                 )
 
                 if auto_tag_scenes and old_scene == "unknown" and not old_scene_locked:
