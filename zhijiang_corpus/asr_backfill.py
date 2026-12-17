@@ -18,6 +18,7 @@ import difflib
 import gc
 import importlib.util
 import inspect
+import json
 import logging
 import math
 import os
@@ -40,6 +41,7 @@ from .bilibili_client import BilibiliClient
 from .cleaner import CleanedSubtitleItem, clean_subtitle_text, is_noise_line, normalize_timestamp
 from .config import AppConfig, PROJECT_ROOT
 from .db import CorpusDB, SubtitleRow, VideoRecord
+from .scene_tagger import classify_video_scene
 
 ProgressCallback = Callable[[str], None]
 
@@ -2894,6 +2896,27 @@ def run_asr_backfill(
                     **transcribe_kwargs,
                 )
                 job.precomputed_chunks = None
+                eff_scene_type = str(v.get("scene_type") or "unknown")
+                eff_scene_conf = float(v.get("scene_confidence") or 0.0)
+                eff_scene_reason = str(v.get("scene_reason") or "")
+                eff_scene_locked = int(v.get("scene_locked") or 0)
+                if cleaned_items and eff_scene_type == "unknown" and eff_scene_locked == 0:
+                    scene_res = classify_video_scene(
+                        v,
+                        [(it.start_sec, it.content) for it in cleaned_items],
+                        config.members,
+                        fallback_solo=True,
+                    )
+                    if scene_res.new_scene_type != "unknown":
+                        eff_scene_type = scene_res.new_scene_type
+                        eff_scene_conf = scene_res.confidence
+                        eff_scene_reason = json.dumps(
+                            {
+                                "reasons": scene_res.reasons,
+                                "detected_other_members": scene_res.detected_members,
+                            },
+                            ensure_ascii=False,
+                        )
                 rows = [
                     SubtitleRow(
                         up_name=cur_up,
@@ -2903,7 +2926,7 @@ def run_asr_backfill(
                         start_sec=it.start_sec,
                         end_sec=it.end_sec,
                         content=it.content,
-                        scene_type=str(v.get("scene_type") or "unknown"),
+                        scene_type=eff_scene_type,
                         is_visible=int(v.get("is_visible", 1)),
                         source=eng.subtitle_source,
                     )
@@ -2925,10 +2948,10 @@ def run_asr_backfill(
                     subtitle_lan=eng.subtitle_lan,
                     subtitle_status="ok" if rows else "asr_empty",
                     line_count=len(rows),
-                    scene_type=str(v.get("scene_type") or "unknown"),
-                    scene_confidence=float(v.get("scene_confidence") or 0.0),
-                    scene_reason=str(v.get("scene_reason") or ""),
-                    scene_locked=int(v.get("scene_locked") or 0),
+                    scene_type=eff_scene_type,
+                    scene_confidence=eff_scene_conf,
+                    scene_reason=eff_scene_reason,
+                    scene_locked=eff_scene_locked,
                     voiceprint_status="",
                     is_visible=int(v.get("is_visible", 1)),
                     extra_meta=str(v.get("extra_meta") or "{}"),

@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import queue
 import tempfile
@@ -33,6 +34,7 @@ from .asr_backfill import convert_to_16k_wav, register_windows_cuda_dlls
 from .bilibili_client import BilibiliClient
 from .config import AppConfig, PROJECT_ROOT
 from .db import CorpusDB
+from .scene_tagger import classify_video_scene
 
 ProgressCallback = Callable[[str], None]
 
@@ -1095,6 +1097,82 @@ def get_voiceprint_progress(db: CorpusDB) -> Dict[str, Any]:
     }
 
 
+def auto_tag_unknown_before_voiceprint(
+    db: CorpusDB,
+    cfg: AppConfig,
+    *,
+    bvids: Optional[Sequence[str]] = None,
+    page: Optional[int] = None,
+    emit: Optional[ProgressCallback] = None,
+) -> int:
+    """声纹标注前防呆：自动对已有字幕但仍为 unknown 且未锁定的分 P 执行场景初筛，避免单播误走多人候选集."""
+    db.init_db()
+    clauses = [
+        "subtitle_status = 'ok'",
+        "line_count > 0",
+        "scene_type = 'unknown'",
+        "scene_locked = 0",
+    ]
+    params: List[Any] = []
+    bvid_list = [str(b).strip() for b in (bvids or []) if str(b).strip()]
+    if bvid_list:
+        placeholders = ",".join("?" for _ in bvid_list)
+        clauses.append(f"bvid IN ({placeholders})")
+        params.extend(bvid_list)
+    if page is not None and int(page) > 0:
+        clauses.append("page = ?")
+        params.append(int(page))
+
+    with db.session() as conn:
+        videos = [
+            dict(r)
+            for r in conn.execute(
+                f"SELECT * FROM videos WHERE {' AND '.join(clauses)} ORDER BY pub_date DESC, bvid ASC, page ASC",
+                params,
+            ).fetchall()
+        ]
+    if not videos:
+        return 0
+
+    tagged = 0
+    summaries: List[str] = []
+    for vid in videos:
+        with db.session() as conn:
+            sub_rows = conn.execute(
+                "SELECT start_sec, content FROM subtitles WHERE bvid = ? AND page = ? ORDER BY start_sec ASC",
+                (vid["bvid"], vid["page"]),
+            ).fetchall()
+        subs = [(float(r["start_sec"]), str(r["content"])) for r in sub_rows]
+        if not subs:
+            continue
+        res = classify_video_scene(vid, subs, cfg.members, fallback_solo=True)
+        if res.new_scene_type == "unknown":
+            continue
+        reason_json = json.dumps(
+            {
+                "reasons": res.reasons,
+                "detected_other_members": res.detected_members,
+            },
+            ensure_ascii=False,
+        )
+        db.update_scene_type(
+            res.bvid,
+            res.page,
+            res.new_scene_type,
+            confidence=res.confidence,
+            reason=reason_json,
+            lock=False,
+        )
+        tagged += 1
+        if len(summaries) < 5:
+            summaries.append(f"{res.bvid} P{res.page}->{res.new_scene_type}")
+
+    if tagged > 0 and emit:
+        preview = ", ".join(summaries) + ("..." if tagged > len(summaries) else "")
+        emit(f"[场景预判] 声纹前已自动初筛 {tagged} 个 unknown 分 P（{preview}）。")
+    return tagged
+
+
 def run_voiceprint_batch(
     db: CorpusDB,
     cfg: AppConfig,
@@ -1145,6 +1223,7 @@ def run_voiceprint_batch(
                     """
                 )
                 emit(f"[自动归属] 已将 {pending_carol} 个珈乐单播分 P 发言人直接标为「珈乐」。")
+        auto_tag_unknown_before_voiceprint(db, cfg, bvids=bvids, page=page, emit=emit)
     targets = list_voiceprint_targets(
         db,
         scope=scope,
@@ -1307,7 +1386,43 @@ def run_voiceprint_batch(
                         """,
                         (bvid, page),
                     ).fetchall()
+                    cur_vrow = (
+                        conn.execute(
+                            "SELECT * FROM videos WHERE bvid = ? AND page = ?",
+                            (bvid, page),
+                        ).fetchone()
+                        if scene_type == "unknown"
+                        else None
+                    )
                 subs = [(int(r["id"]), float(r["start_sec"]), float(r["end_sec"]), str(r["content"])) for r in sub_rows]
+                if scene_type == "unknown" and cur_vrow is not None:
+                    cur_vid = dict(cur_vrow)
+                    latest_scene = str(cur_vid.get("scene_type") or "unknown")
+                    if latest_scene != "unknown":
+                        scene_type = latest_scene
+                    elif int(cur_vid.get("scene_locked") or 0) == 0 and subs:
+                        scene_res = classify_video_scene(
+                            cur_vid,
+                            [(s0, txt) for _, s0, _, txt in subs],
+                            cfg.members,
+                            fallback_solo=True,
+                        )
+                        if scene_res.new_scene_type != "unknown":
+                            scene_type = scene_res.new_scene_type
+                            db.update_scene_type(
+                                bvid,
+                                page,
+                                scene_type,
+                                confidence=scene_res.confidence,
+                                reason=json.dumps(
+                                    {
+                                        "reasons": scene_res.reasons,
+                                        "detected_other_members": scene_res.detected_members,
+                                    },
+                                    ensure_ascii=False,
+                                ),
+                                lock=False,
+                            )
                 labeled = engine.identify_part_from_wav(
                     wav_path,
                     subs,

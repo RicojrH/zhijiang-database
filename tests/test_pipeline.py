@@ -2653,6 +2653,84 @@ def test_admin_patch_single_subtitle_content_fts_and_delta(tmp_path: Path) -> No
     assert "openContextSubtitleEdit(" in debug_html
 
 
+def test_voiceprint_auto_tags_unknown_solo_before_candidates(tmp_path: Path) -> None:
+    """声纹前防呆：已有字幕但仍为 unknown 且未锁定的单播突击场次，应先自动标为 solo，防止走 5 人候选集串台."""
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord
+    from zhijiang_corpus.voiceprint import (
+        active_candidates_for_video,
+        auto_tag_unknown_before_voiceprint,
+    )
+
+    db_path = tmp_path / "vp_unknown_guard.db"
+    db = CorpusDB(db_path)
+    db.init_db()
+    cfg = load_config(db_path=db_path)
+
+    # 1. 未锁定的突击单播（scene_type=unknown）
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1VPUNKNOWN1",
+            page=1,
+            up_name="心宜",
+            title="【直播回放】【突击】你好呀球～ 2026年12月17日17点场",
+            pub_date="2026-12-17",
+            duration_sec=3600,
+            subtitle_lan="asr-qwen3-v2-1.7b",
+            subtitle_status="ok",
+            line_count=3,
+            scene_type="unknown",
+        ),
+        [
+            SubtitleRow("心宜", "BV1VPUNKNOWN1", 1, "2026-12-17", 1.0, 4.0, "球你好呀，今天突击播一会儿", "unknown"),
+            SubtitleRow("心宜", "BV1VPUNKNOWN1", 1, "2026-12-17", 5.0, 8.0, "PVZ好玩啊，我一直在玩", "unknown"),
+            SubtitleRow("心宜", "BV1VPUNKNOWN1", 1, "2026-12-17", 10.0, 13.0, "大家晚安拜拜", "unknown"),
+        ],
+    )
+    # 2. 人工锁定 unknown 的场次不应被自动覆盖
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1VPUNKNOWN2",
+            page=1,
+            up_name="心宜",
+            title="【直播回放】【突击】人工锁定测试",
+            pub_date="2026-12-17",
+            duration_sec=1200,
+            subtitle_lan="asr-qwen3-v2-1.7b",
+            subtitle_status="ok",
+            line_count=1,
+            scene_type="unknown",
+            scene_locked=1,
+        ),
+        [
+            SubtitleRow("心宜", "BV1VPUNKNOWN2", 1, "2026-12-17", 1.0, 4.0, "锁定测试", "unknown"),
+        ],
+    )
+
+    logs: list[str] = []
+    tagged = auto_tag_unknown_before_voiceprint(db, cfg, emit=logs.append)
+    assert tagged == 1
+    assert any("BV1VPUNKNOWN1 P1->solo" in m for m in logs)
+
+    with db.session() as conn:
+        v1 = conn.execute("SELECT scene_type FROM videos WHERE bvid='BV1VPUNKNOWN1'").fetchone()
+        s1 = conn.execute("SELECT DISTINCT scene_type FROM subtitles WHERE bvid='BV1VPUNKNOWN1'").fetchall()
+        v2 = conn.execute("SELECT scene_type FROM videos WHERE bvid='BV1VPUNKNOWN2'").fetchone()
+
+    assert v1["scene_type"] == "solo"
+    assert [r["scene_type"] for r in s1] == ["solo"]
+    assert v2["scene_type"] == "unknown"
+
+    # 标为 solo 后，候选人应严格锁定为 ["心宜"]
+    cands = active_candidates_for_video(
+        up_name="心宜",
+        pub_date="2026-12-17",
+        scene_type=v1["scene_type"],
+        title="【直播回放】【突击】你好呀球～ 2026年12月17日17点场",
+    )
+    assert cands == ["心宜"]
+
+
+
 
 
 
