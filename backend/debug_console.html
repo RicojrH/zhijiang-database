@@ -819,10 +819,79 @@
       <div id="asrLog" class="log-box" style="max-height:220px;">暂无由本后台启动的 ASR 任务日志（若你在外部命令行启动了重录，上方进度条仍会实时同步数据库进度）。</div>
     </div>
 
+    <div class="panel" id="fusionWorkspacePanel" style="border-left:4px solid #0f766e;">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <div>
+          <h3 style="margin:0;color:#0f766e;">6. 过往官方字幕 Qwen3 重录与融合工作区（ai-zh → fused-qwen3-ai-zh）</h3>
+          <span style="font-size:12px;color:var(--muted);">对库里尚未经 Qwen3 识别的官方字幕（ai-zh）重录一遍，按「Qwen3口语主轨 + 官方补漏/中文演唱 - BGM乱码」互补融合，自动跳过已融合场次（支持断点续跑与随时暂停）。</span>
+        </div>
+        <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollAsrStatus()">刷新融合进度</button>
+      </div>
+      <div id="fuseProgressBox" style="font-size:13px;margin-bottom:10px;padding:10px 12px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;color:#115e59;">正在读取过往官方字幕融合进度...</div>
+      <div class="filters-row" style="margin-top:0;margin-bottom:8px;">
+        <label>主播筛选：
+          <select id="fuseUp">
+            <option value="">全部主播</option>
+            <option value="嘉然">嘉然</option>
+            <option value="贝拉">贝拉</option>
+            <option value="乃琳">乃琳</option>
+            <option value="向晚">向晚</option>
+            <option value="心宜">心宜</option>
+            <option value="思诺">思诺</option>
+            <option value="A-SOUL">A-SOUL（未区分）</option>
+          </select>
+        </label>
+        <label>时间范围：
+          <select id="fuseRange" onchange="onFuseRangeChange()">
+            <option value="days:7">近 7 天</option>
+            <option value="days:30" selected>近 30 天</option>
+            <option value="days:90">近 90 天</option>
+            <option value="from:2026-01-01">2026 年以来</option>
+            <option value="all">全量历史（从新到旧）</option>
+            <option value="custom">自定义日期</option>
+          </select>
+        </label>
+        <label>起始日期：
+          <input id="fuseDateFrom" type="text" placeholder="YYYY-MM-DD" style="width:106px;" oninput="document.getElementById('fuseRange').value='custom'" />
+        </label>
+        <label>截止日期：
+          <input id="fuseDateTo" type="text" placeholder="YYYY-MM-DD" style="width:106px;" oninput="document.getElementById('fuseRange').value='custom'" />
+        </label>
+        <label>限定 BV 号：
+          <input id="fuseBvid" type="text" placeholder="如 BV1DjmfzpEBs" style="width:132px;" />
+        </label>
+        <label>单批上限：
+          <input id="fuseLimit" type="number" value="0" min="0" max="5000" title="0 表示处理当前筛选下的全部待融合分P" style="width:68px;" />
+        </label>
+      </div>
+      <div class="filters-row" style="margin-top:0;margin-bottom:10px;">
+        <label>Qwen3 模型：
+          <select id="fuseModel" onchange="document.getElementById('fuseBatch').value = this.value.includes('0.6B') ? '8' : '4'">
+            <option value="Qwen/Qwen3-ASR-1.7B" selected>Qwen3-ASR-1.7B（推荐，最高精度）</option>
+            <option value="Qwen/Qwen3-ASR-0.6B">Qwen3-ASR-0.6B（更快，显存占用小）</option>
+          </select>
+        </label>
+        <label>Batch Size：
+          <input id="fuseBatch" type="number" value="4" min="1" max="32" style="width:62px;" />
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="fuseShortestFirst" type="checkbox" /> 优先短场次试跑
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="fuseAutoVp" type="checkbox" checked /> 融合完自动补跑声纹
+        </label>
+        <button class="btn sec" onclick="previewFusionCandidates()">预览待融合清单</button>
+        <button class="btn" style="background:#0f766e;" id="btnFuseStart" onclick="startOfficialFusionJob()">开始 Qwen3 重录并融合（断点续跑）</button>
+        <button class="btn sec" style="color:#dc2626;border-color:#fca5a5;" onclick="stopAsrJob()">安全停止任务</button>
+      </div>
+      <div id="fusePreviewBox" style="display:none;margin-bottom:10px;max-height:210px;overflow:auto;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:12.5px;"></div>
+      <div id="fuseLog" class="log-box" style="max-height:220px;">就绪：选择筛选范围后可先点「预览待融合清单」，再点「开始 Qwen3 重录并融合」。与上方 GPU ASR 控制台共用显存互斥保护。</div>
+    </div>
+
     <div class="panel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;">6. 声纹发言人标注控制台（CAM++ + WeSpeaker 跨时期融合）</h3>
+          <h3 style="margin:0;">7. 声纹发言人标注控制台（CAM++ + WeSpeaker 跨时期融合）</h3>
           <span style="font-size:12px;color:var(--muted);">为多人场与影厅/观影反应回逐行标注实际发言人（嘉然/贝拉/乃琳/向晚/心宜/思诺/双人重叠/其他原声），支持断点续跑。</span>
         </div>
         <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollVpStatus()">刷新声纹进度</button>
@@ -3194,14 +3263,157 @@ async function pollAsrStatus() {
       <div style="height:100%;width:${Math.min(100, qwenV2Pct)}%;background:var(--primary);transition:width 0.3s;"></div>
     </div>
   `;
+  const fuseBox = document.getElementById('fuseProgressBox');
+  if (fuseBox) {
+    const fDone = Number(p.fused_done_parts || 0);
+    const fDoneH = Number(p.fused_done_hours || 0);
+    const fRem = Number(p.official_unfused_parts || 0);
+    const fRemH = Number(p.official_unfused_hours || 0);
+    const fTotal = Number(p.official_fuse_total_parts || 0);
+    const fPctH = Number(p.official_fuse_pct_hours || 0);
+    const fRunning = j.running && (j.mode === 'official_fuse' || String(j.mode || '').includes('外部'));
+    fuseBox.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
+        <span>已融合：<b>${fDone} / ${fTotal}</b> 个官方分P（${fDoneH} 小时，按时长 <b>${fPctH}%</b>）</span>
+        <span>待重录融合：<b>${fRem}</b> 个官方分P（约 ${fRemH} 小时）</span>
+        <span>GPU 任务状态：<b>${j.running ? (fRunning ? '融合运行中' : '占用中 (' + esc(j.mode) + ')') : '空闲'}</b></span>
+      </div>
+      <div style="margin-top:8px;height:8px;background:#ccfbf1;border-radius:999px;overflow:hidden;">
+        <div style="height:100%;width:${Math.min(100, fPctH)}%;background:#0f766e;transition:width 0.3s;"></div>
+      </div>
+    `;
+  }
   if (j.logs && j.logs.length) {
     const box = document.getElementById('asrLog');
     box.textContent = j.logs.join('\n');
     box.scrollTop = box.scrollHeight;
+    const fLog = document.getElementById('fuseLog');
+    if (fLog && (j.mode === 'official_fuse' || j.external)) {
+      fLog.textContent = j.logs.join('\n');
+      fLog.scrollTop = fLog.scrollHeight;
+    }
   }
   if (j.running && !asrTimer) {
     asrTimer = setInterval(pollAsrStatus, 5000);
   }
+}
+
+function getFuseFilters() {
+  const rangeVal = document.getElementById('fuseRange').value || 'days:30';
+  let days = 0;
+  let dateFrom = (document.getElementById('fuseDateFrom').value || '').trim();
+  const dateTo = (document.getElementById('fuseDateTo').value || '').trim();
+  if (rangeVal.startsWith('days:')) {
+    days = parseInt(rangeVal.slice(5), 10) || 0;
+    dateFrom = '';
+  } else if (rangeVal.startsWith('from:')) {
+    dateFrom = rangeVal.slice(5);
+  } else if (rangeVal === 'all') {
+    days = 0;
+    dateFrom = '';
+  }
+  return {
+    up_name: (document.getElementById('fuseUp').value || '').trim() || null,
+    bvid: (document.getElementById('fuseBvid').value || '').trim() || null,
+    days: days > 0 ? days : null,
+    date_from: dateFrom || null,
+    date_to: dateTo || null,
+    limit: parseInt(document.getElementById('fuseLimit').value || '0', 10) || 0,
+    shortest_first: !!document.getElementById('fuseShortestFirst').checked,
+    auto_voiceprint: !!document.getElementById('fuseAutoVp').checked,
+  };
+}
+
+function onFuseRangeChange() {
+  const v = document.getElementById('fuseRange').value || '';
+  if (v.startsWith('from:')) {
+    document.getElementById('fuseDateFrom').value = v.slice(5);
+  } else if (v !== 'custom') {
+    document.getElementById('fuseDateFrom').value = '';
+    document.getElementById('fuseDateTo').value = '';
+  }
+}
+
+async function previewFusionCandidates() {
+  const f = getFuseFilters();
+  const qs = new URLSearchParams();
+  if (f.up_name) qs.set('up_name', f.up_name);
+  if (f.bvid) qs.set('bvid', f.bvid);
+  if (f.days) qs.set('days', String(f.days));
+  if (f.date_from) qs.set('date_from', f.date_from);
+  if (f.date_to) qs.set('date_to', f.date_to);
+  if (f.limit > 0) qs.set('limit', String(f.limit));
+  if (f.shortest_first) qs.set('shortest_first', 'true');
+  const box = document.getElementById('fusePreviewBox');
+  box.style.display = 'block';
+  box.innerHTML = '<div style="padding:10px;color:var(--muted);">正在查询符合条件的待融合官方字幕场次...</div>';
+  const r = await fetch('/api/v1/admin/fusion/candidates?' + qs.toString());
+  const data = await r.json();
+  if (!r.ok) {
+    box.innerHTML = `<div style="padding:10px;color:#dc2626;">查询失败：${esc(data.detail || '未知错误')}</div>`;
+    return;
+  }
+  if (!data.total_parts) {
+    box.innerHTML = '<div style="padding:10px;color:var(--ok);">当前筛选范围内没有尚未融合的官方字幕场次（全部已融合或无匹配）。</div>';
+    return;
+  }
+  const rowsHtml = (data.items || []).map((it, idx) => `
+    <tr>
+      <td style="padding:4px 8px;color:var(--muted);">${idx + 1}</td>
+      <td style="padding:4px 8px;white-space:nowrap;">${esc(it.pub_date)}</td>
+      <td style="padding:4px 8px;white-space:nowrap;">${esc(it.up_name)}</td>
+      <td style="padding:4px 8px;font-family:monospace;white-space:nowrap;">${esc(it.bvid)} P${it.page}</td>
+      <td style="padding:4px 8px;white-space:nowrap;">${(it.duration_sec / 60).toFixed(0)}m</td>
+      <td style="padding:4px 8px;white-space:nowrap;">${esc(it.subtitle_lan)} (${it.line_count}条)</td>
+      <td style="padding:4px 8px;">${esc(it.title)}</td>
+    </tr>
+  `).join('');
+  box.innerHTML = `
+    <div style="padding:7px 10px;background:#f8fafc;border-bottom:1px solid var(--border);font-weight:600;">
+      共匹配 <b>${data.total_parts}</b> 个待融合分P（总时长约 <b>${data.total_hours}</b> 小时，以下展示前 ${data.preview_count} 场）：
+    </div>
+    <table style="width:100%;border-collapse:collapse;">
+      <thead><tr style="background:#f8fafc;text-align:left;border-bottom:1px solid var(--border);">
+        <th style="padding:4px 8px;">#</th><th style="padding:4px 8px;">日期</th><th style="padding:4px 8px;">主播</th>
+        <th style="padding:4px 8px;">BV / 分P</th><th style="padding:4px 8px;">时长</th><th style="padding:4px 8px;">当前字幕</th><th style="padding:4px 8px;">标题</th>
+      </tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  `;
+}
+
+async function startOfficialFusionJob() {
+  const f = getFuseFilters();
+  const model = document.getElementById('fuseModel').value || 'Qwen/Qwen3-ASR-1.7B';
+  const batchSize = parseInt(document.getElementById('fuseBatch').value || '4', 10);
+  const body = {
+    mode: 'official_fuse',
+    engine: 'qwen3',
+    model,
+    processes: 1,
+    batch_size: batchSize,
+    beam_size: 2,
+    bvid: f.bvid,
+    up_name: f.up_name,
+    days: f.days,
+    date_from: f.date_from,
+    date_to: f.date_to,
+    shortest_first: f.shortest_first,
+    auto_voiceprint: f.auto_voiceprint,
+    limit: f.limit,
+    force: false,
+  };
+  const r = await fetch('/api/v1/admin/asr/start', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  if (!r.ok) { alert(data.detail || '启动 Qwen3 融合任务失败'); return; }
+  document.getElementById('fuseLog').textContent = '已启动后台 Qwen3 重录与融合任务，正在加载模型并拉流...';
+  pollAsrStatus();
+  if (asrTimer) clearInterval(asrTimer);
+  asrTimer = setInterval(pollAsrStatus, 3000);
 }
 
 async function startAsrJob(mode) {

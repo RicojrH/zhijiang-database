@@ -270,6 +270,27 @@ def get_asr_progress(db: CorpusDB) -> Dict[str, Any]:
              WHERE subtitle_status = 'ok' AND subtitle_lan LIKE 'asr%'
             """
         ).fetchone()
+        fused_done = conn.execute(
+            """
+            SELECT COUNT(*) AS parts, COALESCE(SUM(duration_sec), 0) AS dur,
+                   COALESCE(SUM(line_count), 0) AS lines
+              FROM videos
+             WHERE subtitle_status = 'ok' AND subtitle_lan LIKE 'fused-%'
+            """
+        ).fetchone()
+        official_unfused = conn.execute(
+            """
+            SELECT COUNT(*) AS parts, COALESCE(SUM(duration_sec), 0) AS dur,
+                   COALESCE(SUM(line_count), 0) AS lines
+              FROM videos
+             WHERE subtitle_status = 'ok'
+               AND is_visible = 1
+               AND subtitle_lan != ''
+               AND subtitle_lan NOT LIKE 'asr%'
+               AND subtitle_lan NOT LIKE 'fused-%'
+               AND (duration_sec = 0 OR duration_sec >= 15)
+            """
+        ).fetchone()
         by_lan_rows = conn.execute(
             """
             SELECT subtitle_lan, COUNT(*) AS parts,
@@ -307,6 +328,15 @@ def get_asr_progress(db: CorpusDB) -> Dict[str, Any]:
     qwen3_v2_pct_parts = round((qwen3_v2_parts / asr_all_parts) * 100, 1) if asr_all_parts > 0 else 0.0
     qwen3_v2_pct_hours = round((qwen3_v2_dur / asr_all_dur) * 100, 1) if asr_all_dur > 0 else 0.0
 
+    fused_parts = int(fused_done["parts"] or 0)
+    fused_dur = int(fused_done["dur"] or 0)
+    official_unfused_parts = int(official_unfused["parts"] or 0)
+    official_unfused_dur = int(official_unfused["dur"] or 0)
+    fuse_total_parts = fused_parts + official_unfused_parts
+    fuse_total_dur = fused_dur + official_unfused_dur
+    fuse_pct_parts = round((fused_parts / fuse_total_parts) * 100, 1) if fuse_total_parts > 0 else 100.0
+    fuse_pct_hours = round((fused_dur / fuse_total_dur) * 100, 1) if fuse_total_dur > 0 else 100.0
+
     from .asr_backfill import is_qwen3_asr_available, is_whisper_asr_available
 
     return {
@@ -340,6 +370,15 @@ def get_asr_progress(db: CorpusDB) -> Dict[str, Any]:
         "retrans_total": total_retrans,
         "retrans_pct_parts": pct_parts,
         "retrans_pct_hours": pct_dur,
+        "fused_done_parts": fused_parts,
+        "fused_done_hours": round(fused_dur / 3600.0, 1),
+        "fused_done_lines": int(fused_done["lines"] or 0),
+        "official_unfused_parts": official_unfused_parts,
+        "official_unfused_hours": round(official_unfused_dur / 3600.0, 1),
+        "official_fuse_total_parts": fuse_total_parts,
+        "official_fuse_total_hours": round(fuse_total_dur / 3600.0, 1),
+        "official_fuse_pct_parts": fuse_pct_parts,
+        "official_fuse_pct_hours": fuse_pct_hours,
         "by_lan": [
             {
                 "subtitle_lan": str(r["subtitle_lan"]),

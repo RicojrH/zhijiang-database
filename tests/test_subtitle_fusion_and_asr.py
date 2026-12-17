@@ -421,3 +421,73 @@ def test_fusion_preserves_interlude_speech_and_stronger_qwen_singing():
     assert not any("碎片0词" in t for t in texts)
 
 
+def test_admin_fusion_workspace_endpoints(tmp_path):
+    from fastapi.testclient import TestClient
+    from backend.app import create_app
+    from zhijiang_corpus.db import CorpusDB, SubtitleRow, VideoRecord
+
+    db_path = tmp_path / "admin_fuse.db"
+    db = CorpusDB(db_path)
+    db.init_db()
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1ADMINF001",
+            page=1,
+            cid=501,
+            up_name="嘉然",
+            title="【直播回放】待融合场次",
+            pub_date="2026-12-16",
+            duration_sec=3600,
+            subtitle_lan="ai-zh",
+            subtitle_status="ok",
+            scene_type="solo",
+        ),
+        [
+            SubtitleRow(
+                up_name="嘉然",
+                bvid="BV1ADMINF001",
+                page=1,
+                pub_date="2026-12-16",
+                start_sec=1.0,
+                end_sec=3.0,
+                content="官方测试句",
+                scene_type="solo",
+                source="bilibili_ai",
+            )
+        ],
+    )
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1ADMINF002",
+            page=1,
+            cid=502,
+            up_name="嘉然",
+            title="【直播回放】已融合场次",
+            pub_date="2026-12-17",
+            duration_sec=3600,
+            subtitle_lan=FUSED_SUBTITLE_LAN,
+            subtitle_status="ok",
+            scene_type="solo",
+        ),
+        [],
+    )
+
+    app = create_app(db_path=db_path, enable_admin=True)
+    client = TestClient(app)
+
+    r_status = client.get("/api/v1/admin/asr/status")
+    assert r_status.status_code == 200
+    prog = r_status.json()["progress"]
+    assert prog["fused_done_parts"] == 1
+    assert prog["official_unfused_parts"] == 1
+    assert prog["official_fuse_total_parts"] == 2
+    assert prog["official_fuse_pct_parts"] == 50.0
+
+    r_cand = client.get("/api/v1/admin/fusion/candidates", params={"up_name": "嘉然"})
+    assert r_cand.status_code == 200
+    cand = r_cand.json()
+    assert cand["total_parts"] == 1
+    assert cand["items"][0]["bvid"] == "BV1ADMINF001"
+
+
+

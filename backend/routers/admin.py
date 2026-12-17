@@ -191,7 +191,7 @@ class AnnouncementsSaveRequest(BaseModel):
 class AsrStartRequest(BaseModel):
     mode: str = Field(
         default="new_only",
-        pattern="^(new_only|retranscribe_asr|retranscribe_whisper|retranscribe_legacy|retranscribe_all)$",
+        pattern="^(new_only|retranscribe_asr|retranscribe_whisper|retranscribe_legacy|official_fuse|retranscribe_all)$",
     )
     engine: str = Field(default="qwen3", pattern="^(qwen3|whisper|auto)$")
     model: Optional[str] = None
@@ -202,8 +202,11 @@ class AsrStartRequest(BaseModel):
     up_name: Optional[str] = None
     date_from: Optional[str] = None
     date_to: Optional[str] = None
+    days: Optional[int] = Field(default=None, ge=0, le=3650)
     source_lan: Optional[str] = None
     include_asr_empty: bool = False
+    shortest_first: bool = False
+    auto_voiceprint: bool = False
     force: bool = False
     hf_mirror: bool = False
     limit: int = Field(default=0, ge=0, le=5000)
@@ -930,17 +933,64 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                 """
                 SELECT updated_at, up_name, bvid, page, subtitle_lan, line_count, title
                   FROM videos
-                 WHERE subtitle_lan LIKE 'asr-%' AND subtitle_status = 'ok'
+                 WHERE (subtitle_lan LIKE 'asr-%' OR subtitle_lan LIKE 'fused-%') AND subtitle_status = 'ok'
                  ORDER BY updated_at DESC
                  LIMIT ?
                 """,
                 (limit,),
             ).fetchall()
             return [
-                f"[{str(r['updated_at'])[11:19]} UTC] ✅ 完成ASR {r['up_name']} {r['bvid']} P{r['page']} "
+                f"[{str(r['updated_at'])[11:19]} UTC] ✅ 完成{'融合' if str(r['subtitle_lan'] or '').startswith('fused-') else 'ASR'} {r['up_name']} {r['bvid']} P{r['page']} "
                 f"({r['subtitle_lan']}, {r['line_count']}行) | {str(r['title'] or '')[:38]}"
                 for r in reversed(rows)
             ]
+
+    @router.get("/fusion/candidates", summary="预览待用 Qwen3 重录并与官方字幕融合的过往场次清单")
+    def api_fusion_candidates(
+        bvid: Optional[str] = Query(default=None),
+        up_name: Optional[str] = Query(default=None),
+        date_from: Optional[str] = Query(default=None),
+        date_to: Optional[str] = Query(default=None),
+        days: Optional[int] = Query(default=None, ge=0, le=3650),
+        shortest_first: bool = Query(default=False),
+        force: bool = Query(default=False),
+        limit: int = Query(default=0, ge=0, le=5000),
+        preview_limit: int = Query(default=30, ge=1, le=200),
+    ) -> Dict[str, Any]:
+        from zhijiang_corpus.asr_backfill import list_asr_targets
+
+        all_targets = list_asr_targets(
+            db,
+            bvid=bvid.strip() if bvid and bvid.strip() else None,
+            up_name=up_name.strip() if up_name and up_name.strip() else None,
+            date_from=date_from.strip() if date_from and date_from.strip() else None,
+            date_to=date_to.strip() if date_to and date_to.strip() else None,
+            days=days if (days and days > 0) else None,
+            shortest_first=shortest_first,
+            include_ok_force=force,
+            retranscribe_mode="official_fuse",
+            limit=limit if limit > 0 else None,
+        )
+        total_sec = sum(int(t.get("duration_sec") or 0) for t in all_targets)
+        items = [
+            {
+                "bvid": str(t["bvid"]),
+                "page": int(t["page"]),
+                "up_name": str(t["up_name"]),
+                "pub_date": str(t["pub_date"]),
+                "duration_sec": int(t.get("duration_sec") or 0),
+                "subtitle_lan": str(t.get("subtitle_lan") or ""),
+                "line_count": int(t.get("line_count") or 0),
+                "title": str(t.get("title") or ""),
+            }
+            for t in all_targets[:preview_limit]
+        ]
+        return {
+            "total_parts": len(all_targets),
+            "total_hours": round(total_sec / 3600.0, 1),
+            "preview_count": len(items),
+            "items": items,
+        }
 
     @router.get("/asr/status", summary="查看本地 GPU ASR 补录/重录实时进度与托管状态")
     def api_asr_status() -> Dict[str, Any]:
@@ -999,6 +1049,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             "retranscribe_legacy": "legacy",
             "retranscribe_whisper": "whisper",
             "retranscribe_asr": "asr_all",
+            "official_fuse": "official_fuse",
             "retranscribe_all": "all",
         }
         retrans_arg = mode_to_retrans.get(body.mode, "none")
@@ -1008,7 +1059,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                 _asr_log(
                     f"启动 GPU ASR 任务：engine={body.engine}，model={body.model or 'auto'}，"
                     f"mode={body.mode}（retranscribe={retrans_arg}），进程数={n_procs}，"
-                    f"batch_size={body.batch_size or 'auto'}，force={body.force}"
+                    f"batch_size={body.batch_size or 'auto'}，days={body.days or 0}，force={body.force}"
                 )
                 local_procs: List[subprocess.Popen] = []
                 for idx in range(n_procs):
@@ -1042,10 +1093,14 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                         cmd.extend(["--date-from", body.date_from.strip()])
                     if body.date_to and body.date_to.strip():
                         cmd.extend(["--date-to", body.date_to.strip()])
+                    if body.days and int(body.days) > 0:
+                        cmd.extend(["--days", str(int(body.days))])
                     if body.source_lan and body.source_lan.strip():
                         cmd.extend(["--source-lan", body.source_lan.strip()])
                     if body.include_asr_empty:
                         cmd.append("--include-asr-empty")
+                    if body.shortest_first:
+                        cmd.append("--shortest-first")
                     if body.force:
                         cmd.append("--force")
                     if body.hf_mirror:
@@ -1094,10 +1149,29 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                 ]
                 for t in threads:
                     t.start()
-                for p in local_procs:
-                    p.wait()
+                exit_codes = [p.wait() for p in local_procs]
                 for t in threads:
                     t.join(timeout=2)
+
+                if body.auto_voiceprint and all(rc == 0 for rc in exit_codes):
+                    _asr_log("==> 正在为本次重录/融合的新分P自动补跑声纹发言人标注...")
+                    vp_cmd = [py, "-u", "run.py", "run-voiceprint", "--scope", "all", "--limit", "0", "--device", "auto"]
+                    if body.bvid and body.bvid.strip():
+                        vp_cmd = [py, "-u", "run.py", "run-voiceprint", "--bvid", body.bvid.strip(), "--device", "auto"]
+                    vp_proc = subprocess.Popen(
+                        vp_cmd,
+                        cwd=str(PROJECT_ROOT),
+                        env=env,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                    )
+                    with asr_lock:
+                        asr_procs.append(vp_proc)
+                    _pump(vp_proc, 0)
+                    vp_proc.wait()
                 _asr_log("GPU ASR 任务已结束。")
             except Exception as exc:
                 _asr_log(f"❌ GPU ASR 任务异常：{exc}")
