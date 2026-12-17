@@ -1270,6 +1270,7 @@ def upgrade_asr_with_official_subtitles(
                         official_dicts,
                         up_name=cur_up,
                         pub_date=cur_pub_date,
+                        scene_type=old_scene,
                     )
                     rows = [
                         SubtitleRow(
@@ -1288,6 +1289,12 @@ def upgrade_asr_with_official_subtitles(
                         )
                         for r in fused_dicts
                     ]
+                    if (
+                        old_vp == "ok"
+                        and fstats.speakers_unlabeled == 0
+                        and (old_scene == "solo" or fstats.speakers_ambiguous == 0)
+                    ):
+                        next_vp_status = "ok"
                     meta_dict["subtitle_fusion"] = {
                         "qwen_lan": old_lan,
                         "official_lan": chosen.lan,
@@ -1296,11 +1303,10 @@ def upgrade_asr_with_official_subtitles(
                         "official_singing_kept": fstats.official_singing_kept,
                         "official_music_dropped": fstats.official_music_dropped,
                         "singing_regions": fstats.singing_regions,
+                        "speakers_inherited": fstats.speakers_inherited,
+                        "voiceprint_preserved": next_vp_status == "ok",
                         "fused_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     }
-                    # 若仅保留了 Qwen3 原行（未新增无声纹官方行），可继续沿用旧声纹状态；否则清空待重标补齐行
-                    if old_vp == "ok" and (fstats.official_gap_filled + fstats.official_singing_kept) == 0:
-                        next_vp_status = "ok"
                     fusion_detail = (
                         f" (Q:{fstats.qwen_kept}+补漏:{fstats.official_gap_filled}"
                         f"+演唱:{fstats.official_singing_kept}-乱码:{fstats.official_music_dropped})"

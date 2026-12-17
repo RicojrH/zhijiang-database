@@ -2969,6 +2969,7 @@ def run_asr_backfill(
                             ensure_ascii=False,
                         )
                 prev_status = str(v.get("subtitle_status") or "")
+                prev_vp = str(v.get("voiceprint_status") or "")
                 will_fuse_official = bool(
                     eff_fuse_official
                     and prev_status == "ok"
@@ -2977,6 +2978,7 @@ def run_asr_backfill(
 
                 eff_subtitle_lan = eng.subtitle_lan
                 eff_extra_meta: Any = str(v.get("extra_meta") or "{}")
+                eff_vp_status = ""
                 fusion_note = ""
 
                 if will_fuse_official:
@@ -3034,6 +3036,7 @@ def run_asr_backfill(
                             existing_official,
                             up_name=cur_up,
                             pub_date=str(v["pub_date"]),
+                            scene_type=eff_scene_type,
                         )
                         rows = [
                             SubtitleRow(
@@ -3053,6 +3056,13 @@ def run_asr_backfill(
                             for r in fused_dicts
                         ]
                         eff_subtitle_lan = FUSED_SUBTITLE_LAN
+                        # 原场次已做过声纹时：单播直接继承全部发言人免重跑；多人场仅当存在跨发言人边界或未继承行时才清空待重跑
+                        if (
+                            prev_vp == "ok"
+                            and fstats.speakers_unlabeled == 0
+                            and (eff_scene_type == "solo" or fstats.speakers_ambiguous == 0)
+                        ):
+                            eff_vp_status = "ok"
                         meta_dict = _parse_extra_meta(v.get("extra_meta"))
                         meta_dict["subtitle_fusion"] = {
                             "qwen_lan": eng.subtitle_lan,
@@ -3062,12 +3072,15 @@ def run_asr_backfill(
                             "official_singing_kept": fstats.official_singing_kept,
                             "official_music_dropped": fstats.official_music_dropped,
                             "singing_regions": fstats.singing_regions,
+                            "speakers_inherited": fstats.speakers_inherited,
+                            "voiceprint_preserved": eff_vp_status == "ok",
                             "fused_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         }
                         eff_extra_meta = meta_dict
+                        vp_tag = ",声纹继承免重跑" if eff_vp_status == "ok" else ",声纹待补跑"
                         fusion_note = (
                             f" (Q:{fstats.qwen_kept}+补漏:{fstats.official_gap_filled}"
-                            f"+演唱:{fstats.official_singing_kept}-乱码:{fstats.official_music_dropped})"
+                            f"+演唱:{fstats.official_singing_kept}-乱码:{fstats.official_music_dropped}{vp_tag})"
                         )
                     else:
                         will_fuse_official = False
@@ -3108,7 +3121,7 @@ def run_asr_backfill(
                     scene_confidence=eff_scene_conf,
                     scene_reason=eff_scene_reason,
                     scene_locked=eff_scene_locked,
-                    voiceprint_status="",
+                    voiceprint_status=eff_vp_status,
                     is_visible=int(v.get("is_visible", 1)),
                     extra_meta=eff_extra_meta,
                 )

@@ -37,6 +37,9 @@ class FusionStats:
     official_singing_kept: int = 0
     official_music_dropped: int = 0
     singing_regions: int = 0
+    speakers_inherited: int = 0
+    speakers_unlabeled: int = 0
+    speakers_ambiguous: int = 0
     output_total: int = 0
 
 
@@ -58,6 +61,7 @@ def fuse_qwen3_and_official_subtitles(
     *,
     up_name: Optional[str] = None,
     pub_date: Optional[str] = None,
+    scene_type: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], FusionStats]:
     """将同一分 P 的 Qwen3 字幕与 B 站官方字幕融合为单条高质量时间轴."""
     stats = FusionStats(qwen_input=len(qwen_subs), official_input=len(official_subs))
@@ -276,6 +280,26 @@ def fuse_qwen3_and_official_subtitles(
     merged = kept_q + rescued_o
     merged.sort(key=lambda x: (float(x["start_sec"]), float(x["end_sec"])))
 
+    # 5. 从已有声纹标注的源轨按时间重叠投影继承 speaker_name / speaker_conf，避免单播场次重复跑声纹
+    donors = sorted(
+        [
+            (
+                float(d["start_sec"]),
+                float(d["end_sec"]),
+                str(d.get("speaker_name") or "").strip(),
+                float(d.get("speaker_conf") or 0.0),
+            )
+            for d in (*q_list, *o_list)
+            if str(d.get("speaker_name") or "").strip()
+        ],
+        key=lambda x: (x[0], x[1]),
+    )
+    d_starts = [d[0] for d in donors]
+    d_max_dur = max((max(0.0, d[1] - d[0]) for d in donors), default=0.0)
+    solo_members = {"嘉然", "贝拉", "乃琳", "向晚", "心宜", "思诺"}
+    eff_scene = str(scene_type or "").strip().lower()
+    solo_fallback_spk = str(up_name or "").strip() if (eff_scene == "solo" and str(up_name or "").strip() in solo_members) else ""
+
     final_rows: List[Dict[str, Any]] = []
     seen: set[Tuple[float, float, str]] = set()
     for item in merged:
@@ -291,13 +315,54 @@ def fuse_qwen3_and_official_subtitles(
         if key in seen:
             continue
         seen.add(key)
+
+        spk = str(item.get("speaker_name") or "").strip()
+        conf = float(item.get("speaker_conf") or 0.0)
+        if not spk and donors:
+            lo = bisect.bisect_left(d_starts, s_sec - d_max_dur - 1.5)
+            hi = bisect.bisect_right(d_starts, e_sec + 1.5)
+            ov_by_spk: Dict[str, Tuple[float, float]] = {}
+            nearest_spk = ""
+            nearest_conf = 0.0
+            nearest_dist = 1.51
+            for k in range(lo, hi):
+                ds, de, dspk, dconf = donors[k]
+                ov = _interval_overlap(s_sec, e_sec, ds, de)
+                if ov > 0.0:
+                    prev_ov, prev_c = ov_by_spk.get(dspk, (0.0, 0.0))
+                    ov_by_spk[dspk] = (prev_ov + ov, max(prev_c, dconf))
+                else:
+                    dist = min(abs(s_sec - de), abs(ds - e_sec))
+                    if dist < nearest_dist:
+                        nearest_dist = dist
+                        nearest_spk = dspk
+                        nearest_conf = dconf
+            if ov_by_spk:
+                if len(ov_by_spk) >= 2:
+                    stats.speakers_ambiguous += 1
+                best_spk, (_, best_c) = max(ov_by_spk.items(), key=lambda kv: (kv[1][0], kv[1][1]))
+                spk = best_spk
+                conf = round(best_c, 4)
+                stats.speakers_inherited += 1
+            elif nearest_spk:
+                spk = nearest_spk
+                conf = round(nearest_conf * 0.9, 4)
+                stats.speakers_inherited += 1
+            elif solo_fallback_spk:
+                spk = solo_fallback_spk
+                conf = 0.65
+                stats.speakers_inherited += 1
+
+        if not spk:
+            stats.speakers_unlabeled += 1
+
         final_rows.append(
             {
                 "start_sec": s_sec,
                 "end_sec": e_sec,
                 "content": text,
-                "speaker_name": str(item.get("speaker_name") or ""),
-                "speaker_conf": float(item.get("speaker_conf") or 0.0),
+                "speaker_name": spk,
+                "speaker_conf": conf,
                 "source": FUSED_SUBTITLE_SOURCE,
             }
         )

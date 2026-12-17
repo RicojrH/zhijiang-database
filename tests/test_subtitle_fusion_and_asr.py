@@ -262,6 +262,8 @@ def test_list_and_run_asr_backfill_official_fuse(tmp_path, monkeypatch):
             ),
         ],
     )
+    with db.session() as conn:
+        conn.execute("UPDATE videos SET voiceprint_status = 'ok' WHERE bvid = 'BV1OFFFUSE01' AND page = 1")
     # Already fused (must be skipped!)
     db.save_video_and_subtitles(
         VideoRecord(
@@ -370,12 +372,30 @@ def test_list_and_run_asr_backfill_official_fuse(tmp_path, monkeypatch):
 
     v_ok = db.get_video("BV1OFFFUSE01", 1)
     assert v_ok["subtitle_lan"] == FUSED_SUBTITLE_LAN
+    # Solo stream already had voiceprint_status='ok': speakers inherited via time-overlap -> NO rerun needed!
+    assert v_ok["voiceprint_status"] == "ok"
     with db.session() as conn:
         rows_ok = [dict(r) for r in conn.execute("SELECT content, speaker_name FROM subtitles WHERE bvid='BV1OFFFUSE01' ORDER BY start_sec")]
     texts_ok = [r["content"] for r in rows_ok]
     assert "这是官方独有的补漏句" in texts_ok
     assert "拉姐跳得很好看！" in texts_ok
+    assert next(r["speaker_name"] for r in rows_ok if "拉姐跳得很好看" in r["content"]) == "贝拉"
     assert not any("Green green" in t for t in texts_ok)
+
+    # Multi-speaker overlap check: crossing two speakers flags speakers_ambiguous > 0
+    duo_fused, duo_stats = fuse_qwen3_and_official_subtitles(
+        [{"start_sec": 10.0, "end_sec": 15.0, "content": "嘉然和贝拉一起说话！", "speaker_name": "", "speaker_conf": 0.0}],
+        [
+            {"start_sec": 10.0, "end_sec": 12.5, "content": "嘉然说话", "speaker_name": "嘉然", "speaker_conf": 0.9},
+            {"start_sec": 12.5, "end_sec": 15.0, "content": "贝拉说话", "speaker_name": "贝拉", "speaker_conf": 0.9},
+        ],
+        up_name="嘉然",
+        pub_date="2026-12-17",
+        scene_type="duo",
+    )
+    assert duo_stats.speakers_inherited == 1
+    assert duo_stats.speakers_ambiguous == 1
+    assert duo_fused[0]["speaker_name"] in ("嘉然", "贝拉")
 
     # Safety guard verified: empty ASR kept original official ai-zh intact!
     v_emp = db.get_video("BV1OFFEMPTY3", 1)
