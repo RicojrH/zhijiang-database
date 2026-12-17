@@ -1078,6 +1078,50 @@ body {
   color: var(--ink);
 }
 
+.notice-crawl-row {
+  margin-top: 10px;
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--tag-danger-bg);
+  border: 1px solid var(--tag-danger-border);
+  border-left: 3.5px solid #dc2626;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 9px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+.notice-crawl-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.notice-crawl-text {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.notice-crawl-text strong {
+  color: var(--tag-danger-ink);
+  font-weight: 800;
+}
+
+html[data-theme="dark"] .notice-crawl-row {
+  border-left-color: #f87171;
+}
+
 /* 首页空查询引导面板（不拉取全量字幕，避免卡顿） */
 .landing-board {
   margin-top: 22px;
@@ -2691,11 +2735,29 @@ body.modal-open {
     width: 7px;
     height: 7px;
   }
-  /* 移动端隐藏冗长免责小字（Q&A 中已完整说明），释放首屏空间 */
+  /* 移动端隐藏冗长免责小字（Q&A 中已完整说明），释放首屏空间，保留严禁爬取警示 */
   .strip-caveat-row,
   .scene-strip .scene-caveat,
-  .notice-banner {
+  .notice-tip-row {
     display: none;
+  }
+  .notice-banner {
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+  }
+  .notice-crawl-row {
+    margin-top: 0;
+    padding: 9px 11px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    gap: 5px 7px;
+  }
+  .notice-crawl-tag {
+    font-size: 11px;
+    padding: 1px 7px;
   }
   .scene-chip {
     flex-shrink: 0;
