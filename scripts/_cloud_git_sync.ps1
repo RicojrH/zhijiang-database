@@ -13,8 +13,18 @@
     $PullScript = @"
 set -e
 cd $CloudAppDir
+cp -f config/feedback.json /tmp/zj_feedback_bak.json 2>/dev/null || true
 git checkout -- config/announcements.json 2>/dev/null || true
+git checkout -- config/feedback.json 2>/dev/null || true
 if timeout 15 git pull --ff-only -q origin main >/dev/null 2>&1; then
+    PULL_OK=1
+else
+    PULL_OK=0
+fi
+if [ -f /tmp/zj_feedback_bak.json ]; then
+    mv -f /tmp/zj_feedback_bak.json config/feedback.json
+fi
+if [ "`$PULL_OK" = "1" ]; then
     echo "PULL_OK"
 else
     echo "PULL_FAIL"
