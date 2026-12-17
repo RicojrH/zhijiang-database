@@ -1395,6 +1395,13 @@ function applySubtitleUpdateToDom(subId, data) {
   }
   document.querySelectorAll(`[data-local-subtitle-id="${subId}"]`).forEach(el => {
     el.textContent = data.content;
+    const row = el.closest('tr');
+    const locateBtn = row ? row.querySelector('[data-feedback-locate-bvid]') : null;
+    if (locateBtn) {
+      locateBtn.dataset.feedbackLocateContent = data.content;
+      if (typeof data.start_sec === 'number') locateBtn.dataset.feedbackLocateStart = String(data.start_sec);
+      if (typeof data.end_sec === 'number') locateBtn.dataset.feedbackLocateEnd = String(data.end_sec);
+    }
   });
 }
 
@@ -2553,6 +2560,10 @@ async function loadFeedbackList(page) {
         .filter(s => s !== fbStatus)
         .map(s => `<button class="btn sec" data-feedback-status-id="${it.id}" data-feedback-status="${s}">${FEEDBACK_STATUS_LABELS[s]}</button>`)
         .join('');
+      const isSnapshotOnly = it.subtitle_exists === 0 && Boolean(it.subtitle_content);
+      const subDisplayHtml = it.subtitle_content
+        ? `${esc(it.subtitle_content)}${isSnapshotOnly ? ' <span style="color:#b45309;font-size:11.5px;">（原字幕已替换/删除，当前为快照）</span>' : ''}`
+        : '（字幕条目已删除或不可见）';
       return `
         <tr>
           <td style="white-space:nowrap;">
@@ -2560,7 +2571,7 @@ async function loadFeedbackList(page) {
             <div style="color:var(--muted);font-size:11.5px;">#${it.id}</div>
           </td>
           <td>
-            <div class="feedback-sub-text" data-feedback-feedback-id="${it.id}">${esc(it.subtitle_content || '（字幕条目已删除或不可见）')}</div>
+            <div class="feedback-sub-text" data-feedback-feedback-id="${it.id}">${subDisplayHtml}</div>
             <div class="feedback-sub-meta">
               ${it.up_name ? esc(it.up_name) + '直播间 · ' : ''}${esc(it.pub_date || '')}
               ${it.bvid ? ' · ' + esc(it.bvid) + ' P' + Number(it.page || 1) : ''}
@@ -2833,6 +2844,10 @@ async function loadFeedbackHotspots() {
       const m = Math.floor((startSec % 3600) / 60);
       const s = Math.floor(startSec % 60);
       const hms = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      const isHotSnapshotOnly = it.subtitle_exists === 0 && Boolean(it.subtitle_content);
+      const hotTextHtml = it.subtitle_content
+        ? `${esc(it.subtitle_content)}${isHotSnapshotOnly ? ' <span style="color:#b45309;font-size:11.5px;">（原字幕已替换/删除，当前为快照）</span>' : ''}`
+        : '（字幕条目已删除或不可见）';
       return `
         <div class="feedback-hot-card">
           <div class="feedback-hot-head">
@@ -2842,7 +2857,7 @@ async function loadFeedbackHotspots() {
               <span class="feedback-hot-good"> / ${Number(it.accurate_count || 0)} 次准确</span>
             </span>
           </div>
-          <div class="feedback-hot-text">${esc(it.subtitle_content || '（字幕条目已删除或不可见）')}</div>
+          <div class="feedback-hot-text">${hotTextHtml}</div>
           <div class="feedback-hot-meta">
             ${it.bvid ? esc(it.bvid) + ' P' + Number(it.page || 1) + ' · ' + hms + ' · ' : ''}
             ${it.up_name ? esc(it.up_name) + '直播间 · ' : ''}${esc(it.pub_date || '')}<br />

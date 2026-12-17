@@ -493,3 +493,177 @@ def test_feedback_admin_locates_and_edits_context_inline() -> None:
     assert "feedback-target-line" in html
     assert "openContextSubtitleEdit(${x.id}, this)" in html
     assert "data-local-subtitle-id" in html
+
+
+def test_delta_sync_remaps_feedback_after_subtitle_edit_and_preserves_deleted_snapshot(
+    tmp_path: Path,
+) -> None:
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord
+    from zhijiang_corpus.sync_delta import apply_delta, build_manifest, export_delta
+
+    local_db = CorpusDB(tmp_path / "local.db")
+    cloud_db = CorpusDB(tmp_path / "cloud.db")
+    seed_demo_data(local_db)
+    cloud_db.init_db()
+    init_delta = tmp_path / "delta_init.json.gz"
+    export_delta(local_db, build_manifest(cloud_db), init_delta)
+    apply_delta(cloud_db, init_delta)
+
+    with cloud_db.session() as conn:
+        target = conn.execute(
+            "SELECT id, bvid, page, start_sec, end_sec, content FROM subtitles WHERE is_visible = 1 ORDER BY id LIMIT 1"
+        ).fetchone()
+    assert target is not None
+    old_cloud_id = int(target["id"])
+    bvid = str(target["bvid"])
+    page = int(target["page"])
+    orig_start = float(target["start_sec"])
+    orig_end = float(target["end_sec"])
+    orig_content = str(target["content"])
+
+    cloud_svc = FeedbackService(cloud_db)
+    fb = cloud_svc.submit(
+        subtitle_id=old_cloud_id,
+        search_query="错字测试",
+        is_accurate=0,
+        reason="typo",
+        client_ip="198.51.100.77",
+    )
+
+    # 在本地库定位同一条字幕并修正正文，然后走真实增量同步导出 -> 云端热应用
+    with local_db.session() as conn:
+        local_sub = conn.execute(
+            "SELECT id FROM subtitles WHERE bvid = ? AND page = ? AND start_sec = ? AND end_sec = ?",
+            (bvid, page, orig_start, orig_end),
+        ).fetchone()
+    assert local_sub is not None
+    edited_text = orig_content + "（已人工修正）"
+    local_db.update_subtitle_content(int(local_sub["id"]), edited_text)
+
+    delta_file = tmp_path / "delta_edit.json.gz"
+    exp = export_delta(local_db, build_manifest(cloud_db), delta_file)
+    assert exp["parts_changed"] == 1
+    res = apply_delta(cloud_db, delta_file)
+    assert res["parts_applied"] == 1
+    assert res["feedback_remapped"] == 1
+
+    # 同步后云端字幕生成了新 ID，反馈列表与热点必须自动重映射到新 ID 且展示修正后的新文本
+    listing = cloud_svc.list_feedback(status=0)
+    assert listing["total"] == 1
+    item = listing["items"][0]
+    assert item["id"] == fb["id"]
+    assert item["subtitle_id"] != old_cloud_id
+    assert item["subtitle_exists"] == 1
+    assert item["subtitle_content"] == edited_text
+    assert item["bvid"] == bvid
+    assert item["page"] == page
+
+    hot = cloud_svc.get_hotspots()["items"]
+    assert len(hot) == 1
+    assert hot[0]["subtitle_id"] == item["subtitle_id"]
+    assert hot[0]["subtitle_exists"] == 1
+    assert hot[0]["subtitle_content"] == edited_text
+
+    # 再测试时间轴微调（正文不变、起止时间整体平移 2 秒）后增量同步仍能重映射
+    shifted_start = round(orig_start + 2.0, 2)
+    shifted_end = round(orig_end + 2.0, 2)
+    local_db.update_subtitle_content(
+        int(local_sub["id"]),
+        edited_text,
+        start_sec=shifted_start,
+        end_sec=shifted_end,
+    )
+    delta_shift = tmp_path / "delta_shift.json.gz"
+    export_delta(local_db, build_manifest(cloud_db), delta_shift)
+    res_shift = apply_delta(cloud_db, delta_shift)
+    assert res_shift["feedback_remapped"] == 1
+    item_after_shift = cloud_svc.list_feedback(status=0)["items"][0]
+    assert item_after_shift["subtitle_exists"] == 1
+    assert item_after_shift["start_sec"] == shifted_start
+    assert item_after_shift["subtitle_content"] == edited_text
+
+    # 测试 save_video_and_subtitles(replace_existing=True) 同样保留并重映射反馈关联
+    vid_meta = cloud_db.get_video(bvid, page)
+    assert vid_meta is not None
+    cloud_db.save_video_and_subtitles(
+        VideoRecord(
+            bvid=bvid,
+            page=page,
+            up_name=str(vid_meta["up_name"]),
+            pub_date=str(vid_meta["pub_date"]),
+            title=str(vid_meta["title"]),
+            subtitle_status="ok",
+        ),
+        [
+            SubtitleRow(
+                up_name=str(vid_meta["up_name"]),
+                bvid=bvid,
+                page=page,
+                pub_date=str(vid_meta["pub_date"]),
+                start_sec=shifted_start,
+                end_sec=shifted_end,
+                content="官方字幕覆盖版",
+            )
+        ],
+        replace_existing=True,
+    )
+    item_after_replace = cloud_svc.list_feedback(status=0)["items"][0]
+    assert item_after_replace["subtitle_exists"] == 1
+    assert item_after_replace["subtitle_content"] == "官方字幕覆盖版"
+
+    # 若整分 P 被删除，仍保留反馈快照而非变成空白失联
+    with local_db.session() as conn:
+        conn.execute("DELETE FROM subtitles WHERE bvid = ? AND page = ?", (bvid, page))
+        conn.execute("DELETE FROM videos WHERE bvid = ? AND page = ?", (bvid, page))
+    delta_del = tmp_path / "delta_del.json.gz"
+    export_delta(local_db, build_manifest(cloud_db), delta_del)
+    apply_delta(cloud_db, delta_del)
+    item_after_del = cloud_svc.list_feedback(status=0)["items"][0]
+    assert item_after_del["subtitle_exists"] == 0
+    assert item_after_del["bvid"] == bvid
+    assert item_after_del["subtitle_content"] != ""
+
+
+def test_legacy_subtitle_feedback_table_migrates_and_backfills_snapshots(tmp_path: Path) -> None:
+    db_file = tmp_path / "legacy.db"
+    db = CorpusDB(db_file)
+    seed_demo_data(db)
+
+    with db.session() as conn:
+        sub = conn.execute(
+            "SELECT id, bvid, page, content FROM subtitles WHERE is_visible = 1 ORDER BY id LIMIT 1"
+        ).fetchone()
+        assert sub is not None
+        # 模拟旧版无快照列的 subtitle_feedback 表
+        conn.execute("DROP TABLE subtitle_feedback")
+        conn.execute(
+            """
+            CREATE TABLE subtitle_feedback (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                subtitle_id   INTEGER NOT NULL,
+                search_query  TEXT    NOT NULL DEFAULT '',
+                is_accurate   INTEGER NOT NULL DEFAULT 0,
+                reason        TEXT,
+                client_ip     TEXT    NOT NULL,
+                status        INTEGER NOT NULL DEFAULT 0,
+                created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                updated_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO subtitle_feedback (subtitle_id, search_query, is_accurate, reason, client_ip, status)
+            VALUES (?, '旧库词', 0, 'typo', '198.51.100.88', 0)
+            """,
+            (int(sub["id"]),),
+        )
+
+    # 未显式调 init_db()，直接通过 FeedbackService 读取也应自动无损迁移并回填快照
+    svc = FeedbackService(db)
+    listing = svc.list_feedback(status=0)
+    assert listing["total"] == 1
+    assert listing["items"][0]["bvid"] == sub["bvid"]
+    assert listing["items"][0]["subtitle_content"] == sub["content"]
+    assert listing["items"][0]["subtitle_exists"] == 1
+

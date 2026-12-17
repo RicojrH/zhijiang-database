@@ -23,7 +23,7 @@ from typing import Any, Deque, Dict, Iterable, List, Optional, Tuple
 from fastapi import Request
 
 from .config import PROJECT_ROOT
-from .db import CorpusDB
+from .db import CorpusDB, ensure_subtitle_feedback_schema
 
 FEEDBACK_REASONS: Tuple[str, ...] = (
     "typo",
@@ -375,12 +375,25 @@ class FeedbackService:
         try:
             # BEGIN IMMEDIATE 把“查重 + 插入”串行化，跨线程/多 worker 也不会重复落库。
             conn.execute("BEGIN IMMEDIATE")
-            exists = conn.execute(
-                "SELECT 1 FROM subtitles WHERE id = ? AND is_visible = 1",
+            ensure_subtitle_feedback_schema(conn)
+            sub_row = conn.execute(
+                """
+                SELECT bvid, page, pub_date, start_sec, end_sec, up_name, content
+                  FROM subtitles
+                 WHERE id = ? AND is_visible = 1
+                """,
                 (int(subtitle_id),),
             ).fetchone()
-            if not exists:
+            if not sub_row:
                 raise SubtitleNotFoundError("字幕不存在或当前不可见")
+
+            snap_bvid = str(sub_row["bvid"] or "")
+            snap_page = int(sub_row["page"] or 1)
+            snap_pub_date = str(sub_row["pub_date"] or "")
+            snap_start_sec = round(float(sub_row["start_sec"] or 0.0), 2)
+            snap_end_sec = round(float(sub_row["end_sec"] or 0.0), 2)
+            snap_up_name = str(sub_row["up_name"] or "")
+            snap_content = str(sub_row["content"] or "")
 
             duplicate = conn.execute(
                 """
@@ -405,13 +418,28 @@ class FeedbackService:
                         """
                         UPDATE subtitle_feedback
                            SET search_query = ?, is_accurate = ?, reason = ?,
-                               status = 0, updated_at = ?
+                               status = 0,
+                               bvid = CASE WHEN bvid = '' THEN ? ELSE bvid END,
+                               page = CASE WHEN bvid = '' THEN ? ELSE page END,
+                               pub_date = CASE WHEN pub_date = '' THEN ? ELSE pub_date END,
+                               start_sec = CASE WHEN bvid = '' THEN ? ELSE start_sec END,
+                               end_sec = CASE WHEN bvid = '' THEN ? ELSE end_sec END,
+                               up_name = CASE WHEN up_name = '' THEN ? ELSE up_name END,
+                               subtitle_content = CASE WHEN subtitle_content = '' THEN ? ELSE subtitle_content END,
+                               updated_at = ?
                          WHERE id = ?
                         """,
                         (
                             cleaned_query,
                             accurate,
                             normalized_reason,
+                            snap_bvid,
+                            snap_page,
+                            snap_pub_date,
+                            snap_start_sec,
+                            snap_end_sec,
+                            snap_up_name,
+                            snap_content,
                             now_iso,
                             int(duplicate["id"]),
                         ),
@@ -420,10 +448,29 @@ class FeedbackService:
                     conn.execute(
                         """
                         UPDATE subtitle_feedback
-                           SET search_query = ?, updated_at = ?
+                           SET search_query = ?,
+                               bvid = CASE WHEN bvid = '' THEN ? ELSE bvid END,
+                               page = CASE WHEN bvid = '' THEN ? ELSE page END,
+                               pub_date = CASE WHEN pub_date = '' THEN ? ELSE pub_date END,
+                               start_sec = CASE WHEN bvid = '' THEN ? ELSE start_sec END,
+                               end_sec = CASE WHEN bvid = '' THEN ? ELSE end_sec END,
+                               up_name = CASE WHEN up_name = '' THEN ? ELSE up_name END,
+                               subtitle_content = CASE WHEN subtitle_content = '' THEN ? ELSE subtitle_content END,
+                               updated_at = ?
                          WHERE id = ?
                         """,
-                        (cleaned_query, now_iso, int(duplicate["id"])),
+                        (
+                            cleaned_query,
+                            snap_bvid,
+                            snap_page,
+                            snap_pub_date,
+                            snap_start_sec,
+                            snap_end_sec,
+                            snap_up_name,
+                            snap_content,
+                            now_iso,
+                            int(duplicate["id"]),
+                        ),
                     )
                 conn.commit()
                 return {
@@ -437,8 +484,10 @@ class FeedbackService:
                 """
                 INSERT INTO subtitle_feedback (
                     subtitle_id, search_query, is_accurate, reason,
-                    client_ip, status, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+                    client_ip, status,
+                    bvid, page, pub_date, start_sec, end_sec, up_name, subtitle_content,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     int(subtitle_id),
@@ -446,6 +495,13 @@ class FeedbackService:
                     accurate,
                     normalized_reason,
                     client_ip,
+                    snap_bvid,
+                    snap_page,
+                    snap_pub_date,
+                    snap_start_sec,
+                    snap_end_sec,
+                    snap_up_name,
+                    snap_content,
                     now_iso,
                     now_iso,
                 ),
@@ -483,6 +539,7 @@ class FeedbackService:
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
         with self.db.session() as conn:
+            ensure_subtitle_feedback_schema(conn)
             total = int(
                 conn.execute(
                     f"SELECT COUNT(*) FROM subtitle_feedback f {where_sql}",
@@ -491,13 +548,16 @@ class FeedbackService:
             )
             rows = conn.execute(
                 f"""
-                SELECT f.*,
-                       COALESCE(s.content, '') AS subtitle_content,
-                       COALESCE(s.bvid, '') AS bvid,
-                       COALESCE(s.page, 1) AS page,
-                       COALESCE(s.pub_date, '') AS pub_date,
-                       COALESCE(s.start_sec, 0) AS start_sec,
-                       COALESCE(s.up_name, '') AS up_name
+                SELECT f.id, f.subtitle_id, f.search_query, f.is_accurate, f.reason,
+                       f.client_ip, f.status, f.created_at, f.updated_at,
+                       CASE WHEN s.id IS NOT NULL THEN 1 ELSE 0 END AS subtitle_exists,
+                       COALESCE(NULLIF(s.content, ''), f.subtitle_content, '') AS subtitle_content,
+                       COALESCE(NULLIF(s.bvid, ''), f.bvid, '') AS bvid,
+                       CASE WHEN s.id IS NOT NULL THEN s.page ELSE f.page END AS page,
+                       COALESCE(NULLIF(s.pub_date, ''), f.pub_date, '') AS pub_date,
+                       CASE WHEN s.id IS NOT NULL THEN s.start_sec ELSE f.start_sec END AS start_sec,
+                       CASE WHEN s.id IS NOT NULL THEN s.end_sec ELSE f.end_sec END AS end_sec,
+                       COALESCE(NULLIF(s.up_name, ''), f.up_name, '') AS up_name
                   FROM subtitle_feedback f
                   LEFT JOIN subtitles s ON s.id = f.subtitle_id
                   {where_sql}
@@ -548,6 +608,7 @@ class FeedbackService:
     def get_hotspots(self, *, limit: int = 50) -> Dict[str, Any]:
         safe_limit = max(1, min(200, int(limit)))
         with self.db.session() as conn:
+            ensure_subtitle_feedback_schema(conn)
             rows = conn.execute(
                 """
                 SELECT f.subtitle_id,
@@ -558,12 +619,14 @@ class FeedbackService:
                        COUNT(DISTINCT CASE WHEN f.is_accurate = 1 THEN f.client_ip END) AS accurate_reporter_count,
                        MAX(CASE WHEN f.is_accurate = 0 THEN f.created_at END) AS last_reported_at,
                        GROUP_CONCAT(DISTINCT CASE WHEN f.is_accurate = 0 THEN f.reason END) AS reasons_csv,
-                       COALESCE(MAX(s.content), '') AS subtitle_content,
-                       COALESCE(MAX(s.bvid), '') AS bvid,
-                       COALESCE(MAX(s.page), 1) AS page,
-                       COALESCE(MAX(s.pub_date), '') AS pub_date,
-                       COALESCE(MAX(s.start_sec), 0) AS start_sec,
-                       COALESCE(MAX(s.up_name), '') AS up_name,
+                       MAX(CASE WHEN s.id IS NOT NULL THEN 1 ELSE 0 END) AS subtitle_exists,
+                       COALESCE(NULLIF(MAX(s.content), ''), MAX(f.subtitle_content), '') AS subtitle_content,
+                       COALESCE(NULLIF(MAX(s.bvid), ''), MAX(f.bvid), '') AS bvid,
+                       COALESCE(MAX(s.page), MAX(f.page), 1) AS page,
+                       COALESCE(NULLIF(MAX(s.pub_date), ''), MAX(f.pub_date), '') AS pub_date,
+                       COALESCE(MAX(s.start_sec), MAX(f.start_sec), 0) AS start_sec,
+                       COALESCE(MAX(s.end_sec), MAX(f.end_sec), 0) AS end_sec,
+                       COALESCE(NULLIF(MAX(s.up_name), ''), MAX(f.up_name), '') AS up_name,
                        (
                            SELECT f2.search_query
                              FROM subtitle_feedback f2

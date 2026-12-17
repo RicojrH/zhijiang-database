@@ -127,17 +127,24 @@ CREATE INDEX IF NOT EXISTS idx_ingest_logs_bvid
 
 -- 5. 公网字幕反馈（只允许预设点击，不接受自由文本内容）
 CREATE TABLE IF NOT EXISTS subtitle_feedback (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    subtitle_id   INTEGER NOT NULL,
-    search_query  TEXT    NOT NULL DEFAULT '',
-    is_accurate   INTEGER NOT NULL DEFAULT 0 CHECK (is_accurate IN (0, 1)),
-    reason        TEXT             CHECK (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    subtitle_id      INTEGER NOT NULL,
+    search_query     TEXT    NOT NULL DEFAULT '',
+    is_accurate      INTEGER NOT NULL DEFAULT 0 CHECK (is_accurate IN (0, 1)),
+    reason           TEXT             CHECK (
         reason IS NULL OR reason IN ('typo', 'timeline', 'wrong_video', 'missing_text', 'other')
     ),
-    client_ip     TEXT    NOT NULL,
-    status        INTEGER NOT NULL DEFAULT 0 CHECK (status IN (0, 1, 2)),
-    created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    updated_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    client_ip        TEXT    NOT NULL,
+    status           INTEGER NOT NULL DEFAULT 0 CHECK (status IN (0, 1, 2)),
+    bvid             TEXT    NOT NULL DEFAULT '',
+    page             INTEGER NOT NULL DEFAULT 1,
+    pub_date         TEXT    NOT NULL DEFAULT '',
+    start_sec        REAL    NOT NULL DEFAULT 0.0,
+    end_sec          REAL    NOT NULL DEFAULT 0.0,
+    up_name          TEXT    NOT NULL DEFAULT '',
+    subtitle_content TEXT    NOT NULL DEFAULT '',
+    created_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    updated_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_status
@@ -148,3 +155,6 @@ CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_subtitle
 
 CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_ip_time
     ON subtitle_feedback (client_ip, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_bvid_page
+    ON subtitle_feedback (bvid, page);

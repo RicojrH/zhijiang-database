@@ -18,6 +18,280 @@ SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
 _BVID_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])(BV[0-9A-Za-z]{8,14})(?![0-9A-Za-z])", re.IGNORECASE)
 _SUBTITLE_INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\x00-\x08\x0b\x0c\x0e-\x1f]")
 _SUBTITLE_MULTISPACE_RE = re.compile(r"\s+")
+_FEEDBACK_COMPARE_STRIP_RE = re.compile(r"""[，。！？、,.!?;；:：'"“”‘’（）()【】\[\]\s]""")
+
+_FEEDBACK_SNAPSHOT_COLUMNS: Tuple[Tuple[str, str], ...] = (
+    ("bvid", "TEXT NOT NULL DEFAULT ''"),
+    ("page", "INTEGER NOT NULL DEFAULT 1"),
+    ("pub_date", "TEXT NOT NULL DEFAULT ''"),
+    ("start_sec", "REAL NOT NULL DEFAULT 0.0"),
+    ("end_sec", "REAL NOT NULL DEFAULT 0.0"),
+    ("up_name", "TEXT NOT NULL DEFAULT ''"),
+    ("subtitle_content", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+def _normalize_feedback_text(raw: Any) -> str:
+    return _FEEDBACK_COMPARE_STRIP_RE.sub("", str(raw or "").lower())
+
+
+def ensure_subtitle_feedback_schema(conn: sqlite3.Connection) -> bool:
+    """无损迁移 subtitle_feedback 快照字段，并对存量仍关联有效字幕的记录自动回填."""
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'subtitle_feedback'"
+    ).fetchone()
+    if not exists:
+        return False
+
+    f_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(subtitle_feedback)").fetchall()}
+    added_any = False
+    for col_name, col_ddl in _FEEDBACK_SNAPSHOT_COLUMNS:
+        if col_name not in f_cols:
+            conn.execute(f"ALTER TABLE subtitle_feedback ADD COLUMN {col_name} {col_ddl}")
+            added_any = True
+
+    if added_any:
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_bvid_page ON subtitle_feedback (bvid, page)"
+        )
+        conn.execute(
+            """
+            UPDATE subtitle_feedback
+               SET bvid = COALESCE((SELECT s.bvid FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id), ''),
+                   page = COALESCE((SELECT s.page FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id), 1),
+                   pub_date = COALESCE((SELECT s.pub_date FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id), ''),
+                   start_sec = COALESCE((SELECT s.start_sec FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id), 0.0),
+                   end_sec = COALESCE((SELECT s.end_sec FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id), 0.0),
+                   up_name = COALESCE((SELECT s.up_name FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id), ''),
+                   subtitle_content = COALESCE((SELECT s.content FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id), '')
+             WHERE bvid = ''
+               AND EXISTS (SELECT 1 FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id)
+            """
+        )
+    return True
+
+
+def capture_part_feedback_refs(
+    conn: sqlite3.Connection,
+    bvid: str,
+    page: int,
+) -> List[Dict[str, Any]]:
+    """在删除/重建分 P 字幕前，捕获所有指向该分 P 的反馈记录（含已关联和同分 P 失联快照）."""
+    if not ensure_subtitle_feedback_schema(conn):
+        return []
+    rows = conn.execute(
+        """
+        SELECT f.id AS feedback_id,
+               f.subtitle_id AS old_subtitle_id,
+               COALESCE(NULLIF(s.bvid, ''), f.bvid, '') AS bvid,
+               CASE WHEN s.id IS NOT NULL THEN s.page ELSE f.page END AS page,
+               COALESCE(NULLIF(s.pub_date, ''), f.pub_date, '') AS pub_date,
+               CASE WHEN s.id IS NOT NULL THEN s.start_sec ELSE f.start_sec END AS start_sec,
+               CASE WHEN s.id IS NOT NULL THEN s.end_sec ELSE f.end_sec END AS end_sec,
+               COALESCE(NULLIF(s.up_name, ''), f.up_name, '') AS up_name,
+               COALESCE(NULLIF(s.content, ''), f.subtitle_content, '') AS content
+          FROM subtitle_feedback f
+          LEFT JOIN subtitles s ON s.id = f.subtitle_id
+         WHERE (s.bvid = ? AND s.page = ?)
+            OR (s.id IS NULL AND f.bvid = ? AND f.page = ?)
+        """,
+        (bvid, int(page), bvid, int(page)),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def preserve_part_feedback_snapshots(
+    conn: sqlite3.Connection,
+    bvid: str,
+    page: int,
+) -> int:
+    """在整分 P 删除前，把仍指向该分 P 字幕的反馈快照落盘，避免彻底丢失原字幕与 BV 信息."""
+    refs = capture_part_feedback_refs(conn, bvid, page)
+    if not refs:
+        return 0
+    for ref in refs:
+        conn.execute(
+            """
+            UPDATE subtitle_feedback
+               SET bvid = CASE WHEN bvid = '' THEN ? ELSE bvid END,
+                   page = CASE WHEN bvid = '' THEN ? ELSE page END,
+                   pub_date = CASE WHEN pub_date = '' THEN ? ELSE pub_date END,
+                   start_sec = CASE WHEN bvid = '' THEN ? ELSE start_sec END,
+                   end_sec = CASE WHEN bvid = '' THEN ? ELSE end_sec END,
+                   up_name = CASE WHEN up_name = '' THEN ? ELSE up_name END,
+                   subtitle_content = CASE WHEN subtitle_content = '' THEN ? ELSE subtitle_content END
+             WHERE id = ?
+            """,
+            (
+                str(ref.get("bvid") or bvid),
+                int(ref.get("page") or page),
+                str(ref.get("pub_date") or ""),
+                round(float(ref.get("start_sec") or 0.0), 2),
+                round(float(ref.get("end_sec") or 0.0), 2),
+                str(ref.get("up_name") or ""),
+                str(ref.get("content") or ""),
+                int(ref["feedback_id"]),
+            ),
+        )
+    return len(refs)
+
+
+def _pick_remapped_subtitle(
+    ref: Dict[str, Any],
+    candidates: Sequence[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    if not candidates:
+        return None
+
+    old_start = round(float(ref.get("start_sec") or 0.0), 2)
+    old_end = round(float(ref.get("end_sec") or old_start), 2)
+    old_norm = _normalize_feedback_text(ref.get("content"))
+
+    # 1. 起止时间完全一致（人工修改错别字 / 文本纠错最常见场景）
+    exact_span = [
+        c
+        for c in candidates
+        if abs(float(c["start_sec"]) - old_start) <= 0.02
+        and abs(float(c["end_sec"]) - old_end) <= 0.02
+    ]
+    if exact_span:
+        if len(exact_span) == 1 or not old_norm:
+            return exact_span[0]
+        return min(
+            exact_span,
+            key=lambda c: (
+                0 if _normalize_feedback_text(c["content"]) == old_norm else 1,
+                int(c["id"]),
+            ),
+        )
+
+    # 2. 起始或结束秒数一致（微调单侧时间边界）
+    edge_match = [
+        c
+        for c in candidates
+        if abs(float(c["start_sec"]) - old_start) <= 0.05
+        or (old_end > 0.0 and abs(float(c["end_sec"]) - old_end) <= 0.05)
+    ]
+    if edge_match:
+        return min(
+            edge_match,
+            key=lambda c: (
+                0 if (old_norm and _normalize_feedback_text(c["content"]) == old_norm) else 1,
+                abs(float(c["start_sec"]) - old_start) + abs(float(c["end_sec"]) - old_end),
+                int(c["id"]),
+            ),
+        )
+
+    # 3. 文本一致且位置邻近（纯时间轴整体校准场景）
+    if old_norm:
+        same_text = [
+            c
+            for c in candidates
+            if _normalize_feedback_text(c["content"]) == old_norm
+            and abs(float(c["start_sec"]) - old_start) <= 15.0
+        ]
+        if same_text:
+            return min(
+                same_text,
+                key=lambda c: (abs(float(c["start_sec"]) - old_start), int(c["id"])),
+            )
+
+    # 4. 时间区间重叠最大，或起始秒数距离在 5 秒以内（同时修改文本与时间，或重新跑 ASR/官方字幕覆盖）
+    overlaps = []
+    for c in candidates:
+        ov = min(float(c["end_sec"]), old_end) - max(float(c["start_sec"]), old_start)
+        if ov > 0.0:
+            overlaps.append((ov, abs(float(c["start_sec"]) - old_start), c))
+    if overlaps:
+        overlaps.sort(key=lambda item: (-item[0], item[1], int(item[2]["id"])))
+        return overlaps[0][2]
+
+    nearest = min(
+        candidates,
+        key=lambda c: (abs(float(c["start_sec"]) - old_start), int(c["id"])),
+    )
+    if abs(float(nearest["start_sec"]) - old_start) <= 5.0:
+        return nearest
+    return None
+
+
+def remap_part_feedback_refs(
+    conn: sqlite3.Connection,
+    bvid: str,
+    page: int,
+    refs: Sequence[Dict[str, Any]],
+) -> int:
+    """在分 P 字幕重建完成后，将原反馈记录自动重映射到新生成的 subtitle_id，并补齐快照."""
+    if not refs:
+        return 0
+    new_rows = [
+        dict(r)
+        for r in conn.execute(
+            """
+            SELECT id, bvid, page, pub_date, start_sec, end_sec, up_name, content
+              FROM subtitles
+             WHERE bvid = ? AND page = ?
+             ORDER BY start_sec ASC, id ASC
+            """,
+            (bvid, int(page)),
+        ).fetchall()
+    ]
+    remapped = 0
+    for ref in refs:
+        fid = int(ref["feedback_id"])
+        matched = _pick_remapped_subtitle(ref, new_rows)
+        if matched is not None:
+            conn.execute(
+                """
+                UPDATE subtitle_feedback
+                   SET subtitle_id = ?,
+                       bvid = ?,
+                       page = ?,
+                       pub_date = COALESCE(NULLIF(?, ''), pub_date),
+                       start_sec = ?,
+                       end_sec = ?,
+                       up_name = COALESCE(NULLIF(?, ''), up_name),
+                       subtitle_content = CASE WHEN subtitle_content = '' THEN ? ELSE subtitle_content END
+                 WHERE id = ?
+                """,
+                (
+                    int(matched["id"]),
+                    str(matched["bvid"] or bvid),
+                    int(matched["page"] or page),
+                    str(matched["pub_date"] or ref.get("pub_date") or ""),
+                    round(float(matched["start_sec"]), 2),
+                    round(float(matched["end_sec"]), 2),
+                    str(matched["up_name"] or ref.get("up_name") or ""),
+                    str(ref.get("content") or matched["content"] or ""),
+                    fid,
+                ),
+            )
+            remapped += 1
+        else:
+            conn.execute(
+                """
+                UPDATE subtitle_feedback
+                   SET bvid = CASE WHEN bvid = '' THEN ? ELSE bvid END,
+                       page = CASE WHEN bvid = '' THEN ? ELSE page END,
+                       pub_date = CASE WHEN pub_date = '' THEN ? ELSE pub_date END,
+                       start_sec = CASE WHEN bvid = '' THEN ? ELSE start_sec END,
+                       end_sec = CASE WHEN bvid = '' THEN ? ELSE end_sec END,
+                       up_name = CASE WHEN up_name = '' THEN ? ELSE up_name END,
+                       subtitle_content = CASE WHEN subtitle_content = '' THEN ? ELSE subtitle_content END
+                 WHERE id = ?
+                """,
+                (
+                    str(ref.get("bvid") or bvid),
+                    int(ref.get("page") or page),
+                    str(ref.get("pub_date") or ""),
+                    round(float(ref.get("start_sec") or 0.0), 2),
+                    round(float(ref.get("end_sec") or 0.0), 2),
+                    str(ref.get("up_name") or ""),
+                    str(ref.get("content") or ""),
+                    fid,
+                ),
+            )
+    return remapped
 
 
 def _extract_single_bvid(raw: str) -> str:
@@ -150,6 +424,7 @@ class CorpusDB:
                 conn.execute("ALTER TABLE subtitles ADD COLUMN speaker_name TEXT NOT NULL DEFAULT ''")
             if "speaker_conf" not in s_cols:
                 conn.execute("ALTER TABLE subtitles ADD COLUMN speaker_conf REAL NOT NULL DEFAULT 0.0")
+            ensure_subtitle_feedback_schema(conn)
 
     def get_video(self, bvid: str, page: int = 1) -> Optional[Dict[str, Any]]:
         with self.session() as conn:
@@ -320,7 +595,9 @@ class CorpusDB:
                     effective_scene = existing["scene_type"]
                 effective_visible = existing["is_visible"]
 
+            feedback_refs: List[Dict[str, Any]] = []
             if replace_existing:
+                feedback_refs = capture_part_feedback_refs(conn, video.bvid, video.page)
                 conn.execute(
                     "DELETE FROM subtitles WHERE bvid = ? AND page = ?",
                     (video.bvid, video.page),
@@ -366,6 +643,9 @@ class CorpusDB:
                 """,
                 rows_to_insert,
             )
+
+            if feedback_refs:
+                remap_part_feedback_refs(conn, video.bvid, video.page, feedback_refs)
 
             total_in_db = int(
                 conn.execute(

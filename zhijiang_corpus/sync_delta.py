@@ -10,7 +10,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .db import CorpusDB
+from .db import (
+    CorpusDB,
+    capture_part_feedback_refs,
+    preserve_part_feedback_snapshots,
+    remap_part_feedback_refs,
+)
 from .tokenizer import tokenize_for_fts
 
 VIDEO_COLS = (
@@ -230,6 +235,7 @@ def apply_delta(
     subtitles_inserted = 0
     parts_deleted = 0
     subtitles_deleted = 0
+    feedback_remapped = 0
 
     if parts or deleted_parts:
         placeholders = ", ".join("?" for _ in VIDEO_COLS)
@@ -252,6 +258,7 @@ def apply_delta(
                 d_page = int(d_item[1])
                 if not d_bvid:
                     continue
+                preserve_part_feedback_snapshots(conn, d_bvid, d_page)
                 sc = conn.execute(
                     "DELETE FROM subtitles WHERE bvid = ? AND page = ?",
                     (d_bvid, d_page),
@@ -275,6 +282,9 @@ def apply_delta(
                 pub_date = str(v["pub_date"])
                 subs = item.get("subtitles") or []
 
+                # 先捕获关联到该分 P 的反馈记录，删旧重建字幕后自动将 subtitle_id 重映射到新行，
+                # 避免人工纠错或重跑字幕增量上云后反馈页显示“字幕条目已删除或不可见”。
+                fb_refs = capture_part_feedback_refs(conn, bvid, page)
                 # 先删旧字幕（trg_subtitles_ad 自动清理旧 FTS5 条目），再批量写入新字幕（trg_subtitles_ai 自动建索引）
                 conn.execute(
                     "DELETE FROM subtitles WHERE bvid = ? AND page = ?",
@@ -318,6 +328,9 @@ def apply_delta(
                 else:
                     actual_count = 0
 
+                if fb_refs:
+                    feedback_remapped += remap_part_feedback_refs(conn, bvid, page, fb_refs)
+
                 v["line_count"] = actual_count
                 if "voiceprint_status" not in v or v["voiceprint_status"] is None:
                     v["voiceprint_status"] = ""
@@ -345,6 +358,7 @@ def apply_delta(
         "parts_deleted": parts_deleted,
         "subtitles_inserted": subtitles_inserted,
         "subtitles_deleted": subtitles_deleted,
+        "feedback_remapped": feedback_remapped,
         "live_stats": {
             "subtitles_total": st["subtitles_total"],
             "video_parts_ok": st["video_parts_ok"],
