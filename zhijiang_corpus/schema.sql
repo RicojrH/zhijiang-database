@@ -155,6 +155,3 @@ CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_subtitle
 
 CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_ip_time
     ON subtitle_feedback (client_ip, created_at DESC);
-
-CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_bvid_page
-    ON subtitle_feedback (bvid, page);

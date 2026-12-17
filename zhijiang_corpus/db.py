@@ -52,9 +52,6 @@ def ensure_subtitle_feedback_schema(conn: sqlite3.Connection) -> bool:
 
     if added_any:
         conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_bvid_page ON subtitle_feedback (bvid, page)"
-        )
-        conn.execute(
             """
             UPDATE subtitle_feedback
                SET bvid = COALESCE((SELECT s.bvid FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id), ''),
@@ -68,6 +65,9 @@ def ensure_subtitle_feedback_schema(conn: sqlite3.Connection) -> bool:
                AND EXISTS (SELECT 1 FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id)
             """
         )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_bvid_page ON subtitle_feedback (bvid, page)"
+    )
     return True
 
 

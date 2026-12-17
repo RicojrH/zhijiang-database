@@ -659,6 +659,8 @@ def test_legacy_subtitle_feedback_table_migrates_and_backfills_snapshots(tmp_pat
             (int(sub["id"]),),
         )
 
+    # 显式调 init_db()（模拟老库启动服务）也绝不能因 schema.sql 索引顺序报错
+    db.init_db()
     # 未显式调 init_db()，直接通过 FeedbackService 读取也应自动无损迁移并回填快照
     svc = FeedbackService(db)
     listing = svc.list_feedback(status=0)
