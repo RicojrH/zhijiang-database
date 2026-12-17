@@ -132,8 +132,10 @@ _HALLUCINATION_SUBSTRINGS = (
 _NON_ALNUM_CJK_RE = re.compile(r"[^0-9a-z\u4e00-\u9fff]+")
 _CONTEXT_TERM_SPLIT_RE = re.compile(r"[、，,;；:：\s]+")
 
-_REPEAT_CHAR_RE = re.compile(r"(.)\1{5,}")
-_REPEAT_PHRASE_RE = re.compile(r"(.{2,6}?)\1{4,}")
+_REPEAT_CHAR_RE = re.compile(r"(.)\1{13,}")
+_REPEAT_PHRASE_RE = re.compile(r"(.{2,6}?)\1{7,}")
+_EXTREME_REPEAT_CHAR_RE = re.compile(r"(.)\1{23,}")
+_EXTREME_REPEAT_PHRASE_RE = re.compile(r"(.{2,6}?)\1{13,}")
 _HARD_PUNCT_END = ("。", "！", "？", "!", "?")
 _SOFT_PUNCT_END = ("，", ",", "、", "；", ";", "：", ":", "…")
 _CLOSING_PUNCT_CHARS = frozenset("”’）》」』】])")
@@ -415,11 +417,29 @@ def convert_to_16k_wav(
     return output_wav
 
 
+def _is_repetition_hallucination(text: str) -> bool:
+    """判定是否为 ASR 解码器陷入死循环的复读幻觉，避免误杀直播口语正常叠词（如“别别别别别别”“讨厌讨厌讨厌讨厌讨厌”）."""
+    raw = str(text or "")
+    if not raw:
+        return False
+    if _EXTREME_REPEAT_CHAR_RE.search(raw) or _EXTREME_REPEAT_PHRASE_RE.search(raw):
+        return True
+    norm_t = _NON_ALNUM_CJK_RE.sub("", raw.lower())
+    if not norm_t:
+        return False
+    total_len = len(norm_t)
+    for pat in (_REPEAT_CHAR_RE, _REPEAT_PHRASE_RE):
+        for m in pat.finditer(norm_t):
+            if (m.end() - m.start()) / total_len >= 0.60:
+                return True
+    return False
+
+
 def _is_whisper_hallucination(text: str) -> bool:
     for bad in _HALLUCINATION_SUBSTRINGS:
         if bad.lower() in text.lower():
             return True
-    if _REPEAT_CHAR_RE.search(text) or _REPEAT_PHRASE_RE.search(text):
+    if _is_repetition_hallucination(text):
         return True
     return False
 

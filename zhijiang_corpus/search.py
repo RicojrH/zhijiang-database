@@ -66,10 +66,20 @@ def format_sec_hms(sec: float) -> str:
 
 
 def classify_subtitle_asr(source: str, subtitle_lan: str) -> Dict[str, Any]:
-    """判定字幕数据来源（B站官方AI字幕 / Qwen3 v2 精修ASR / 修复前旧版Qwen3 ASR / 旧Whisper ASR）及对应展示文案."""
+    """判定字幕数据来源（融合精修 / B站官方AI字幕 / Qwen3 v2 精修ASR / 修复前旧版Qwen3 ASR / 旧Whisper ASR）及对应展示文案."""
     src = str(source or "").strip().lower()
     lan = str(subtitle_lan or "").strip().lower()
 
+    if lan.startswith("fused-") or src == "fused_qwen3_official":
+        return {
+            "is_asr": False,
+            "asr_tier": "",
+            "asr_label": "",
+            "asr_engine": "Qwen3-ASR v2 + ai-zh",
+            "asr_notice": "",
+            "source_label": "源：Qwen3 + 官方融合字幕",
+            "source_tip": "本场次字幕由 Qwen3-ASR v2 口语主轨与 B 站官方 AI 字幕（补漏段与中文演唱）融合精修而成",
+        }
     if lan.startswith("asr-qwen3-v2-"):
         notice = "本场次暂缺 B 站官方字幕，当前由本地 ASR（自动语音识别 · Qwen3 v2 精修版）技术补录，可能仍存在少量口语误差，建议结合原片核对（若后续 B 站生成官方字幕将自动覆盖）"
         return {
