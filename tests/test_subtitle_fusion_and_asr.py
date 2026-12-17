@@ -34,8 +34,15 @@ def test_repetition_hallucination_preserves_normal_streamer_speech():
 def test_classify_fused_subtitle_source():
     meta = classify_subtitle_asr(FUSED_SUBTITLE_SOURCE, FUSED_SUBTITLE_LAN)
     assert meta["is_asr"] is False
+    assert meta["asr_tier"] == "fused"
     assert "融合" in meta["source_label"]
     assert "Qwen3" in meta["source_label"]
+
+    q2 = classify_subtitle_asr("asr_qwen3", "asr-qwen3-v2-1.7b")
+    assert q2["is_asr"] is True
+    assert q2["asr_tier"] == "new"
+    assert "自动融合" in q2["asr_notice"]
+    assert "自动覆盖" not in q2["asr_notice"]
 
 
 def test_fuse_qwen3_and_official_complementary_merge():
@@ -374,4 +381,43 @@ def test_list_and_run_asr_backfill_official_fuse(tmp_path, monkeypatch):
     v_emp = db.get_video("BV1OFFEMPTY3", 1)
     assert v_emp["subtitle_lan"] == "ai-zh"
     assert v_emp["line_count"] == 1
+
+
+def test_fusion_preserves_interlude_speech_and_stronger_qwen_singing():
+    # Two singing clusters separated by 7s of spoken chat -> spoken chat must stay on Qwen3!
+    qwen = [
+        {"start_sec": 100.0, "end_sec": 103.0, "content": "哼唱片段", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        {"start_sec": 113.0, "end_sec": 119.0, "content": "中间跟嘉心糖聊两句，然部长太帅了！", "speaker_name": "嘉然", "speaker_conf": 0.95},
+        # In 200-230s, Qwen3 captures MORE Chinese lyrics than Official -> Qwen3 should NOT be downgraded
+        {"start_sec": 200.0, "end_sec": 210.0, "content": "微笑再美再甜，不是你的都不特别，眼泪再苦再咸，有你安慰又是晴天。", "speaker_name": "嘉然", "speaker_conf": 0.9},
+        {"start_sec": 210.5, "end_sec": 220.0, "content": "靠得再近再贴，少了拥抱就算太远，全世界只对你有感觉。", "speaker_name": "嘉然", "speaker_conf": 0.9},
+    ]
+    official = [
+        # Verse 1 (100-112s): Official much fuller than Qwen3 -> Official overrides
+        {"start_sec": 100.0, "end_sec": 104.0, "content": "♪ 第一段完整中文歌词在这里 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        {"start_sec": 104.0, "end_sec": 108.0, "content": "♪ 接着唱第二句中文歌词 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        {"start_sec": 108.0, "end_sec": 112.0, "content": "♪ 第三句中文歌词收尾 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        # Spoken interlude (112.5-119s) with typo
+        {"start_sec": 112.5, "end_sec": 115.5, "content": "中间跟嘉心糖聊两句", "speaker_name": "嘉然", "speaker_conf": 0.9},
+        {"start_sec": 115.5, "end_sec": 119.0, "content": "任部长太帅了", "speaker_name": "嘉然", "speaker_conf": 0.9},
+        # Verse 2 (119.5-131s): Official much fuller than Qwen3 -> Official overrides
+        {"start_sec": 119.5, "end_sec": 123.5, "content": "♪ 第二段完整中文歌词开始 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        {"start_sec": 123.5, "end_sec": 127.5, "content": "♪ 第二段副歌继续演唱 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        {"start_sec": 127.5, "end_sec": 131.5, "content": "♪ 第二段最后一句歌词 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        # 200-220s: Official has 10 choppy fragments with FEWER total CJK chars than Qwen3
+        *[{"start_sec": 200.0 + i * 2.0, "end_sec": 202.0 + i * 2.0, "content": f"♪ 碎片{i}词 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8} for i in range(10)],
+    ]
+
+    fused, _stats = fuse_qwen3_and_official_subtitles(qwen, official, up_name="嘉然", pub_date="2026-12-17")
+    texts = [r["content"] for r in fused]
+
+    assert "♪ 第一段完整中文歌词在这里 ♪" in texts
+    assert "♪ 第二段完整中文歌词开始 ♪" in texts
+    # Spoken interlude preserved from Qwen3 (not overwritten with Official's typo)
+    assert "中间跟嘉心糖聊两句，然部长太帅了！" in texts
+    assert not any("任部长" in t for t in texts)
+    # Stronger Qwen3 singing at 200-220s NOT downgraded by choppy 10-line Official fragments
+    assert any("微笑再美再甜" in t for t in texts)
+    assert not any("碎片0词" in t for t in texts)
+
 

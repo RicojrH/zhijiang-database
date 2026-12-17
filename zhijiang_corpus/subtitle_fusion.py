@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import re
 from dataclasses import dataclass
@@ -83,14 +84,26 @@ def fuse_qwen3_and_official_subtitles(
         stats.output_total = len(out)
         return out, stats
 
-    # 1. 对官方字幕中的 ♪ 音乐行按 <= 15s 间隔聚类，区分“真实中文演唱”与“BGM 乱码幻觉”
+    # 1. 对官方字幕中的 ♪ 音乐行按 <= 8s 且中间无连续口语插话聚类，区分“真实中文演唱”与“BGM 乱码幻觉”
     music_idxs = [i for i, s in enumerate(o_list) if "♪" in str(s.get("content") or "")]
     m_clusters: List[List[int]] = []
     for i in music_idxs:
-        if m_clusters and float(o_list[i]["start_sec"]) - float(o_list[m_clusters[-1][-1]]["end_sec"]) <= 15.0:
-            m_clusters[-1].append(i)
-        else:
-            m_clusters.append([i])
+        if m_clusters:
+            prev_i = m_clusters[-1][-1]
+            gap_sec = float(o_list[i]["start_sec"]) - float(o_list[prev_i]["end_sec"])
+            # 若两条 ♪ 之间存在 >= 2 条非音乐口语插话且总时长 >= 5s，或间隔 > 8s，拆开避免吞掉歌间聊天
+            interlude_lines = [
+                o_list[k]
+                for k in range(prev_i + 1, i)
+                if "♪" not in str(o_list[k].get("content") or "")
+            ]
+            interlude_dur = sum(
+                max(0.0, float(x["end_sec"]) - float(x["start_sec"])) for x in interlude_lines
+            )
+            if gap_sec <= 8.0 and not (len(interlude_lines) >= 2 and interlude_dur >= 5.0):
+                m_clusters[-1].append(i)
+                continue
+        m_clusters.append([i])
 
     valid_music_idx: set[int] = set()
     singing_regions: List[Tuple[float, float]] = []
@@ -109,11 +122,12 @@ def fuse_qwen3_and_official_subtitles(
         is_valid_zh_music = (cjk >= 6 and cjk_ratio >= 0.72) or (
             len(cl) >= 2 and cjk >= 10 and cjk_ratio >= 0.65
         )
+        # 仅当官方演唱歌词覆盖明显优于 Qwen3 时才由官方接管该演唱区，避免歌回里 Qwen3 识别更全反被降级
         override_q = (
             is_valid_zh_music
             and len(cl) >= 3
             and cjk >= 25
-            and (cjk >= q_cjk * 1.15 or len(cl) >= 10)
+            and (cjk >= q_cjk * 1.15 or (q_cjk < 40 and cjk >= 60))
         )
 
         if is_valid_zh_music:
@@ -153,6 +167,21 @@ def fuse_qwen3_and_official_subtitles(
         kept_q.append(item)
     stats.qwen_kept = len(kept_q)
 
+    # 预建 Qwen3 索引（bisect 加速），确保 4~6 小时超长团播也能毫秒级完成融合
+    q_starts = [float(q["start_sec"]) for q in kept_q]
+    q_max_dur = max((max(0.0, float(q["end_sec"]) - float(q["start_sec"])) for q in kept_q), default=0.0)
+
+    def _query_q_window(win_s: float, win_e: float) -> List[Dict[str, Any]]:
+        if not kept_q:
+            return []
+        lo = bisect.bisect_left(q_starts, win_s - q_max_dur)
+        hi = bisect.bisect_right(q_starts, win_e)
+        return [
+            kept_q[k]
+            for k in range(lo, hi)
+            if float(kept_q[k]["end_sec"]) >= win_s and float(kept_q[k]["start_sec"]) <= win_e
+        ]
+
     # 3. 补齐层：
     #    - 在官方中文演唱覆盖区内：采用官方有效演唱/歌词行；
     #    - 在普通口语区：采用与 Qwen3 主轨无显著时间重叠且无文本重复的官方非音乐口语行（填补 Qwen3 漏段）。
@@ -173,7 +202,8 @@ def fuse_qwen3_and_official_subtitles(
                 stats.official_singing_kept += 1
                 continue
             # 演唱覆盖区之外的零星有效中文 ♪ 行：仅在 Qwen3 完全无覆盖时补入
-            ov = sum(_interval_overlap(os_, oe, float(q["start_sec"]), float(q["end_sec"])) for q in kept_q)
+            ov_q = _query_q_window(os_, oe)
+            ov = sum(_interval_overlap(os_, oe, float(q["start_sec"]), float(q["end_sec"])) for q in ov_q)
             dur = max(0.05, oe - os_)
             if ov / dur < 0.15:
                 item = dict(o)
@@ -194,7 +224,8 @@ def fuse_qwen3_and_official_subtitles(
 
         # 普通口语区：检测与 Qwen3 主轨的时间重叠 + 文本重复
         dur = max(0.05, oe - os_)
-        ov = sum(_interval_overlap(os_, oe, float(q["start_sec"]), float(q["end_sec"])) for q in kept_q)
+        nearby_q = _query_q_window(os_ - 2.2, oe + 2.2)
+        ov = sum(_interval_overlap(os_, oe, float(q["start_sec"]), float(q["end_sec"])) for q in nearby_q)
         if (ov / dur) >= 0.30 or ov >= 0.65:
             continue
 
@@ -202,9 +233,6 @@ def fuse_qwen3_and_official_subtitles(
         if not o_norm:
             continue
 
-        nearby_q = [
-            q for q in kept_q if float(q["end_sec"]) >= os_ - 2.2 and float(q["start_sec"]) <= oe + 2.2
-        ]
         is_dup = False
         if nearby_q:
             combined_q_norm = "".join(_norm_text(str(q["content"])) for q in nearby_q)

@@ -1025,8 +1025,16 @@
           : "录播所属直播间";
         let sourceBadge = "";
         let asrNoticeHtml = "";
-        if (it.is_asr && it.asr_tier === "new") {
-          const tip = it.source_tip || it.asr_notice || "本场次暂缺 B 站官方字幕，当前由本地 ASR（自动语音识别 · Qwen3 v2 精修版）技术补录，可能仍存在少量口语误差，建议结合原片核对（若后续 B 站生成官方字幕将自动覆盖）";
+        if (it.asr_tier === "fused") {
+          const tip = it.source_tip || "本场次由 Qwen3-ASR v2（口语主轨）与 B 站官方 AI 字幕（补漏与中文演唱）互补融合精修而成";
+          const label = it.source_label || "源：Qwen3 + 官方融合";
+          sourceBadge = `
+            <span class="badge badge-source badge-source-fused" tabindex="0" role="button" aria-label="${esc(label)}">
+              ${esc(label)}
+              <span class="source-popover" role="tooltip">${esc(tip)}</span>
+            </span>`;
+        } else if (it.is_asr && it.asr_tier === "new") {
+          const tip = it.source_tip || it.asr_notice || "本场次暂缺 B 站官方字幕，当前由本地 ASR（自动语音识别 · Qwen3 v2 精修版）补录，后续 B 站生成官方字幕后将自动融合升级；如发现少量口语误差，欢迎结合原片核对或点击反馈";
           const label = it.source_label || "源：本地ASR语音识别（Qwen3 v2）";
           sourceBadge = `
             <span class="badge badge-source badge-asr-new" tabindex="0" role="button" aria-label="${esc(label)}">
@@ -1034,13 +1042,13 @@
               <span class="source-popover" role="tooltip">${esc(tip)}</span>
             </span>`;
           asrNoticeHtml = `
-            <div class="hit-asr-notice is-legacy">
-              <span class="hit-asr-icon" aria-hidden="true">⚠</span>
+            <div class="hit-asr-notice is-qwen3-v2">
+              <span class="hit-asr-icon" aria-hidden="true">✦</span>
               <span>${esc(tip)}</span>
             </div>
           `;
         } else if (it.is_asr && it.asr_tier === "legacy_qwen3") {
-          const tip = it.source_tip || it.asr_notice || "本场次暂缺 B 站官方字幕，由修复前的旧版 Qwen3-ASR 补录（存在漏句、吞尾字与识别偏差缺陷），正在排队重录升级，请务必结合原片核对";
+          const tip = it.source_tip || it.asr_notice || "本场次暂缺 B 站官方字幕，由修复前的旧版 Qwen3-ASR 补录（存在漏句、吞尾字与识别偏差缺陷），正在排队用 Qwen3 v2 重录升级，请务必结合原片核对";
           const label = it.source_label || "源：旧版ASR（Qwen3待重录）";
           sourceBadge = `
             <span class="badge badge-source badge-asr-legacy-qwen3" tabindex="0" role="button" aria-label="${esc(label)}">

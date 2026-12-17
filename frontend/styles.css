@@ -1818,7 +1818,18 @@ html[data-theme="dark"] .hot-rank-badge.is-hot {
   border: 1px solid var(--border);
 }
 
-.badge-asr-new,
+.badge-source-fused {
+  background: var(--tag-teal-bg);
+  color: var(--tag-teal-ink);
+  border: 1px solid var(--tag-teal-border);
+}
+
+.badge-asr-new {
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
 .badge-asr-legacy {
   background: var(--tag-warn-bg);
   color: var(--tag-warn-ink);
@@ -1870,6 +1881,12 @@ html[data-theme="dark"] .hot-rank-badge.is-hot {
   display: flex;
   align-items: flex-start;
   gap: 6px;
+}
+
+.hit-asr-notice.is-qwen3-v2 {
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 .hit-asr-notice.is-legacy {
