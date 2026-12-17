@@ -237,6 +237,37 @@
     .feedback-hot-good { color: #047857; font-weight: 700; font-size: 12px; }
     .feedback-hot-text { color: var(--text); font-size: 13px; line-height: 1.55; }
     .feedback-hot-meta { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+    .feedback-context-row td { padding: 0; background: #f8fafc; }
+    .feedback-context-box {
+      margin: 10px 12px 12px; padding: 11px 12px;
+      border: 1px solid #bfdbfe; border-left: 3px solid var(--primary);
+      border-radius: 8px; background: #fff;
+    }
+    .feedback-context-head {
+      display: flex; flex-wrap: wrap; align-items: center;
+      justify-content: space-between; gap: 8px; margin-bottom: 7px;
+    }
+    .feedback-context-title { font-size: 13px; font-weight: 700; color: var(--text); }
+    .feedback-context-note { margin-bottom: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .feedback-context-list {
+      display: flex; flex-direction: column; gap: 2px;
+      max-height: 360px; overflow-y: auto; padding-right: 2px;
+    }
+    .feedback-ctx-line {
+      display: flex; align-items: center; gap: 9px;
+      padding: 6px 8px; border: 1px solid transparent; border-radius: 6px;
+      font-size: 13px; line-height: 1.5;
+    }
+    .feedback-target-line {
+      border-color: #93c5fd; background: var(--primary-soft);
+      color: var(--text); font-weight: 700;
+    }
+    .feedback-ctx-speaker {
+      min-width: 72px; color: var(--muted); font-size: 12px; white-space: nowrap;
+    }
+    .feedback-ctx-text { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
+    .feedback-ctx-edit { white-space: nowrap; }
+    .feedback-context-error { color: #b91c1c; font-size: 12.5px; line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -1362,6 +1393,9 @@ function applySubtitleUpdateToDom(subId, data) {
       el.textContent = `${data.start_sec.toFixed(2)}s`;
     });
   }
+  document.querySelectorAll(`[data-local-subtitle-id="${subId}"]`).forEach(el => {
+    el.textContent = data.content;
+  });
 }
 
 function openSubtitleEdit(subId) {
@@ -2526,7 +2560,7 @@ async function loadFeedbackList(page) {
             <div style="color:var(--muted);font-size:11.5px;">#${it.id}</div>
           </td>
           <td>
-            <div class="feedback-sub-text">${esc(it.subtitle_content || '（字幕条目已删除或不可见）')}</div>
+            <div class="feedback-sub-text" data-feedback-feedback-id="${it.id}">${esc(it.subtitle_content || '（字幕条目已删除或不可见）')}</div>
             <div class="feedback-sub-meta">
               ${it.up_name ? esc(it.up_name) + '直播间 · ' : ''}${esc(it.pub_date || '')}
               ${it.bvid ? ' · ' + esc(it.bvid) + ' P' + Number(it.page || 1) : ''}
@@ -2539,7 +2573,15 @@ async function loadFeedbackList(page) {
           <td>
             <div style="margin-bottom:6px;"><b>${esc(FEEDBACK_STATUS_LABELS[fbStatus] || String(fbStatus))}</b></div>
             <div class="feedback-status-actions">
-              ${hasSubtitle ? `<button class="btn sec" data-feedback-locate-bvid="${esc(it.bvid)}">查看本场</button>` : ''}
+              ${hasSubtitle ? `<button class="btn sec"
+                data-feedback-locate-id="${it.id}"
+                data-feedback-locate-bvid="${esc(it.bvid)}"
+                data-feedback-locate-page="${Number(it.page || 1)}"
+                data-feedback-locate-start="${Number(it.start_sec || 0)}"
+                data-feedback-locate-end="${Number(it.end_sec || 0)}"
+                data-feedback-locate-cloud-id="${it.subtitle_id}"
+                data-feedback-locate-content="${esc(it.subtitle_content || '')}"
+                title="自动定位到这条并在当前页展开前后上下文，可直接编辑">查看本场</button>` : ''}
               ${statusButtons}
             </div>
           </td>
@@ -2553,10 +2595,164 @@ async function loadFeedbackList(page) {
       });
     });
     tbody.querySelectorAll('[data-feedback-locate-bvid]').forEach(btn => {
-      btn.addEventListener('click', () => searchByBvid(btn.dataset.feedbackLocateBvid || ''));
+      btn.addEventListener('click', () => locateFeedbackSubtitle(btn));
     });
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="6" style="color:#b91c1c;text-align:center;padding:24px;">读取失败：${esc(err.message || String(err))}</td></tr>`;
+  }
+}
+
+function normalizeFeedbackCompareText(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[，。！？、,.!?;；:：'"“”‘’（）()【】\[\]\s]/g, '');
+}
+
+function pickFeedbackLocalTarget(items, startSec, content) {
+  if (!Array.isArray(items) || !items.length) return null;
+  const wanted = normalizeFeedbackCompareText(content);
+  const exact = wanted
+    ? items.filter(x => normalizeFeedbackCompareText(x.content) === wanted)
+    : [];
+  const pool = exact.length ? exact : items;
+  const nearest = pool.reduce((best, item) => {
+    const diff = Math.abs(Number(item.start_sec || 0) - Number(startSec || 0));
+    return !best || diff < best.diff ? { item, diff } : best;
+  }, null);
+  if (!nearest) return null;
+  if (exact.length || nearest.diff <= 3.0) return nearest.item;
+  return null;
+}
+
+function renderFeedbackContextErrorRow(tr, message) {
+  const row = document.createElement('tr');
+  row.className = 'feedback-context-row';
+  const td = document.createElement('td');
+  td.colSpan = 6;
+  td.innerHTML = `<div class="feedback-context-box"><div class="feedback-context-error">${esc(message)}</div></div>`;
+  tr.insertAdjacentElement('afterend', row);
+}
+
+async function locateFeedbackSubtitle(btn) {
+  const tr = btn.closest('tr');
+  if (!tr) return;
+  const feedbackId = Number(btn.dataset.feedbackLocateId || 0);
+  const bvid = btn.dataset.feedbackLocateBvid || '';
+  const page = Math.max(1, parseInt(btn.dataset.feedbackLocatePage || '1', 10) || 1);
+  const startSec = Number(btn.dataset.feedbackLocateStart || 0);
+  const cloudSubtitleId = Number(btn.dataset.feedbackLocateCloudId || 0);
+  const feedbackContent = btn.dataset.feedbackLocateContent || '';
+
+  const existing = tr.nextElementSibling;
+  if (existing && existing.classList.contains('feedback-context-row') && Number(existing.dataset.feedbackContext || 0) === feedbackId) {
+    const willShow = existing.classList.contains('hidden');
+    existing.classList.toggle('hidden', !willShow);
+    btn.textContent = willShow ? '收起上下文' : '查看本场';
+    if (willShow) {
+      const target = existing.querySelector('.feedback-target-line');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    return;
+  }
+  if (existing && existing.classList.contains('feedback-context-row')) {
+    existing.remove();
+  }
+
+  btn.disabled = true;
+  btn.textContent = '定位中...';
+  try {
+    const margin = 120;
+    const params = new URLSearchParams({
+      page: String(page),
+      start_sec: String(Math.max(0, startSec - margin)),
+      end_sec: String(startSec + margin),
+      limit: '200',
+    });
+    const r = await fetch(`/api/v1/videos/${encodeURIComponent(bvid)}/subtitles?${params.toString()}`, {
+      cache: 'no-store',
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || `读取本地上下文失败（HTTP ${r.status}）`);
+    const items = Array.isArray(data.items) ? data.items : [];
+    const target = pickFeedbackLocalTarget(items, startSec, feedbackContent);
+    if (!target) {
+      throw new Error('本地语料库附近没有找到这条字幕。请先在「云端同步」页执行一次增量同步，再回来定位；若本地字幕已被改写，也可先在检索页按 BV 号查找。');
+    }
+
+    const video = data.video || {};
+    const efBvid = String(video.bvid || bvid);
+    const efPage = Number(video.page || page);
+    items.forEach(x => {
+      const cached = subtitleCache.get(x.id) || { id: x.id, bvid: efBvid, page: efPage };
+      cached.content = x.content;
+      cached.start_sec = x.start_sec;
+      cached.end_sec = x.end_sec;
+      cached.speaker_name = x.speaker_name || '';
+      subtitleCache.set(x.id, cached);
+    });
+
+    const targetIdx = items.findIndex(x => x.id === target.id);
+    const startIdx = Math.max(0, targetIdx - 4);
+    const endIdx = Math.min(items.length, targetIdx + 5);
+    const nearby = items.slice(startIdx, endIdx);
+    const source = document.getElementById('feedbackSourceFilter')?.value || 'local';
+    const mappingNote = cloudSubtitleId && cloudSubtitleId !== target.id
+      ? `云端字幕 ID ${cloudSubtitleId} → 本地字幕 ID ${target.id}`
+      : `本地字幕 ID ${target.id}`;
+    const redirectNote = data.redirected_from?.target_bvid
+      ? `，旧场次已自动映射至 ${data.redirected_from.target_bvid}`
+      : '';
+    const linesHtml = nearby.map(x => {
+      const isTarget = x.id === target.id;
+      return `<div class="ctx-line feedback-ctx-line ${isTarget ? 'hit feedback-target-line' : ''}" data-feedback-local-line="${x.id}">
+        <span class="ctx-ts" data-ctx-ts="${x.id}">${Number(x.start_sec || 0).toFixed(2)}s</span>
+        <span class="feedback-ctx-speaker">${esc(x.speaker_name || '未标注')}</span>
+        <span class="feedback-ctx-text" data-ctx-text="${x.id}">${esc(x.content || '')}</span>
+        <button class="link-btn feedback-ctx-edit" onclick="openContextSubtitleEdit(${x.id}, this)">编辑</button>
+      </div>`;
+    }).join('');
+    const jumpUrl = `https://www.bilibili.com/video/${encodeURIComponent(efBvid)}/?p=${efPage}&t=${Math.max(0, Math.floor(Number(target.start_sec || 0)) - 2)}`;
+
+    const contextRow = document.createElement('tr');
+    contextRow.className = 'feedback-context-row';
+    contextRow.dataset.feedbackContext = String(feedbackId);
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.innerHTML = `<div class="feedback-context-box">
+      <div class="feedback-context-head">
+        <span class="feedback-context-title">已定位：${esc(mappingNote)}${esc(redirectNote)}</span>
+        <span style="display:flex;gap:8px;align-items:center;">
+          <a class="link-btn" href="${esc(jumpUrl)}" target="_blank" rel="noopener noreferrer">打开 B 站该时间点 ↗</a>
+          <button class="link-btn feedback-context-close" type="button">收起</button>
+        </span>
+      </div>
+      <div class="feedback-context-note">
+        ${source === 'cloud' ? '当前查看的是云端反馈；下方使用本地语料库按 BV、分P、时间和原文匹配定位。' : '已在本地语料库中定位到对应字幕。'}
+        点任一行“编辑”可直接修改正文与起止时间；保存后写入本地 SQLite，确认无误后到「云端同步」页增量上云。
+      </div>
+      <div class="feedback-context-list">${linesHtml}</div>
+    </div>`;
+    contextRow.appendChild(td);
+    tr.insertAdjacentElement('afterend', contextRow);
+
+    const reviewText = tr.querySelector('.feedback-sub-text');
+    if (reviewText) {
+      reviewText.dataset.localSubtitleId = String(target.id);
+      reviewText.textContent = target.content || feedbackContent || reviewText.textContent;
+    }
+    btn.disabled = false;
+    btn.textContent = '收起上下文';
+    contextRow.querySelector('.feedback-context-close')?.addEventListener('click', () => {
+      contextRow.classList.add('hidden');
+      btn.textContent = '查看本场';
+    });
+    requestAnimationFrame(() => {
+      contextRow.querySelector('.feedback-target-line')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = '查看本场';
+    renderFeedbackContextErrorRow(tr, err.message || String(err));
   }
 }
 

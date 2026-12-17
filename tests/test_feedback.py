@@ -482,3 +482,14 @@ def test_save_feedback_settings_preserves_uid_and_is_atomic(
     assert saved == {"enableFeedback": False, "bilibiliUid": "12345"}
     raw = json.loads(config_path.read_text(encoding="utf-8"))
     assert raw == {"enableFeedback": False, "bilibiliUid": "12345"}
+
+
+def test_feedback_admin_locates_and_edits_context_inline() -> None:
+    html = (PROJECT_ROOT / "backend" / "debug_console.html").read_text(encoding="utf-8")
+    assert "data-feedback-locate-start" in html
+    assert "data-feedback-locate-content" in html
+    assert "async function locateFeedbackSubtitle" in html
+    assert "pickFeedbackLocalTarget(items, startSec, feedbackContent)" in html
+    assert "feedback-target-line" in html
+    assert "openContextSubtitleEdit(${x.id}, this)" in html
+    assert "data-local-subtitle-id" in html
