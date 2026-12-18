@@ -5,7 +5,7 @@
     [string]$DateTo = "",
     [string]$Up = "",
     [int]$Limit = 0,
-    [int]$Prefetch = 1,
+    [int]$Prefetch = 2,
     [switch]$Force,
     [switch]$SkipVoiceprint
 )

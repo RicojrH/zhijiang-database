@@ -510,4 +510,171 @@ def test_admin_fusion_workspace_endpoints(tmp_path):
     assert cand["items"][0]["bvid"] == "BV1ADMINF001"
 
 
+def test_qwen3_vllm_http_server_and_client_end_to_end(tmp_path, monkeypatch):
+    import importlib.util
+    import threading
+    from dataclasses import dataclass
+    from http.server import ThreadingHTTPServer
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from zhijiang_corpus.asr_backfill import LocalQwen3AsrEngine
+
+    srv_path = Path(__file__).resolve().parent.parent / "scripts" / "wsl_qwen3_vllm_server.py"
+    spec = importlib.util.spec_from_file_location("wsl_qwen3_vllm_server", srv_path)
+    srv_mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(srv_mod)
+
+    @dataclass
+    class FakeAlignItem:
+        text: str
+        start_time: float
+        end_time: float
+
+    class FakeAligner:
+        def __init__(self):
+            self.calls = []
+
+        def align(self, *, audio, text, language):
+            self.calls.append(len(audio))
+            out = []
+            for txt in text:
+                items = [
+                    FakeAlignItem(text=ch, start_time=i * 0.2, end_time=(i + 1) * 0.2)
+                    for i, ch in enumerate(txt)
+                    if ch.strip()
+                ]
+                out.append(SimpleNamespace(items=items))
+            return out
+
+    class FakeVllmModel:
+        def __init__(self):
+            self.sampling_params = SimpleNamespace(max_tokens=512)
+            self.forced_aligner = FakeAligner()
+            self.transcribe_calls = []
+
+        def transcribe(self, *, audio, context="", language=None, return_time_stamps=False):
+            assert return_time_stamps is False
+            self.transcribe_calls.append((len(audio), self.sampling_params.max_tokens))
+            res = []
+            for idx, _ in enumerate(audio):
+                if idx == 1:
+                    res.append(SimpleNamespace(language="Chinese", text=""))
+                else:
+                    res.append(SimpleNamespace(language="Chinese", text=f"嘉然晚上好{idx}"))
+            return res
+
+    fake_model = FakeVllmModel()
+    runner = srv_mod.Qwen3VllmRunner(
+        model_name="Qwen/Qwen3-ASR-1.7B",
+        aligner_model_name="Qwen/Qwen3-ForcedAligner-0.6B",
+        aligner_max_batch=2,
+        aligner_budget_sec=30.0,
+        _model_instance=fake_model,
+    )
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv_mod.make_handler(runner))
+    port = httpd.server_address[1]
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    try:
+        url = f"http://127.0.0.1:{port}"
+        monkeypatch.setenv("ZHIJIANG_QWEN3_VLLM_URL", url)
+        # auto mode should discover the running vLLM server seamlessly
+        eng = LocalQwen3AsrEngine(model_name="1.7b", qwen_backend="auto")
+        assert eng.backend == "vllm-http"
+        assert eng.vllm_url == url
+
+        wav1 = np.zeros(16000 * 5, dtype=np.float32)
+        wav2 = np.zeros(16000 * 4, dtype=np.float32)
+        wav3 = np.zeros(16000 * 6, dtype=np.float32)
+        chunks = [(10.0, 15.0, wav1), (20.0, 24.0, wav2), (30.0, 36.0, wav3)]
+
+        items, elapsed = eng.transcribe_file(
+            tmp_path / "dummy.wav",
+            initial_prompt="嘉然,嘉心糖",
+            language="zh",
+            up_name="嘉然",
+            pub_date="2026-12-18",
+            precomputed_chunks=chunks,
+        )
+        assert elapsed >= 0.0
+        assert len(fake_model.transcribe_calls) == 1
+        assert fake_model.transcribe_calls[0][0] == 3
+        # Empty chunk #1 skipped by ForcedAligner -> only 2 chunks aligned
+        assert sum(fake_model.forced_aligner.calls) == 2
+        texts = [it.content for it in items]
+        assert any("嘉然晚上好0" in x for x in texts)
+        assert any("嘉然晚上好2" in x for x in texts)
+        assert items[0].start_sec >= 10.0
+        assert items[-1].start_sec >= 30.0
+
+        # Mismatched model should raise in explicit vllm-http mode
+        try:
+            LocalQwen3AsrEngine(model_name="0.6b", qwen_backend="vllm-http", vllm_url=url)
+            assert False, "expected RuntimeError on model mismatch"
+        except RuntimeError as exc:
+            assert "模型配置不匹配" in str(exc)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_qwen3_inprocess_vllm_two_stage_aligner(tmp_path):
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from zhijiang_corpus.asr_backfill import LocalQwen3AsrEngine
+
+    @dataclass
+    class FakeAlignItem:
+        text: str
+        start_time: float
+        end_time: float
+
+    class FakeAligner:
+        def __init__(self):
+            self.aligned_texts = []
+
+        def align(self, *, audio, text, language):
+            self.aligned_texts.extend(text)
+            return [
+                SimpleNamespace(
+                    items=[
+                        FakeAlignItem(text=ch, start_time=i * 0.15, end_time=(i + 1) * 0.15)
+                        for i, ch in enumerate(t)
+                    ]
+                )
+                for t in text
+            ]
+
+    class FakeVllm:
+        def __init__(self):
+            self.sampling_params = SimpleNamespace(max_tokens=512)
+            self.forced_aligner = FakeAligner()
+
+        def transcribe(self, *, audio, context="", language=None, return_time_stamps=False):
+            assert return_time_stamps is False
+            return [SimpleNamespace(language="Chinese", text="枝江你好")] * len(audio)
+
+    fake = FakeVllm()
+    eng = LocalQwen3AsrEngine(qwen_backend="vllm", _model_instance=fake)
+    assert eng.backend == "vllm"
+    chunks = [(5.0, 9.0, np.zeros(16000 * 4, dtype=np.float32))]
+    items, _ = eng.transcribe_file(
+        tmp_path / "dummy.wav",
+        initial_prompt="",
+        language="zh",
+        precomputed_chunks=chunks,
+    )
+    assert len(items) == 1
+    assert "枝江你好" in items[0].content
+    assert fake.forced_aligner.aligned_texts == ["枝江你好"]
+
+
+
 

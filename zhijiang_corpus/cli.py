@@ -324,6 +324,9 @@ def cmd_backfill_asr(args: argparse.Namespace) -> int:
             word_timestamps=not args.no_word_timestamps,
             chunk_length=args.chunk_length,
             max_new_tokens=args.max_new_tokens,
+            qwen_backend=args.qwen_backend,
+            vllm_url=args.vllm_url,
+            gpu_memory_utilization=args.gpu_memory_utilization,
             workers=args.workers,
             prefetch=args.prefetch,
             shard_index=args.shard_index,
@@ -925,6 +928,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_asr.add_argument("--beam-size", type=int, default=2, help="Whisper 解码束宽（默认 2，仅 whisper 生效）")
     p_asr.add_argument("--chunk-length", type=int, default=None, help="分段上限秒数（默认 qwen3=30s，whisper=10s）")
     p_asr.add_argument("--max-new-tokens", type=int, default=512, help="Qwen3 单语音块最大生成 token 数（默认 512）")
+    p_asr.add_argument(
+        "--qwen-backend",
+        default="auto",
+        choices=["auto", "transformers", "vllm", "vllm-http"],
+        help="Qwen3 推理后端（默认 auto：检测到本地 WSL2 vLLM 服务时自动走 vllm-http，否则走 transformers；Linux/WSL2 可用 vllm 直连）",
+    )
+    p_asr.add_argument(
+        "--vllm-url",
+        default=None,
+        help="指定本地/局域网 Qwen3 vLLM 推理服务地址（如 http://127.0.0.1:18923，设置后自动启用 vllm-http）",
+    )
+    p_asr.add_argument(
+        "--gpu-memory-utilization",
+        type=float,
+        default=None,
+        help="进程内 vLLM 显存占用上限（仅 --qwen-backend vllm 生效，12GB 卡配 aligner 默认 0.58）",
+    )
     p_asr.add_argument("--word-timestamps", action="store_true", help="开启词级时间戳对齐（现已默认开启，保留参数兼容）")
     p_asr.add_argument("--no-word-timestamps", action="store_true", help="关闭字/词级时间戳对齐（qwen3 下不加载 ForcedAligner）")
     p_asr.add_argument("--workers", type=int, default=1, help="单进程内 GPU 推理线程数（默认 1，多并行请用分片多进程）")

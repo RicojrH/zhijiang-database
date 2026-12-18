@@ -176,7 +176,12 @@ def _mount_local_ledger_app(parent_app: FastAPI, *, corpus_db_path: Path) -> Non
     if os.getenv("ZJ_MOUNT_LEDGER", "1").strip().lower() in ("0", "false", "no", "off"):
         return
     env_dir = os.getenv("ZJ_LEDGER_PROJECT_DIR", "").strip()
-    ledger_root = Path(env_dir) if env_dir else (PROJECT_ROOT.parent / "枝江欠账本")
+    if env_dir:
+        ledger_root = Path(env_dir)
+    else:
+        ledger_root = PROJECT_ROOT.parent / "枝江记账本"
+        if not (ledger_root / "zhijiang_ledger").is_dir():
+            ledger_root = PROJECT_ROOT.parent / "枝江欠账本"
     if not (ledger_root / "zhijiang_ledger").is_dir() or not (ledger_root / "backend" / "app.py").is_file():
         return
 
@@ -188,7 +193,7 @@ def _mount_local_ledger_app(parent_app: FastAPI, *, corpus_db_path: Path) -> Non
         os.environ.setdefault("LEDGER_PROJECT_ROOT", ledger_root_str)
         os.environ.setdefault("LEDGER_CORPUS_DB_PATH", str(corpus_db_path))
 
-        # 使用独立虚拟父包加载 枝江欠账本/backend，避免与主站的 backend 包名冲突
+        # 使用独立虚拟父包加载 枝江记账本/backend，避免与主站的 backend 包名冲突
         pkg_name = "_zj_ledger_backend"
         if pkg_name not in sys.modules:
             pkg = types.ModuleType(pkg_name)

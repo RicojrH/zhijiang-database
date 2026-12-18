@@ -8,7 +8,7 @@
 - **云端部署指南**：见 [DEPLOY.md](DEPLOY.md)
 - **开源协议**：[MIT License](LICENSE)
 
-> **关于数据库文件**：完整的近 6 年 700 万+ 条 SQLite 语料库约 2.73 GB，超过 GitHub 单文件限制，因此仓库仅开源完整源码、建库 Schema、纠错词表、部署/同步脚本与前后端界面；你可按下方步骤自行抓取构建，或直接访问作者部署的公开检索站。
+> **关于语料库文件**：本仓库仅开源完整系统源码、建库 Schema、纠错词表与部署/同步脚本，**不以任何形式（含网盘、镜像或私发）提供全量 SQLite 数据库文件下载**，详细说明请见下方「[关于语料库文件不公开下载的说明](#关于语料库文件sqlite-数据库不公开下载的说明)」。日常查台词请直接使用公开检索站，研究或自建可按文档自行构建。
 
 ---
 
@@ -94,6 +94,9 @@
 │   ├── deploy_code_only.ps1          # 仅发布线上代码与公告（可选附带增量补丁）
 │   ├── run_asr_backfill.ps1          # Windows GPU 多进程分片 ASR 补录脚本
 │   ├── retranscribe_qwen3.ps1        # 使用 Qwen3-ASR 重录存量 ASR 分 P 脚本
+│   ├── fuse_official_qwen3.ps1       # Qwen3-ASR v2 + B 站官方字幕互补融合脚本
+│   ├── setup_wsl_vllm.ps1            # WSL2 + vLLM 零 C 盘占用一键部署脚本（配 wsl_install_env.sh）
+│   ├── start_wsl_vllm_server.ps1     # 一键拉起 WSL2 vLLM 推理服务（配 wsl_qwen3_vllm_server.py，12GB 卡自动显存接力 ~200x）
 │   ├── retranscribe_legacy_asr.ps1   # 旧版粗断句 ASR 重录脚本（兼容保留）
 │   ├── sync_archives.py              # 飞书早期录播补全 + 二创计画补漏与标签校准 CLI
 │   └── run_vp_then_asr.py            # 声纹标注 → GPU ASR → 纠错/初筛全自动串联编排脚本
@@ -152,7 +155,11 @@ python run.py check-official-subtitles --days 30              # 覆盖近 30 天
 
 # [可选] GPU 语音补录（推荐安装 requirements-asr-qwen3.txt 与 FFmpeg；--engine auto 自动优先 Qwen3-ASR）
 python run.py backfill-asr --engine auto --limit 0
-# 使用 Qwen3-ASR 重录存量 ASR 分 P（断点续跑）
+# [推荐·10x 提速] Windows 下可用 WSL2 + vLLM 显存接力服务（12GB 显卡实测 ~190x–208x 实时）
+.\scripts\setup_wsl_vllm.ps1                  # 首次部署 Ubuntu-ASR + vLLM 到 E 盘（零 C 盘占用）
+.\scripts\start_wsl_vllm_server.ps1           # 启动服务后，下方融合/重录脚本与运维台会自动走 vLLM 通道
+# Qwen3-ASR v2 与官方字幕互补融合 / 重录存量 ASR 分 P（均支持断点续跑）
+.\scripts\fuse_official_qwen3.ps1
 .\scripts\retranscribe_qwen3.ps1
 
 # [可选] 隐藏已失效旧场次并换源重定向至已入库新 BV
@@ -203,6 +210,25 @@ python run.py run-voiceprint --scope multi_and_watch --limit 0
 - 同机 Caddy/Nginx 回环代理默认受信任；Cloudflare 等上游请把出口网段写入 `ZJ_FEEDBACK_TRUSTED_PROXY_CIDRS`，避免客户端伪造 `X-Forwarded-For`。
 
 完整部署流程（Ubuntu 一键脚本 `scripts/deploy_cloud.sh`、Caddy/Nginx 反代限流与 Cloudflare Pages 托管）请参考 [DEPLOY.md](DEPLOY.md)。
+
+---
+
+## 关于语料库文件（SQLite 数据库）不公开下载的说明
+
+不少朋友通过 GitHub Issue 或 B 站私信询问，能否将整理好的 700 万+ 条 SQLite 语料库本身（如通过网盘、HuggingFace 或分卷压缩包）直接打包开源。经过慎重考虑，**本项目决定仅开源完整程序代码与工具链，不以任何形式对外提供 SQLite 语料库文件下载**，原因如下：
+
+1. **避免脱离语境的滥用与非授权 AI 训练**
+   公开检索站的初衷是服务二创剪辑与粉丝查找回放，因此站内强制将每条字幕绑定到具体场次、精确时间轴与前后上下文，并配备了反爬与限流防护。一旦将近 6 年的全量原始文本库直接打包散发，极易被用于脱离上下文的断章取义、自动化节奏挖掘，或直接投喂给未经授权的 AI 角色微调/声音与人设仿冒模型——这与本项目「服务二创、尊重主播」的初心背道而驰。
+2. **明确开源边界与内容权属**
+   本仓库的 [MIT License](LICENSE) 仅涵盖作者原创的系统源码、数据库 Schema、清洗/纠错规则与部署脚本。字幕语料本身源于主播多年的直播内容与平台自动识别文本，作者无权、也不宜将其作为现成数据集进行全量二次分发。
+3. **数据处于持续迭代与纠错中**
+   语料库仍在高频维护（包括 Qwen3-ASR v2 与官方字幕互补融合、跨时期声纹重标、社区提交的错词修正以及失效原回放的换源重定向）。静态导出的历史库一旦流出，不仅会固化大量旧识别误差和已下架/隐藏场次，也无法同步社区后续共同完善的纠错成果。
+
+**更好的使用方式：**
+- **日常查台词、找切片素材**：直接免费使用作者长期维护的在线公开检索站 [`zjdb.mprlzy.top`](https://zjdb.mprlzy.top)，始终同步最新高精度融合字幕与声纹标注；
+- **学习工程实现或自建检索站**：本仓库已完整开源从抓取、清洗、GPU 语音补录/融合、声纹识别到前后端检索的全套代码，你完全可以按上方「快速开始」步骤自行构建属于自己的语料库。
+
+感谢大家对项目的喜爱与认可！也请理解这一底线，**今后将不再通过 GitHub Issue、B 站私信或其他渠道单独回复索要 `.db` 数据库文件 / 网盘下载链接的请求**。
 
 ---
 

@@ -25,11 +25,14 @@ import os
 import queue
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 import wave
 from abc import ABC, abstractmethod
@@ -47,11 +50,13 @@ from .scene_tagger import classify_video_scene
 ProgressCallback = Callable[[str], None]
 
 SUPPORTED_ASR_ENGINES = ("auto", "qwen3", "whisper")
+SUPPORTED_QWEN3_BACKENDS = ("auto", "transformers", "vllm", "vllm-http")
 VALID_RETRANSCRIBE_MODES = ("none", "legacy", "whisper", "asr_all", "official_fuse", "all")
 
 DEFAULT_WHISPER_MODEL = "large-v3-turbo"
 DEFAULT_QWEN3_MODEL = "Qwen/Qwen3-ASR-1.7B"
 DEFAULT_QWEN3_ALIGNER = "Qwen/Qwen3-ForcedAligner-0.6B"
+DEFAULT_QWEN3_VLLM_URL = "http://127.0.0.1:18923"
 
 QWEN3_MODEL_ALIASES: Dict[str, str] = {
     "1.7b": "Qwen/Qwen3-ASR-1.7B",
@@ -1976,8 +1981,105 @@ def _resolve_qwen3_batch_budget(
     return max_items, budget
 
 
+def _probe_qwen3_vllm_server(url: str, timeout: float = 0.8) -> Optional[Dict[str, Any]]:
+    """探测本地 WSL2 / Linux Qwen3 vLLM 推理服务健康状态."""
+    base = str(url or "").strip().rstrip("/")
+    if not base:
+        return None
+    req = urllib.request.Request(f"{base}/health", method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if getattr(resp, "status", 200) != 200:
+                return None
+            data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data, dict) and data.get("ok"):
+                return data
+            return None
+    except Exception:
+        return None
+
+
+def _encode_vllm_transcribe_payload(
+    batch: Sequence[Tuple[float, float, Any]],
+    *,
+    sample_rate: int = 16000,
+    context: str = "",
+    language: Optional[str] = "Chinese",
+    return_time_stamps: bool = True,
+    max_new_tokens: int = 512,
+) -> bytes:
+    """将语音块打包为紧凑二进制帧: [4B header_len][JSON header][int16 PCM]."""
+    import numpy as np
+
+    pcm_parts: List[bytes] = []
+    lengths: List[int] = []
+    durations: List[float] = []
+    for cs, ce, c_aud in batch:
+        arr = np.asarray(c_aud, dtype=np.float32).reshape(-1)
+        pcm_i16 = np.clip(arr * 32767.0, -32768.0, 32767.0).astype("<i2")
+        pcm_parts.append(pcm_i16.tobytes())
+        lengths.append(int(pcm_i16.shape[0]))
+        durations.append(round(max(0.1, float(ce - cs)), 3))
+
+    header = json.dumps(
+        {
+            "sample_rate": int(sample_rate),
+            "dtype": "int16",
+            "context": str(context or ""),
+            "language": language,
+            "return_time_stamps": bool(return_time_stamps),
+            "max_new_tokens": int(max_new_tokens),
+            "chunk_lengths": lengths,
+            "chunk_durations": durations,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return struct.pack("<I", len(header)) + header + b"".join(pcm_parts)
+
+
+def _post_vllm_transcribe_chunks(
+    url: str,
+    payload: bytes,
+    *,
+    timeout: float = 900.0,
+) -> Dict[str, Any]:
+    """调用本地 WSL2 / Linux vLLM 服务执行整批语音块 ASR + ForcedAligner."""
+    base = str(url or "").strip().rstrip("/")
+    req = urllib.request.Request(
+        f"{base}/transcribe_chunks",
+        data=payload,
+        headers={"Content-Type": "application/octet-stream"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", errors="replace")[:400]
+        except Exception:
+            pass
+        raise RuntimeError(f"vLLM 服务返回 HTTP {exc.code}: {detail}") from exc
+    except Exception as exc:
+        raise RuntimeError(f"调用 vLLM 服务失败 ({base}): {exc}") from exc
+
+
+def _normalize_vllm_http_timestamps(raw_ts: Any) -> Any:
+    """将 vLLM HTTP 返回的 [[text, start, end], ...] 还原为标准 dict 列表."""
+    if not isinstance(raw_ts, list):
+        return raw_ts
+    out: List[Dict[str, Any]] = []
+    for it in raw_ts:
+        if isinstance(it, (list, tuple)) and len(it) >= 3:
+            out.append({"text": str(it[0]), "start_time": float(it[1]), "end_time": float(it[2])})
+        elif isinstance(it, dict):
+            out.append(it)
+    return out
+
+
 class LocalQwen3AsrEngine(BaseAsrEngine):
-    """封装 Qwen3-ASR（1.7B / 0.6B）+ Qwen3-ForcedAligner-0.6B 长音频动态分桶 GPU 推理."""
+    """封装 Qwen3-ASR（1.7B / 0.6B）+ Qwen3-ForcedAligner-0.6B 长音频动态分桶 / vLLM 推理."""
 
     engine_name = "qwen3"
     subtitle_source = "asr_qwen3"
@@ -1994,6 +2096,9 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
         chunk_length: int = 30,
         max_new_tokens: int = 512,
         use_hf_mirror: bool = False,
+        qwen_backend: str = "auto",
+        vllm_url: Optional[str] = None,
+        gpu_memory_utilization: Optional[float] = None,
         _model_instance: Any = None,
     ):
         configure_local_cache_dirs()
@@ -2017,7 +2122,13 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
             "qwen3", self.model_name, word_timestamps=self.word_timestamps
         )
         self._torch: Any = None
+        self._local_aligner: Any = None
         self.vram_gb: Optional[float] = None
+        self.backend: str = "transformers"
+        self.vllm_url: Optional[str] = None
+        self.vllm_server_has_aligner: bool = False
+        self.vllm_macro_batch_size: int = 64
+        self.gpu_memory_utilization: Optional[float] = gpu_memory_utilization
         self.max_dynamic_batch_size, self.padded_audio_budget_sec = _resolve_qwen3_batch_budget(
             model_name=self.model_name,
             base_batch_size=self.batch_size,
@@ -2030,7 +2141,106 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
             self.device = "cuda" if device == "auto" else device
             self.compute_type = "bfloat16" if compute_type in ("auto", "") else compute_type
             self._model = _model_instance
+            self.backend = "vllm" if str(qwen_backend).strip().lower() == "vllm" else "transformers"
             return
+
+        req_backend = str(qwen_backend or "auto").strip().lower()
+        if req_backend not in SUPPORTED_QWEN3_BACKENDS:
+            raise ValueError(
+                f"不支持的 qwen_backend: {qwen_backend}（可选: {', '.join(SUPPORTED_QWEN3_BACKENDS)}）"
+            )
+        explicit_url = str(vllm_url or "").strip()
+        env_url = os.environ.get("ZHIJIANG_QWEN3_VLLM_URL", "").strip()
+        if explicit_url and req_backend == "auto":
+            req_backend = "vllm-http"
+
+        # 1) 优先处理 vllm-http 或 auto 自动发现本地 WSL2 vLLM 推理服务
+        if req_backend in ("vllm-http", "auto") and device != "cpu":
+            candidate_url = explicit_url or env_url
+            if not candidate_url and req_backend == "vllm-http":
+                candidate_url = DEFAULT_QWEN3_VLLM_URL
+            elif not candidate_url and req_backend == "auto" and not os.environ.get("PYTEST_CURRENT_TEST"):
+                candidate_url = DEFAULT_QWEN3_VLLM_URL
+
+            if candidate_url:
+                health = _probe_qwen3_vllm_server(candidate_url, timeout=0.8)
+                if health is not None:
+                    srv_model = resolve_model_name("qwen3", health.get("model_name"))
+                    srv_ts = bool(health.get("word_timestamps"))
+                    model_ok = (srv_model == self.model_name)
+                    if model_ok:
+                        self.backend = "vllm-http"
+                        self.vllm_url = candidate_url.rstrip("/")
+                        self.vllm_server_has_aligner = srv_ts
+                        self.device = "cuda"
+                        self.compute_type = "vllm-bf16"
+                        srv_vram = health.get("vram_gb")
+                        if srv_vram is not None:
+                            try:
+                                self.vram_gb = float(srv_vram)
+                            except (TypeError, ValueError):
+                                pass
+                        srv_max_batch = int(health.get("max_inference_batch_size") or 128)
+                        # 服务端自带对齐（含 sleep_relay 显存接力）时尽量用更大宏批（如 192 块），把接力次数压到每场 2~3 次
+                        self.vllm_macro_batch_size = max(8, min(192 if srv_ts else 64, srv_max_batch))
+                        self.max_dynamic_batch_size = srv_max_batch
+                        self.padded_audio_budget_sec = float(self.vllm_macro_batch_size * self.chunk_length)
+                        self._model = None
+                        # 混合模式：若 WSL2 vLLM 仅运行纯 ASR（--aligner none），则在 Windows 侧本地加载轻量 ForcedAligner-0.6B
+                        if self.aligner_model_name and not srv_ts:
+                            import torch
+                            from qwen_asr.inference.qwen3_forced_aligner import Qwen3ForcedAligner
+
+                            self._torch = torch
+                            _silence_third_party_asr_loggers()
+                            _patch_qwen3_audio_encoder_attention_mask()
+                            al_local = _resolve_local_hf_snapshot(self.aligner_model_name)
+                            al_source = str(al_local) if al_local is not None else self.aligner_model_name
+                            al_dev = "cuda:0" if torch.cuda.is_available() else "cpu"
+                            al_dtype = (
+                                torch.bfloat16
+                                if (al_dev.startswith("cuda") and getattr(torch.cuda, "is_bf16_supported", lambda: False)())
+                                else (torch.float16 if al_dev.startswith("cuda") else torch.float32)
+                            )
+                            al_kwargs: Dict[str, Any] = {
+                                "dtype": al_dtype,
+                                "low_cpu_mem_usage": False,
+                            }
+                            if al_dev.startswith("cuda"):
+                                al_kwargs["attn_implementation"] = (
+                                    "flash_attention_2"
+                                    if importlib.util.find_spec("flash_attn") is not None
+                                    else "sdpa"
+                                )
+                            if al_local is not None:
+                                al_kwargs["local_files_only"] = True
+                            try:
+                                self._local_aligner = Qwen3ForcedAligner.from_pretrained(al_source, **al_kwargs)
+                            except Exception:
+                                al_kwargs.pop("attn_implementation", None)
+                                self._local_aligner = Qwen3ForcedAligner.from_pretrained(al_source, **al_kwargs)
+                            if al_dev.startswith("cuda"):
+                                self._local_aligner.model = self._local_aligner.model.to(al_dev)
+                                self._local_aligner.device = torch.device(al_dev)
+                            _silence_third_party_asr_loggers()
+                            gc.collect()
+                            if al_dev.startswith("cuda"):
+                                try:
+                                    torch.cuda.empty_cache()
+                                except Exception:
+                                    pass
+                        return
+                    if req_backend == "vllm-http":
+                        raise RuntimeError(
+                            f"vLLM 服务 ({candidate_url}) 模型配置不匹配：服务端为 "
+                            f"model={srv_model}，本地请求为 model={self.model_name}。"
+                        )
+                elif req_backend == "vllm-http":
+                    raise RuntimeError(
+                        f"无法连接本地 WSL2 vLLM 推理服务 ({candidate_url})。\n"
+                        f"请先双击运行 启动WSL2_vLLM推理服务.bat（或在 WSL2 内启动 scripts/wsl_qwen3_vllm_server.py），\n"
+                        f"或改用 --qwen-backend transformers 回退到 Windows 本地推理。"
+                    )
 
         try:
             import torch
@@ -2096,6 +2306,63 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                 if importlib.util.find_spec("flash_attn") is not None
                 else "sdpa"
             )
+
+        # 2) Linux / WSL2 进程内直连 vLLM 后端
+        if req_backend == "vllm":
+            if resolved_device != "cuda":
+                raise RuntimeError("vLLM 后端仅支持 CUDA GPU，请确认在 Linux/WSL2 CUDA 环境下运行。")
+            eff_util = gpu_memory_utilization
+            if eff_util is None:
+                if self.aligner_model_name:
+                    eff_util = 0.62 if (self.vram_gb or 12.0) <= 13.5 else 0.72
+                else:
+                    eff_util = 0.80 if (self.vram_gb or 12.0) <= 13.5 else 0.85
+            self.gpu_memory_utilization = float(eff_util)
+            self.vllm_macro_batch_size = max(16, min(128, max(64, self.batch_size * 8)))
+            self.max_dynamic_batch_size = self.vllm_macro_batch_size
+            self.padded_audio_budget_sec = float(self.vllm_macro_batch_size * self.chunk_length)
+            vllm_kwargs: Dict[str, Any] = {
+                "model": model_source,
+                "gpu_memory_utilization": self.gpu_memory_utilization,
+                "max_model_len": 2048,
+                "max_num_batched_tokens": 4096 if (self.vram_gb or 12.0) <= 13.5 else 8192,
+                "max_num_seqs": min(64, self.vllm_macro_batch_size),
+                "max_inference_batch_size": self.vllm_macro_batch_size,
+                "max_new_tokens": self.max_new_tokens,
+                "dtype": resolved_compute,
+            }
+            if self.aligner_model_name:
+                _patch_qwen3_audio_encoder_attention_mask()
+                aligner_local = _resolve_local_hf_snapshot(self.aligner_model_name)
+                aligner_source = str(aligner_local) if aligner_local is not None else self.aligner_model_name
+                aligner_kwargs_vllm: Dict[str, Any] = {
+                    "dtype": torch_dtype,
+                    "device_map": device_map,
+                }
+                if attn_impl:
+                    aligner_kwargs_vllm["attn_implementation"] = attn_impl
+                if aligner_local is not None:
+                    aligner_kwargs_vllm["local_files_only"] = True
+                vllm_kwargs["forced_aligner"] = aligner_source
+                vllm_kwargs["forced_aligner_kwargs"] = aligner_kwargs_vllm
+            _silence_third_party_asr_loggers()
+            try:
+                self._model = Qwen3ASRModel.LLM(**vllm_kwargs)
+            except Exception:
+                if isinstance(vllm_kwargs.get("forced_aligner_kwargs"), dict):
+                    vllm_kwargs["forced_aligner_kwargs"].pop("attn_implementation", None)
+                    self._model = Qwen3ASRModel.LLM(**vllm_kwargs)
+                else:
+                    raise
+            _silence_third_party_asr_loggers()
+            self.backend = "vllm"
+            self.compute_type = f"vllm-{resolved_compute}"
+            gc.collect()
+            try:
+                torch.cuda.empty_cache()
+            except Exception:
+                pass
+            return
 
         load_kwargs: Dict[str, Any] = {
             "dtype": torch_dtype,
@@ -2221,11 +2488,15 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
         use_ts = bool(self.aligner_model_name)
         ctx_str = str(initial_prompt or "").strip()
 
-        batches = _build_qwen3_dynamic_batches(
-            chunks,
-            max_batch_items=self.max_dynamic_batch_size,
-            max_padded_audio_sec=self.padded_audio_budget_sec,
-        )
+        if self.backend in ("vllm-http", "vllm"):
+            macro_size = max(1, int(self.vllm_macro_batch_size))
+            batches = [chunks[i : i + macro_size] for i in range(0, len(chunks), macro_size)]
+        else:
+            batches = _build_qwen3_dynamic_batches(
+                chunks,
+                max_batch_items=self.max_dynamic_batch_size,
+                max_padded_audio_sec=self.padded_audio_budget_sec,
+            )
 
         items: List[CleanedSubtitleItem] = []
         seen: set[Tuple[float, float, str]] = set()
@@ -2236,36 +2507,142 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
         last_report_t = t0
 
         for batch in batches:
-            audio_batch = [(c_audio, 16000) for _, _, c_audio in batch]
             batch_max_dur = max(max(0.1, float(ce - cs)) for cs, ce, _ in batch)
             batch_max_tokens = _estimate_qwen3_max_new_tokens(
                 batch_max_dur, ceiling=self.max_new_tokens
             )
-            call_kwargs: Dict[str, Any] = {
-                "audio": audio_batch,
-                "context": [ctx_str] * len(batch) if ctx_str else "",
-                "language": [qwen_lang] * len(batch) if qwen_lang else None,
-                "return_time_stamps": use_ts,
-            }
-            has_max_tokens_attr = hasattr(self._model, "max_new_tokens")
-            prev_max_tokens = getattr(self._model, "max_new_tokens", None) if has_max_tokens_attr else None
-            try:
-                if has_max_tokens_attr:
-                    self._model.max_new_tokens = batch_max_tokens
-                if self._torch is not None:
-                    with self._torch.inference_mode():
+            results: List[Any]
+            if self.backend == "vllm-http":
+                ask_srv_ts = bool(use_ts and self.vllm_server_has_aligner)
+                payload = _encode_vllm_transcribe_payload(
+                    batch,
+                    sample_rate=16000,
+                    context=ctx_str,
+                    language=qwen_lang,
+                    return_time_stamps=ask_srv_ts,
+                    max_new_tokens=batch_max_tokens,
+                )
+                resp = _post_vllm_transcribe_chunks(str(self.vllm_url), payload)
+                raw_rows = resp.get("results") or []
+                results = [
+                    {
+                        "language": str(r.get("language", "") or (qwen_lang or "Chinese")),
+                        "text": str(r.get("text", "") or ""),
+                        "time_stamps": _normalize_vllm_http_timestamps(r.get("time_stamps")) if ask_srv_ts else None,
+                    }
+                    for r in raw_rows
+                ]
+                if use_ts and (not ask_srv_ts) and self._local_aligner is not None:
+                    align_chunks_h: List[Tuple[float, float, Tuple[int, Any, str, str]]] = []
+                    for idx_in_b, ((cs, ce, c_aud), row) in enumerate(zip(batch, results)):
+                        txt = row["text"]
+                        if txt.strip() and not _is_qwen3_context_echo(txt, ctx_str):
+                            align_chunks_h.append((cs, ce, (idx_in_b, c_aud, txt, row["language"])))
+                    if align_chunks_h:
+                        al_max = 6 if (self.vram_gb or 12.0) <= 13.5 else 14
+                        al_budget = 54.0 if (self.vram_gb or 12.0) <= 13.5 else 140.0
+                        for al_b in _build_qwen3_dynamic_batches(
+                            align_chunks_h,
+                            max_batch_items=al_max,
+                            max_padded_audio_sec=al_budget,
+                        ):
+                            a_in = [(payload_t[1], 16000) for _, _, payload_t in al_b]
+                            t_in = [payload_t[2] for _, _, payload_t in al_b]
+                            l_in = [payload_t[3] for _, _, payload_t in al_b]
+                            if self._torch is not None:
+                                with self._torch.inference_mode():
+                                    al_out = self._local_aligner.align(audio=a_in, text=t_in, language=l_in)
+                            else:
+                                al_out = self._local_aligner.align(audio=a_in, text=t_in, language=l_in)
+                            for (_, _, payload_t), al_item in zip(al_b, al_out):
+                                results[payload_t[0]]["time_stamps"] = al_item
+                        if self._torch is not None:
+                            try:
+                                self._torch.cuda.empty_cache()
+                            except Exception:
+                                pass
+            elif self.backend == "vllm":
+                audio_batch = [(c_audio, 16000) for _, _, c_audio in batch]
+                sp = getattr(self._model, "sampling_params", None)
+                prev_max_tok = getattr(sp, "max_tokens", None) if sp is not None else None
+                try:
+                    if sp is not None:
+                        sp.max_tokens = batch_max_tokens
+                    asr_res = self._model.transcribe(
+                        audio=audio_batch,
+                        context=[ctx_str] * len(batch) if ctx_str else "",
+                        language=[qwen_lang] * len(batch) if qwen_lang else None,
+                        return_time_stamps=False,
+                    )
+                finally:
+                    if sp is not None and prev_max_tok is not None:
+                        sp.max_tokens = prev_max_tok
+                if not isinstance(asr_res, (list, tuple)):
+                    asr_res = [asr_res]
+                results = [
+                    {
+                        "language": str(getattr(r, "language", "") or (qwen_lang or "Chinese")),
+                        "text": str(getattr(r, "text", "") or ""),
+                        "time_stamps": None,
+                    }
+                    for r in asr_res
+                ]
+                aligner = getattr(self._model, "forced_aligner", None) if use_ts else None
+                if use_ts and aligner is not None:
+                    align_chunks: List[Tuple[float, float, Tuple[int, Any, str, str]]] = []
+                    for idx_in_b, ((cs, ce, c_aud), row) in enumerate(zip(batch, results)):
+                        txt = row["text"]
+                        if txt.strip() and not _is_qwen3_context_echo(txt, ctx_str):
+                            align_chunks.append((cs, ce, (idx_in_b, c_aud, txt, row["language"])))
+                    if align_chunks:
+                        al_max = 6 if (self.vram_gb or 12.0) <= 13.5 else 14
+                        al_budget = 54.0 if (self.vram_gb or 12.0) <= 13.5 else 140.0
+                        for al_b in _build_qwen3_dynamic_batches(
+                            align_chunks,
+                            max_batch_items=al_max,
+                            max_padded_audio_sec=al_budget,
+                        ):
+                            a_in = [(payload_t[1], 16000) for _, _, payload_t in al_b]
+                            t_in = [payload_t[2] for _, _, payload_t in al_b]
+                            l_in = [payload_t[3] for _, _, payload_t in al_b]
+                            if self._torch is not None:
+                                with self._torch.inference_mode():
+                                    al_out = aligner.align(audio=a_in, text=t_in, language=l_in)
+                            else:
+                                al_out = aligner.align(audio=a_in, text=t_in, language=l_in)
+                            for (_, _, payload_t), al_item in zip(al_b, al_out):
+                                results[payload_t[0]]["time_stamps"] = al_item
+            else:
+                audio_batch = [(c_audio, 16000) for _, _, c_audio in batch]
+                call_kwargs: Dict[str, Any] = {
+                    "audio": audio_batch,
+                    "context": [ctx_str] * len(batch) if ctx_str else "",
+                    "language": [qwen_lang] * len(batch) if qwen_lang else None,
+                    "return_time_stamps": use_ts,
+                }
+                has_max_tokens_attr = hasattr(self._model, "max_new_tokens")
+                prev_max_tokens = getattr(self._model, "max_new_tokens", None) if has_max_tokens_attr else None
+                try:
+                    if has_max_tokens_attr:
+                        self._model.max_new_tokens = batch_max_tokens
+                    if self._torch is not None:
+                        with self._torch.inference_mode():
+                            results = self._model.transcribe(**call_kwargs)
+                    else:
                         results = self._model.transcribe(**call_kwargs)
-                else:
-                    results = self._model.transcribe(**call_kwargs)
-            finally:
-                if has_max_tokens_attr:
-                    self._model.max_new_tokens = prev_max_tokens
-            if not isinstance(results, (list, tuple)):
-                results = [results]
+                finally:
+                    if has_max_tokens_attr:
+                        self._model.max_new_tokens = prev_max_tokens
+                if not isinstance(results, (list, tuple)):
+                    results = list(results) if isinstance(results, tuple) else [results]
 
             for (c_start, c_end, _), res in zip(batch, results):
-                raw_text = str(getattr(res, "text", "") or "")
-                raw_ts = getattr(res, "time_stamps", None) if use_ts else None
+                if isinstance(res, dict):
+                    raw_text = str(res.get("text", "") or "")
+                    raw_ts = res.get("time_stamps") if use_ts else None
+                else:
+                    raw_text = str(getattr(res, "text", "") or "")
+                    raw_ts = getattr(res, "time_stamps", None) if use_ts else None
                 # 断句前整块拦截 Qwen3 Context 复读幻觉，避免整段热词/标题被切碎后漏网
                 if not raw_text.strip() or _is_qwen3_context_echo(raw_text, ctx_str):
                     continue
@@ -2348,6 +2725,9 @@ def create_asr_engine(
     chunk_length: Optional[int] = None,
     max_new_tokens: int = 512,
     use_hf_mirror: bool = False,
+    qwen_backend: str = "auto",
+    vllm_url: Optional[str] = None,
+    gpu_memory_utilization: Optional[float] = None,
 ) -> BaseAsrEngine:
     """ASR 引擎工厂：按 engine='qwen3'|'whisper'|'auto' 创建对应本地 GPU 推理实例."""
     eff_engine = normalize_asr_engine(engine)
@@ -2366,6 +2746,9 @@ def create_asr_engine(
             chunk_length=eff_chunk,
             max_new_tokens=max_new_tokens,
             use_hf_mirror=use_hf_mirror,
+            qwen_backend=qwen_backend,
+            vllm_url=vllm_url,
+            gpu_memory_utilization=gpu_memory_utilization,
         )
 
     eff_batch = 12 if batch_size is None else max(1, int(batch_size))
@@ -2646,6 +3029,9 @@ def run_asr_backfill(
     word_timestamps: bool = True,
     chunk_length: Optional[int] = None,
     max_new_tokens: int = 512,
+    qwen_backend: str = "auto",
+    vllm_url: Optional[str] = None,
+    gpu_memory_utilization: Optional[float] = None,
     workers: int = 1,
     prefetch: int = 2,
     shard_index: int = 0,
@@ -2758,16 +3144,31 @@ def run_asr_backfill(
                 chunk_length=chunk_length,
                 max_new_tokens=max_new_tokens,
                 use_hf_mirror=use_hf_mirror,
+                qwen_backend=qwen_backend,
+                vllm_url=vllm_url,
+                gpu_memory_utilization=gpu_memory_utilization,
             )
         engines.append(eng)
     actual_device = engines[0].device
     actual_lan = engines[0].subtitle_lan
     dyn_hint = ""
     if isinstance(engines[0], LocalQwen3AsrEngine):
-        dyn_hint = (
-            f" | 动态分桶: max_batch={engines[0].max_dynamic_batch_size}, "
-            f"budget={engines[0].padded_audio_budget_sec:.0f}s"
-        )
+        if engines[0].backend == "vllm-http":
+            al_mode = "服务端对齐" if engines[0].vllm_server_has_aligner else "本地GPU对齐"
+            dyn_hint = (
+                f" | 后端: vllm-http ({engines[0].vllm_url}, {al_mode}), "
+                f"宏批={engines[0].vllm_macro_batch_size}块"
+            )
+        elif engines[0].backend == "vllm":
+            dyn_hint = (
+                f" | 后端: vllm (gpu_util={engines[0].gpu_memory_utilization}), "
+                f"宏批={engines[0].vllm_macro_batch_size}块"
+            )
+        else:
+            dyn_hint = (
+                f" | 动态分桶: max_batch={engines[0].max_dynamic_batch_size}, "
+                f"budget={engines[0].padded_audio_budget_sec:.0f}s"
+            )
     emit(
         f"全部 {eff_workers} 个 Worker 就绪！引擎: {engines[0].engine_name} ({engines[0].model_name}) | "
         f"设备: {actual_device} ({engines[0].compute_type}) | 标记: {actual_lan}{dyn_hint} | 开启 {eff_prefetch} 路预取流水线..."
