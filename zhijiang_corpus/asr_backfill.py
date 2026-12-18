@@ -2042,27 +2042,43 @@ def _post_vllm_transcribe_chunks(
     payload: bytes,
     *,
     timeout: float = 900.0,
+    max_retries: int = 3,
 ) -> Dict[str, Any]:
-    """调用本地 WSL2 / Linux vLLM 服务执行整批语音块 ASR + ForcedAligner."""
+    """调用本地 WSL2 / Linux vLLM 服务执行整批语音块 ASR + ForcedAligner（内置自愈等待重试）."""
     base = str(url or "").strip().rstrip("/")
-    req = urllib.request.Request(
-        f"{base}/transcribe_chunks",
-        data=payload,
-        headers={"Content-Type": "application/octet-stream"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = ""
+    last_err: Optional[Exception] = None
+    for attempt in range(1, max(1, int(max_retries)) + 1):
+        req = urllib.request.Request(
+            f"{base}/transcribe_chunks",
+            data=payload,
+            headers={"Content-Type": "application/octet-stream"},
+            method="POST",
+        )
         try:
-            detail = exc.read().decode("utf-8", errors="replace")[:400]
-        except Exception:
-            pass
-        raise RuntimeError(f"vLLM 服务返回 HTTP {exc.code}: {detail}") from exc
-    except Exception as exc:
-        raise RuntimeError(f"调用 vLLM 服务失败 ({base}): {exc}") from exc
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8", errors="replace")[:400]
+            except Exception:
+                pass
+            last_err = RuntimeError(f"vLLM 服务返回 HTTP {exc.code}: {detail}")
+            retryable = exc.code in (500, 502, 503, 504)
+        except Exception as exc:
+            last_err = RuntimeError(f"调用 vLLM 服务失败 ({base}): {exc}")
+            retryable = True
+
+        if (not retryable) or attempt >= max_retries:
+            break
+        # 等待 WSL2 守护脚本自动重启 vLLM 服务（最长等 90s）后再重试当前批次
+        wait_deadline = time.monotonic() + 90.0
+        while time.monotonic() < wait_deadline:
+            time.sleep(2.0)
+            if _probe_qwen3_vllm_server(base, timeout=1.0) is not None:
+                break
+    assert last_err is not None
+    raise last_err
 
 
 def _normalize_vllm_http_timestamps(raw_ts: Any) -> Any:
@@ -2181,8 +2197,8 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                             except (TypeError, ValueError):
                                 pass
                         srv_max_batch = int(health.get("max_inference_batch_size") or 128)
-                        # 服务端自带对齐（含 sleep_relay 显存接力）时尽量用更大宏批（如 192 块），把接力次数压到每场 2~3 次
-                        self.vllm_macro_batch_size = max(8, min(192 if srv_ts else 64, srv_max_batch))
+                        # 服务端自带对齐（含 sleep_relay 显存接力）时用 128 块宏批，兼顾 ~200x 吞吐与 12GB 显存长跑稳定性
+                        self.vllm_macro_batch_size = max(8, min(128 if srv_ts else 64, srv_max_batch))
                         self.max_dynamic_batch_size = srv_max_batch
                         self.padded_audio_budget_sec = float(self.vllm_macro_batch_size * self.chunk_length)
                         self._model = None
@@ -3196,8 +3212,9 @@ def run_asr_backfill(
                 shutil.rmtree(stale, ignore_errors=True)
     tmp_root = Path(tempfile.mkdtemp(prefix=f"zj_asr_p{os.getpid()}_", dir=str(tmp_base)))
     input_q: queue.Queue[Optional[Tuple[int, Dict[str, Any]]]] = queue.Queue()
+    # 限制预取缓冲队列最多积压 eff_workers + 1 个分 P，避免多场 2h+ float32 语音块同时驻留撑爆 Windows 虚拟内存
     ready_q: queue.Queue[Optional[_PreparedAudioJob]] = queue.Queue(
-        maxsize=eff_workers + eff_prefetch + 1
+        maxsize=max(2, eff_workers + 1)
     )
 
     for idx, v in enumerate(targets, start=1):

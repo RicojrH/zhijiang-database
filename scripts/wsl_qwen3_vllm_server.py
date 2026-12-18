@@ -374,9 +374,9 @@ class Qwen3VllmRunner:
             if self.aligner_model_name and not self.sleep_relay:
                 gpu_memory_utilization = 0.72
             elif self.vram_gb <= 13.5:
-                # 12GB 卡（RTX 5070 Ti）：0.58 + max_num_batched_tokens=2048 可把单次 conv2d1 峰值压在 <450MiB，
-                # 同时留足 KV Cache (~1.3GiB) 与 sleep_relay 显存接力余量，多场连跑绝不 OOM。
-                gpu_memory_utilization = 0.58
+                # 12GB 卡（RTX 5070 Ti）：0.55 + max_num_batched_tokens=2048 + max_split_size_mb:128，
+                # 既保留 ~1.5GiB KV Cache 稳跑 ~200x，又彻底杜绝缓存池膨胀到 11.88GiB 触发 WDDM CUDA 未知错误。
+                gpu_memory_utilization = 0.55
             else:
                 gpu_memory_utilization = 0.80
         self.gpu_memory_utilization = float(gpu_memory_utilization)
@@ -697,7 +697,15 @@ def make_handler(runner: Qwen3VllmRunner):
                 self._send_json(200, resp)
             except Exception as exc:
                 traceback.print_exc()
-                self._send_json(500, {"error": str(exc)})
+                err_msg = str(exc)
+                is_fatal = any(
+                    k in err_msg
+                    for k in ("EngineDeadError", "EngineCore", "CUDA error", "cudaError", "device-side assert")
+                )
+                self._send_json(503 if is_fatal else 500, {"error": err_msg, "fatal": is_fatal})
+                if is_fatal:
+                    print("[vLLM] 检测到不可恢复的 EngineCore/CUDA 异常，退出进程交由守护脚本自动重启自愈...", flush=True)
+                    threading.Timer(0.2, lambda: os._exit(99)).start()
 
     return Handler
 
