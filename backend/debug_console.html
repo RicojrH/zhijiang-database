@@ -766,71 +766,18 @@
       <div id="annEditorList" style="display:flex;flex-direction:column;gap:10px;"></div>
     </div>
 
-    <div class="panel">
-      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-        <div>
-          <h3 style="margin:0;">5. 本地 GPU 语音识别（ASR）控制台</h3>
-          <span style="font-size:12px;color:var(--muted);">查看实时重录/补录进度，或直接从本后台启停本地 RTX GPU 识别任务（支持断点续跑）。</span>
-        </div>
-        <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollAsrStatus()">刷新实时进度</button>
-      </div>
-      <div id="asrProgressBox" style="font-size:13px;margin-bottom:10px;padding:10px 12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">正在读取本地数据库 ASR 进度...</div>
-      <div class="filters-row" style="margin-top:0;margin-bottom:8px;">
-        <label>推理模型：
-          <select id="asrPreset" onchange="onAsrPresetChange()">
-            <option value="qwen3|Qwen/Qwen3-ASR-1.7B" selected>Qwen3-ASR-1.7B + ForcedAligner（推荐，高精度）</option>
-            <option value="qwen3|Qwen/Qwen3-ASR-0.6B">Qwen3-ASR-0.6B + ForcedAligner（轻量高速）</option>
-            <option value="whisper|large-v3-turbo">Whisper large-v3-turbo（兼容旧引擎）</option>
-          </select>
-        </label>
-        <label>并行 GPU 进程数：
-          <select id="asrProcs">
-            <option value="1" selected>1 进程（Qwen3-1.7B 12G 显存推荐）</option>
-            <option value="2">2 进程（0.6B / Whisper 推荐）</option>
-            <option value="3">3 进程（仅 16G+ 显存适用）</option>
-          </select>
-        </label>
-        <label>Batch Size：
-          <input id="asrBatch" type="number" value="4" min="1" max="32" style="width:68px;" />
-        </label>
-        <label>限定 BV 号（可选）：
-          <input id="asrBvid" type="text" placeholder="如 BV1xxxx" style="width:128px;" />
-        </label>
-        <label>限定主播（可选）：
-          <input id="asrUp" type="text" placeholder="如 嘉然" style="width:88px;" />
-        </label>
-        <label>起始日期（可选）：
-          <input id="asrDateFrom" type="text" placeholder="YYYY-MM-DD" style="width:108px;" />
-        </label>
-      </div>
-      <div class="filters-row" style="margin-top:0;margin-bottom:10px;">
-        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
-          <input id="asrIncludeEmpty" type="checkbox" /> 含此前空语音(asr_empty)
-        </label>
-        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
-          <input id="asrForce" type="checkbox" /> 强制重录同模型分P
-        </label>
-        <button class="btn sec" id="btnAsrNew" onclick="startAsrJob('new_only')">补录无字幕新分P</button>
-        <button class="btn" id="btnAsrRetransAll" onclick="startAsrJob('retranscribe_asr')">重录已推理ASR场次（断点续跑）</button>
-        <button class="btn sec" id="btnAsrRetransWhisper" onclick="startAsrJob('retranscribe_whisper')">仅重录旧Whisper场次</button>
-        <button class="btn sec" style="color:#dc2626;border-color:#fca5a5;" onclick="stopAsrJob()">安全停止后台托管任务</button>
-        <button class="btn sec" onclick="jumpToOfficialSubUpgrade()" title="先检查过往 ASR / 无字幕分P是否已生成 B 站官方字幕，有的话直接用官方字幕覆盖">去检测官方字幕覆盖 ASR</button>
-      </div>
-      <div id="asrLog" class="log-box" style="max-height:220px;">暂无由本后台启动的 ASR 任务日志（若你在外部命令行启动了重录，上方进度条仍会实时同步数据库进度）。</div>
-    </div>
-
     <div class="panel" id="fusionWorkspacePanel" style="border-left:4px solid #0f766e;">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;color:#0f766e;">6. 过往官方字幕 Qwen3 重录与融合工作区（ai-zh → fused-qwen3-ai-zh）</h3>
-          <span style="font-size:12px;color:var(--muted);">对库里尚未经 Qwen3 识别的官方字幕（ai-zh）重录一遍，按「Qwen3口语主轨 + 官方补漏/中文演唱 - BGM乱码」互补融合，自动跳过已融合场次（支持断点续跑与随时暂停）。</span>
+          <h3 style="margin:0;">5. 本地 GPU Qwen3 识别与官方字幕融合工作区</h3>
+          <span style="font-size:12px;color:var(--muted);">统一托管本地 RTX GPU 任务：过往官方字幕重录融合（ai-zh → fused-qwen3-ai-zh）、无官方字幕旧版 Qwen3 v1 修复升级、无字幕新分P补录，全部支持断点续跑与随时安全暂停。</span>
         </div>
-        <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollAsrStatus()">刷新融合进度</button>
+        <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollAsrStatus()">刷新实时进度</button>
       </div>
-      <div id="fuseProgressBox" style="font-size:13px;margin-bottom:10px;padding:10px 12px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:8px;color:#115e59;">正在读取过往官方字幕融合进度...</div>
+      <div id="asrProgressBox" style="font-size:13px;margin-bottom:10px;padding:10px 12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">正在读取本地数据库 ASR 与融合进度...</div>
       <div class="filters-row" style="margin-top:0;margin-bottom:8px;">
         <label>主播筛选：
-          <select id="fuseUp">
+          <select id="asrUp">
             <option value="">全部主播</option>
             <option value="嘉然">嘉然</option>
             <option value="贝拉">贝拉</option>
@@ -842,56 +789,74 @@
           </select>
         </label>
         <label>时间范围：
-          <select id="fuseRange" onchange="onFuseRangeChange()">
+          <select id="asrRange" onchange="onAsrRangeChange()">
+            <option value="all" selected>全量历史（从新到旧）</option>
             <option value="days:7">近 7 天</option>
-            <option value="days:30" selected>近 30 天</option>
+            <option value="days:30">近 30 天</option>
             <option value="days:90">近 90 天</option>
             <option value="from:2026-01-01">2026 年以来</option>
-            <option value="all">全量历史（从新到旧）</option>
             <option value="custom">自定义日期</option>
           </select>
         </label>
         <label>起始日期：
-          <input id="fuseDateFrom" type="text" placeholder="YYYY-MM-DD" style="width:106px;" oninput="document.getElementById('fuseRange').value='custom'" />
+          <input id="asrDateFrom" type="text" placeholder="YYYY-MM-DD" style="width:106px;" oninput="document.getElementById('asrRange').value='custom'" />
         </label>
         <label>截止日期：
-          <input id="fuseDateTo" type="text" placeholder="YYYY-MM-DD" style="width:106px;" oninput="document.getElementById('fuseRange').value='custom'" />
+          <input id="asrDateTo" type="text" placeholder="YYYY-MM-DD" style="width:106px;" oninput="document.getElementById('asrRange').value='custom'" />
         </label>
         <label>限定 BV 号：
-          <input id="fuseBvid" type="text" placeholder="如 BV1DjmfzpEBs" style="width:132px;" />
+          <input id="asrBvid" type="text" placeholder="如 BV1xxxx" style="width:130px;" />
         </label>
         <label>单批上限：
-          <input id="fuseLimit" type="number" value="0" min="0" max="5000" title="0 表示处理当前筛选下的全部待融合分P" style="width:68px;" />
+          <input id="asrLimit" type="number" value="0" min="0" max="5000" title="0 表示处理当前筛选下的全部分P" style="width:66px;" />
+        </label>
+      </div>
+      <div class="filters-row" style="margin-top:0;margin-bottom:8px;">
+        <label>推理模型：
+          <select id="asrPreset" onchange="onAsrPresetChange()">
+            <option value="qwen3|Qwen/Qwen3-ASR-1.7B" selected>Qwen3-ASR-1.7B + ForcedAligner（推荐，高精度）</option>
+            <option value="qwen3|Qwen/Qwen3-ASR-0.6B">Qwen3-ASR-0.6B + ForcedAligner（轻量高速）</option>
+          </select>
+        </label>
+        <label>并行进程：
+          <select id="asrProcs">
+            <option value="1" selected>1 进程（12G 显存推荐）</option>
+            <option value="2">2 进程（0.6B 推荐）</option>
+            <option value="3">3 进程（16G+ 显存）</option>
+          </select>
+        </label>
+        <label>Batch：
+          <input id="asrBatch" type="number" value="4" min="1" max="32" style="width:60px;" />
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="asrShortestFirst" type="checkbox" /> 优先短场次
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;" title="过往已标声纹的单播融合后会自动继承声纹免重跑，仅对多人跨界或未标场次补跑声纹">
+          <input id="asrAutoVp" type="checkbox" checked /> 完成后自动补声纹
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="asrIncludeEmpty" type="checkbox" /> 含空语音(asr_empty)
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input id="asrForce" type="checkbox" /> 强制重录同模型
         </label>
       </div>
       <div class="filters-row" style="margin-top:0;margin-bottom:10px;">
-        <label>Qwen3 模型：
-          <select id="fuseModel" onchange="document.getElementById('fuseBatch').value = this.value.includes('0.6B') ? '8' : '4'">
-            <option value="Qwen/Qwen3-ASR-1.7B" selected>Qwen3-ASR-1.7B（推荐，最高精度）</option>
-            <option value="Qwen/Qwen3-ASR-0.6B">Qwen3-ASR-0.6B（更快，显存占用小）</option>
-          </select>
-        </label>
-        <label>Batch Size：
-          <input id="fuseBatch" type="number" value="4" min="1" max="32" style="width:62px;" />
-        </label>
-        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
-          <input id="fuseShortestFirst" type="checkbox" /> 优先短场次试跑
-        </label>
-        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
-          <input id="fuseAutoVp" type="checkbox" checked /> 融合完自动补跑声纹
-        </label>
+        <button class="btn" style="background:#0f766e;" id="btnFuseStart" onclick="startAsrJob('official_fuse')">重录官方并融合（ai-zh → fused）</button>
+        <button class="btn" id="btnAsrRetransAll" onclick="startAsrJob('retranscribe_asr')">修复旧版 ASR（Qwen3 v1 → v2）</button>
+        <button class="btn sec" id="btnAsrNew" onclick="startAsrJob('new_only')">补录无字幕新分P</button>
         <button class="btn sec" onclick="previewFusionCandidates()">预览待融合清单</button>
-        <button class="btn" style="background:#0f766e;" id="btnFuseStart" onclick="startOfficialFusionJob()">开始 Qwen3 重录并融合（断点续跑）</button>
+        <button class="btn sec" onclick="jumpToOfficialSubUpgrade()" title="检查无官方字幕 / Qwen3 v2 分P是否已新生成 B 站官方字幕（Qwen3 v2 将自动融合）">去检测官方字幕</button>
         <button class="btn sec" style="color:#dc2626;border-color:#fca5a5;" onclick="stopAsrJob()">安全停止任务</button>
       </div>
       <div id="fusePreviewBox" style="display:none;margin-bottom:10px;max-height:210px;overflow:auto;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:12.5px;"></div>
-      <div id="fuseLog" class="log-box" style="max-height:220px;">就绪：选择筛选范围后可先点「预览待融合清单」，再点「开始 Qwen3 重录并融合」。与上方 GPU ASR 控制台共用显存互斥保护。</div>
+      <div id="asrLog" class="log-box" style="max-height:240px;">暂无由本后台启动的 GPU 任务日志（若你在外部命令行启动了重录或融合，上方双进度条仍会实时同步数据库进度）。</div>
     </div>
 
     <div class="panel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
-          <h3 style="margin:0;">7. 声纹发言人标注控制台（CAM++ + WeSpeaker 跨时期融合）</h3>
+          <h3 style="margin:0;">6. 声纹发言人标注控制台（CAM++ + WeSpeaker 跨时期融合）</h3>
           <span style="font-size:12px;color:var(--muted);">为多人场与影厅/观影反应回逐行标注实际发言人（嘉然/贝拉/乃琳/向晚/心宜/思诺/双人重叠/其他原声），支持断点续跑。</span>
         </div>
         <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollVpStatus()">刷新声纹进度</button>
@@ -3223,12 +3188,8 @@ async function saveAnnouncements(publishNow) {
 
 function onAsrPresetChange() {
   const val = (document.getElementById('asrPreset').value || 'qwen3|Qwen/Qwen3-ASR-1.7B').split('|');
-  const eng = val[0];
   const model = val[1] || '';
-  if (eng === 'whisper') {
-    document.getElementById('asrBatch').value = '12';
-    document.getElementById('asrProcs').value = '2';
-  } else if (model.toLowerCase().includes('0.6b')) {
+  if (model.toLowerCase().includes('0.6b')) {
     document.getElementById('asrBatch').value = '8';
     document.getElementById('asrProcs').value = '1';
   } else {
@@ -3237,72 +3198,21 @@ function onAsrPresetChange() {
   }
 }
 
-async function pollAsrStatus() {
-  const r = await fetch('/api/v1/admin/asr/status');
-  const data = await r.json();
-  const p = data.progress || {};
-  const j = data.job || {};
-  const noSubParts = Number(p.no_subtitle_parts || 0);
-  const qwenV2Done = Number(p.qwen3_v2_asr_done || 0);
-  const qwenV1Rem = Number(p.qwen3_v1_remaining || 0);
-  const whisperRem = Number(p.whisper_asr_remaining || 0);
-  const asrAll = Number(p.asr_all_parts || 0);
-  const qwenV2Pct = Number(p.qwen3_v2_upgrade_pct_hours || 0);
-  const qwenReadyTag = p.qwen3_ready
-    ? '<span style="color:var(--ok);font-weight:600;">Qwen3-ASR v2 已就绪</span>'
-    : '<span style="color:var(--warn);font-weight:600;">Qwen3-ASR 未安装</span>';
-  const barLabel = `Qwen3-ASR v2 升级进度：<b>${qwenV2Done} / ${asrAll}</b> 个 ASR 分P（按时长 <b>${qwenV2Pct}%</b>，旧版 Qwen3 待重录 ${qwenV1Rem} 个 / ${p.qwen3_v1_hours_remaining || 0} 小时，旧 Whisper 剩 ${whisperRem} 个 / ${p.whisper_hours_remaining || 0} 小时）`;
-  document.getElementById('asrProgressBox').innerHTML = `
-    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
-      <span>引擎状态：${qwenReadyTag}</span>
-      <span>无字幕待补录：<b>${noSubParts}</b> 个分P（${p.no_subtitle_hours || 0} 小时）</span>
-      <span>${barLabel}</span>
-      <span>后台托管状态：<b>${j.running ? '运行中 (' + esc(j.mode) + ')' : '空闲'}</b></span>
-    </div>
-    <div style="margin-top:8px;height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;">
-      <div style="height:100%;width:${Math.min(100, qwenV2Pct)}%;background:var(--primary);transition:width 0.3s;"></div>
-    </div>
-  `;
-  const fuseBox = document.getElementById('fuseProgressBox');
-  if (fuseBox) {
-    const fDone = Number(p.fused_done_parts || 0);
-    const fDoneH = Number(p.fused_done_hours || 0);
-    const fRem = Number(p.official_unfused_parts || 0);
-    const fRemH = Number(p.official_unfused_hours || 0);
-    const fTotal = Number(p.official_fuse_total_parts || 0);
-    const fPctH = Number(p.official_fuse_pct_hours || 0);
-    const fRunning = j.running && (j.mode === 'official_fuse' || String(j.mode || '').includes('外部'));
-    fuseBox.innerHTML = `
-      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
-        <span>已融合：<b>${fDone} / ${fTotal}</b> 个官方分P（${fDoneH} 小时，按时长 <b>${fPctH}%</b>）</span>
-        <span>待重录融合：<b>${fRem}</b> 个官方分P（约 ${fRemH} 小时）</span>
-        <span>GPU 任务状态：<b>${j.running ? (fRunning ? '融合运行中' : '占用中 (' + esc(j.mode) + ')') : '空闲'}</b></span>
-      </div>
-      <div style="margin-top:8px;height:8px;background:#ccfbf1;border-radius:999px;overflow:hidden;">
-        <div style="height:100%;width:${Math.min(100, fPctH)}%;background:#0f766e;transition:width 0.3s;"></div>
-      </div>
-    `;
-  }
-  if (j.logs && j.logs.length) {
-    const box = document.getElementById('asrLog');
-    box.textContent = j.logs.join('\n');
-    box.scrollTop = box.scrollHeight;
-    const fLog = document.getElementById('fuseLog');
-    if (fLog && (j.mode === 'official_fuse' || j.external)) {
-      fLog.textContent = j.logs.join('\n');
-      fLog.scrollTop = fLog.scrollHeight;
-    }
-  }
-  if (j.running && !asrTimer) {
-    asrTimer = setInterval(pollAsrStatus, 5000);
+function onAsrRangeChange() {
+  const v = document.getElementById('asrRange').value || '';
+  if (v.startsWith('from:')) {
+    document.getElementById('asrDateFrom').value = v.slice(5);
+  } else if (v !== 'custom') {
+    document.getElementById('asrDateFrom').value = '';
+    document.getElementById('asrDateTo').value = '';
   }
 }
 
-function getFuseFilters() {
-  const rangeVal = document.getElementById('fuseRange').value || 'days:30';
+function getUnifiedAsrFilters() {
+  const rangeVal = document.getElementById('asrRange').value || 'all';
   let days = 0;
-  let dateFrom = (document.getElementById('fuseDateFrom').value || '').trim();
-  const dateTo = (document.getElementById('fuseDateTo').value || '').trim();
+  let dateFrom = (document.getElementById('asrDateFrom').value || '').trim();
+  const dateTo = (document.getElementById('asrDateTo').value || '').trim();
   if (rangeVal.startsWith('days:')) {
     days = parseInt(rangeVal.slice(5), 10) || 0;
     dateFrom = '';
@@ -3313,29 +3223,77 @@ function getFuseFilters() {
     dateFrom = '';
   }
   return {
-    up_name: (document.getElementById('fuseUp').value || '').trim() || null,
-    bvid: (document.getElementById('fuseBvid').value || '').trim() || null,
+    up_name: (document.getElementById('asrUp').value || '').trim() || null,
+    bvid: (document.getElementById('asrBvid').value || '').trim() || null,
     days: days > 0 ? days : null,
     date_from: dateFrom || null,
     date_to: dateTo || null,
-    limit: parseInt(document.getElementById('fuseLimit').value || '0', 10) || 0,
-    shortest_first: !!document.getElementById('fuseShortestFirst').checked,
-    auto_voiceprint: !!document.getElementById('fuseAutoVp').checked,
+    limit: parseInt(document.getElementById('asrLimit').value || '0', 10) || 0,
+    shortest_first: !!document.getElementById('asrShortestFirst').checked,
+    auto_voiceprint: !!document.getElementById('asrAutoVp').checked,
+    include_asr_empty: !!document.getElementById('asrIncludeEmpty').checked,
+    force: !!document.getElementById('asrForce').checked,
   };
 }
 
-function onFuseRangeChange() {
-  const v = document.getElementById('fuseRange').value || '';
-  if (v.startsWith('from:')) {
-    document.getElementById('fuseDateFrom').value = v.slice(5);
-  } else if (v !== 'custom') {
-    document.getElementById('fuseDateFrom').value = '';
-    document.getElementById('fuseDateTo').value = '';
+async function pollAsrStatus() {
+  const r = await fetch('/api/v1/admin/asr/status');
+  const data = await r.json();
+  const p = data.progress || {};
+  const j = data.job || {};
+  const noSubParts = Number(p.no_subtitle_parts || 0);
+  const qwenV2Done = Number(p.qwen3_v2_asr_done || 0);
+  const qwenV1Rem = Number(p.qwen3_v1_remaining || 0);
+  const asrAll = Number(p.asr_all_parts || 0);
+  const qwenV2Pct = Number(p.qwen3_v2_upgrade_pct_hours || 0);
+  const fDone = Number(p.fused_done_parts || 0);
+  const fDoneH = Number(p.fused_done_hours || 0);
+  const fRem = Number(p.official_unfused_parts || 0);
+  const fRemH = Number(p.official_unfused_hours || 0);
+  const fTotal = Number(p.official_fuse_total_parts || 0);
+  const fPctH = Number(p.official_fuse_pct_hours || 0);
+  const qwenReadyTag = p.qwen3_ready
+    ? '<span style="color:var(--ok);font-weight:600;">Qwen3-ASR v2 已就绪</span>'
+    : '<span style="color:var(--warn);font-weight:600;">Qwen3-ASR 未安装</span>';
+  const modeNameMap = {
+    official_fuse: '官方字幕重录融合',
+    retranscribe_asr: '修复旧版 Qwen3 v1',
+    new_only: '补录无字幕新分P',
+  };
+  const jobLabel = j.running ? `运行中 (${esc(modeNameMap[j.mode] || j.mode)})` : '空闲';
+  document.getElementById('asrProgressBox').innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:8px;">
+      <span>引擎：${qwenReadyTag}</span>
+      <span>无字幕待补录：<b>${noSubParts}</b> 个（${p.no_subtitle_hours || 0} 小时）</span>
+      <span>GPU 任务状态：<b>${jobLabel}</b></span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;">
+      <div style="padding:8px 10px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:6px;color:#115e59;">
+        <div><b>① 官方字幕融合</b>：<b>${fDone} / ${fTotal}</b> 场（${fDoneH}h，按时长 <b>${fPctH}%</b>，剩 ${fRem} 场 / ${fRemH}h）</div>
+        <div style="margin-top:6px;height:7px;background:#ccfbf1;border-radius:999px;overflow:hidden;">
+          <div style="height:100%;width:${Math.min(100, fPctH)}%;background:#0f766e;transition:width 0.3s;"></div>
+        </div>
+      </div>
+      <div style="padding:8px 10px;background:#eef2ff;border:1px solid #c7d2fe;border-radius:6px;color:#312e81;">
+        <div><b>② 无官方字幕修复</b>：<b>${qwenV2Done} / ${asrAll}</b> 场（按时长 <b>${qwenV2Pct}%</b>，旧版 v1 剩 ${qwenV1Rem} 场 / ${p.qwen3_v1_hours_remaining || 0}h）</div>
+        <div style="margin-top:6px;height:7px;background:#e0e7ff;border-radius:999px;overflow:hidden;">
+          <div style="height:100%;width:${Math.min(100, qwenV2Pct)}%;background:var(--primary);transition:width 0.3s;"></div>
+        </div>
+      </div>
+    </div>
+  `;
+  if (j.logs && j.logs.length) {
+    const box = document.getElementById('asrLog');
+    box.textContent = j.logs.join('\n');
+    box.scrollTop = box.scrollHeight;
+  }
+  if (j.running && !asrTimer) {
+    asrTimer = setInterval(pollAsrStatus, 5000);
   }
 }
 
 async function previewFusionCandidates() {
-  const f = getFuseFilters();
+  const f = getUnifiedAsrFilters();
   const qs = new URLSearchParams();
   if (f.up_name) qs.set('up_name', f.up_name);
   if (f.bvid) qs.set('bvid', f.bvid);
@@ -3370,7 +3328,7 @@ async function previewFusionCandidates() {
   `).join('');
   box.innerHTML = `
     <div style="padding:7px 10px;background:#f8fafc;border-bottom:1px solid var(--border);font-weight:600;">
-      共匹配 <b>${data.total_parts}</b> 个待融合分P（总时长约 <b>${data.total_hours}</b> 小时，以下展示前 ${data.preview_count} 场）：
+      共匹配 <b>${data.total_parts}</b> 个待融合官方分P（总时长约 <b>${data.total_hours}</b> 小时，以下展示前 ${data.preview_count} 场）：
     </div>
     <table style="width:100%;border-collapse:collapse;">
       <thead><tr style="background:#f8fafc;text-align:left;border-bottom:1px solid var(--border);">
@@ -3382,16 +3340,17 @@ async function previewFusionCandidates() {
   `;
 }
 
-async function startOfficialFusionJob() {
-  const f = getFuseFilters();
-  const model = document.getElementById('fuseModel').value || 'Qwen/Qwen3-ASR-1.7B';
-  const batchSize = parseInt(document.getElementById('fuseBatch').value || '4', 10);
+async function startAsrJob(mode) {
+  const preset = (document.getElementById('asrPreset').value || 'qwen3|Qwen/Qwen3-ASR-1.7B').split('|');
+  const engine = preset[0] || 'qwen3';
+  const model = preset[1] || null;
+  const f = getUnifiedAsrFilters();
   const body = {
-    mode: 'official_fuse',
-    engine: 'qwen3',
+    mode,
+    engine,
     model,
-    processes: 1,
-    batch_size: batchSize,
+    processes: parseInt(document.getElementById('asrProcs').value || '1', 10),
+    batch_size: parseInt(document.getElementById('asrBatch').value || '4', 10),
     beam_size: 2,
     bvid: f.bvid,
     up_name: f.up_name,
@@ -3400,42 +3359,9 @@ async function startOfficialFusionJob() {
     date_to: f.date_to,
     shortest_first: f.shortest_first,
     auto_voiceprint: f.auto_voiceprint,
+    include_asr_empty: f.include_asr_empty,
+    force: f.force,
     limit: f.limit,
-    force: false,
-  };
-  const r = await fetch('/api/v1/admin/asr/start', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(body),
-  });
-  const data = await r.json();
-  if (!r.ok) { alert(data.detail || '启动 Qwen3 融合任务失败'); return; }
-  document.getElementById('fuseLog').textContent = '已启动后台 Qwen3 重录与融合任务，正在加载模型并拉流...';
-  pollAsrStatus();
-  if (asrTimer) clearInterval(asrTimer);
-  asrTimer = setInterval(pollAsrStatus, 3000);
-}
-
-async function startAsrJob(mode) {
-  const preset = (document.getElementById('asrPreset').value || 'qwen3|Qwen/Qwen3-ASR-1.7B').split('|');
-  const engine = preset[0] || 'qwen3';
-  const model = preset[1] || null;
-  const bvid = (document.getElementById('asrBvid').value || '').trim() || null;
-  const upName = (document.getElementById('asrUp').value || '').trim() || null;
-  const dateFrom = (document.getElementById('asrDateFrom').value || '').trim() || null;
-  const body = {
-    mode,
-    engine,
-    model,
-    processes: parseInt(document.getElementById('asrProcs').value || '1', 10),
-    batch_size: parseInt(document.getElementById('asrBatch').value || '4', 10),
-    beam_size: 2,
-    bvid,
-    up_name: upName,
-    date_from: dateFrom,
-    include_asr_empty: !!document.getElementById('asrIncludeEmpty').checked,
-    force: !!document.getElementById('asrForce').checked,
-    limit: 0
   };
   const r = await fetch('/api/v1/admin/asr/start', {
     method: 'POST',
@@ -3443,7 +3369,8 @@ async function startAsrJob(mode) {
     body: JSON.stringify(body)
   });
   const data = await r.json();
-  if (!r.ok) { alert(data.detail || '启动 ASR 失败'); return; }
+  if (!r.ok) { alert(data.detail || '启动 GPU 任务失败'); return; }
+  document.getElementById('asrLog').textContent = '已启动后台 GPU 任务，正在加载模型并拉流...';
   pollAsrStatus();
   if (asrTimer) clearInterval(asrTimer);
   asrTimer = setInterval(pollAsrStatus, 3000);
