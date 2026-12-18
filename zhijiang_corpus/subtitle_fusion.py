@@ -27,6 +27,91 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _LATIN_RE = re.compile(r"[A-Za-z]")
 _NORM_RE = re.compile(r"[^\u4e00-\u9fff0-9a-zA-Z]+")
 
+# 枝江核心专有名词（按长度降序匹配，用于融合阶段衡量 Qwen3 与官方字幕的热词准确度，
+# 防止 B 站官方无热词 AI 字幕覆盖掉 Qwen3 已经识别正确的专有名词）
+_DOMAIN_HOTWORDS: Tuple[str, ...] = tuple(
+    sorted(
+        (
+            "嘉然", "嘉心糖", "小嘉然", "然然", "然宝", "然比", "然姐", "戴安娜",
+            "贝拉", "贝极星", "小贝拉", "拉姐", "星宝",
+            "乃琳", "奶淇琳", "乃宝", "乃老师",
+            "向晚", "顶碗人", "晚晚", "晚比",
+            "心宜", "心球仪", "宜宝", "小宜", "球宝", "小心思",
+            "思诺", "小海诺", "小海螺", "小螺", "诺宝", "小诺",
+            "枝江娱乐", "枝江", "a-soul", "asoul", "一个魂", "珈乐", "皇珈骑士",
+        ),
+        key=len,
+        reverse=True,
+    )
+)
+_DOMAIN_HOTWORD_RE = re.compile(
+    "|".join(re.escape(w) for w in _DOMAIN_HOTWORDS),
+    re.IGNORECASE,
+)
+
+# 融合去重专用的同音/常见误识折叠表（仅用于比较两条邻近字幕是否说的是同一句话，
+# 绝不直接改写输出正文）：避免官方字幕因时间偏移 + 专有名词错字（如“家人跑了” vs “嘉然跑了”、
+# “假心它能飞” vs “嘉心糖能飞”）绕过字符相似度阈值并污染 Qwen3 正确结果。
+_DEDUP_HOMOPHONE_MAP: Tuple[Tuple[str, str], ...] = tuple(
+    sorted(
+        (
+            ("假心糖", "嘉心糖"), ("夹心糖", "嘉心糖"), ("家心糖", "嘉心糖"), ("加心糖", "嘉心糖"),
+            ("佳心糖", "嘉心糖"), ("嘉新糖", "嘉心糖"), ("家新糖", "嘉心糖"), ("嘉欣糖", "嘉心糖"),
+            ("嘉兴糖", "嘉心糖"), ("假心它", "嘉心糖"), ("假心她", "嘉心糖"), ("假心他", "嘉心糖"),
+            ("小家人", "小嘉然"),
+            ("家人", "嘉然"), ("嘉人", "嘉然"), ("佳人", "嘉然"), ("家然", "嘉然"), ("加然", "嘉然"), ("佳然", "嘉然"),
+            ("达安娜", "戴安娜"), ("贾安娜", "戴安娜"), ("大安娜", "戴安娜"),
+            ("冉宝", "然宝"), ("燃宝", "然宝"), ("染宝", "然宝"),
+            ("冉姐", "然姐"), ("燃姐", "然姐"), ("染姐", "然姐"),
+            ("冉冉", "然然"), ("燃燃", "然然"),
+            ("染比", "然比"), ("燃比", "然比"), ("冉比", "然比"), ("染笔", "然比"), ("燃笔", "然比"),
+            ("佩拉", "贝拉"), ("被拉", "贝拉"), ("贝啦", "贝拉"), ("拉拉", "贝拉"), ("辣辣", "贝拉"),
+            ("辣姐", "拉姐"),
+            ("北极星", "贝极星"), ("贝吉星", "贝极星"), ("被极星", "贝极星"),
+            ("奶琳", "乃琳"), ("乃林", "乃琳"), ("奶林", "乃琳"), ("奶玲", "乃琳"), ("奶灵", "乃琳"),
+            ("奶麒麟", "奶淇琳"), ("乃麒麟", "奶淇琳"), ("奶淇淋", "奶淇琳"), ("冰淇淋", "奶淇琳"),
+            ("奶宝", "乃宝"), ("奈宝", "乃宝"), ("奶包", "乃宝"),
+            ("奶老师", "乃老师"), ("奈老师", "乃老师"), ("南老师", "乃老师"), ("男老师", "乃老师"), ("赖老师", "乃老师"),
+            ("向往", "向晚"), ("像晚", "向晚"),
+            ("顶晚人", "顶碗人"), ("丁晚人", "顶碗人"), ("顶万人", "顶碗人"),
+            ("婉婉", "晚晚"), ("碗碗", "晚晚"), ("碗比", "晚比"), ("玩比", "晚比"), ("婉比", "晚比"),
+            ("心仪", "心宜"), ("欣怡", "心宜"), ("心怡", "心宜"), ("心意", "心宜"),
+            ("星球仪", "心球仪"), ("星球衣", "心球仪"), ("新球仪", "心球仪"), ("星球一", "心球仪"), ("心球一", "心球仪"),
+            ("怡宝", "宜宝"), ("一宝", "宜宝"), ("仪宝", "宜宝"), ("易宝", "宜宝"), ("伊宝", "宜宝"),
+            ("小姨", "小宜"), ("小仪", "小宜"), ("小怡", "小宜"), ("小一", "小宜"), ("小艺", "小宜"),
+            ("斯诺", "思诺"), ("诗诺", "思诺"), ("施诺", "思诺"),
+            ("罗宝", "诺宝"), ("洛宝", "诺宝"), ("糯宝", "诺宝"),
+            ("小海罗", "小海诺"), ("小海洛", "小海诺"), ("小孩诺", "小海诺"),
+            ("小罗", "小螺"), ("小洛", "小诺"), ("小落", "小诺"),
+            ("之江", "枝江"), ("知江", "枝江"), ("支江", "枝江"), ("这江", "枝江"),
+            ("a索", "asoul"), ("asou", "asoul"),
+        ),
+        key=lambda kv: len(kv[0]),
+        reverse=True,
+    )
+)
+_DEDUP_HOMOPHONE_LOOKUP = dict(_DEDUP_HOMOPHONE_MAP)
+_DEDUP_HOMOPHONE_RE = re.compile(
+    "|".join(re.escape(k) for k, _ in _DEDUP_HOMOPHONE_MAP),
+    re.IGNORECASE,
+)
+
+
+def _count_domain_hotwords(text: str) -> int:
+    if not text:
+        return 0
+    return len(_DOMAIN_HOTWORD_RE.findall(text))
+
+
+def _homophone_dedup_key(text: str) -> str:
+    norm = _norm_text(text)
+    if not norm:
+        return ""
+    return _DEDUP_HOMOPHONE_RE.sub(
+        lambda m: _DEDUP_HOMOPHONE_LOOKUP.get(m.group(0).lower(), m.group(0)),
+        norm,
+    )
+
 
 @dataclass
 class FusionStats:
@@ -40,6 +125,8 @@ class FusionStats:
     speakers_inherited: int = 0
     speakers_unlabeled: int = 0
     speakers_ambiguous: int = 0
+    qwen_hotword_protected: int = 0
+    official_homophone_deduped: int = 0
     output_total: int = 0
 
 
@@ -62,6 +149,7 @@ def fuse_qwen3_and_official_subtitles(
     up_name: Optional[str] = None,
     pub_date: Optional[str] = None,
     scene_type: Optional[str] = None,
+    speaker_donors: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Tuple[List[Dict[str, Any]], FusionStats]:
     """将同一分 P 的 Qwen3 字幕与 B 站官方字幕融合为单条高质量时间轴."""
     stats = FusionStats(qwen_input=len(qwen_subs), official_input=len(official_subs))
@@ -159,12 +247,48 @@ def fuse_qwen3_and_official_subtitles(
                 return True
         return False
 
-    # 2. 主轨：保留不在官方中文演唱覆盖区内的 Qwen3 字幕
+    # 2. 主轨：保留所有常规口语 Qwen3 字幕；
+    #    即使落在官方中文演唱覆盖区内，也做逐句精判：
+    #      - 若该句实际未被官方有效 ♪ 行覆盖（歌间短插话），保留 Qwen3；
+    #      - 若 Qwen3 识别出的枝江专有名词热词数严格多于重叠官方 ♪ 行（防官方错词覆盖 Qwen3 正确结果），保留 Qwen3！
+    valid_singing_music: List[Tuple[float, float, int]] = []
+    for i in sorted(valid_music_idx):
+        os_i, oe_i = float(o_list[i]["start_sec"]), float(o_list[i]["end_sec"])
+        if _in_singing_region(os_i, oe_i):
+            cleaned_o = clean_subtitle_text(
+                str(o_list[i].get("content") or ""),
+                up_name=up_name,
+                pub_date=pub_date,
+            )
+            valid_singing_music.append((os_i, oe_i, _count_domain_hotwords(cleaned_o)))
+
     kept_q: List[Dict[str, Any]] = []
     for q in q_list:
         qs, qe = float(q["start_sec"]), float(q["end_sec"])
         if _in_singing_region(qs, qe):
-            continue
+            q_dur = max(0.05, qe - qs)
+            ov_music = [
+                (ms, me, m_hot)
+                for ms, me, m_hot in valid_singing_music
+                if me > qs and ms < qe
+            ]
+            music_ov = sum(_interval_overlap(qs, qe, ms, me) for ms, me, _ in ov_music)
+            if (music_ov / q_dur) < 0.25:
+                # 歌间插话未被官方 ♪ 行覆盖：保留 Qwen3 更高精度口语
+                pass
+            else:
+                q_cleaned = clean_subtitle_text(
+                    str(q.get("content") or ""),
+                    up_name=up_name,
+                    pub_date=pub_date,
+                )
+                q_hot = _count_domain_hotwords(q_cleaned)
+                m_hot_total = sum(m_hot for _, _, m_hot in ov_music)
+                if q_hot > m_hot_total:
+                    # Qwen3 命中了官方未识出的专有名词热词：绝不被官方错词覆盖
+                    stats.qwen_hotword_protected += 1
+                else:
+                    continue
         item = dict(q)
         item["source"] = FUSED_SUBTITLE_SOURCE
         item["_origin"] = "qwen3"
@@ -187,8 +311,8 @@ def fuse_qwen3_and_official_subtitles(
         ]
 
     # 3. 补齐层：
-    #    - 在官方中文演唱覆盖区内：采用官方有效演唱/歌词行；
-    #    - 在普通口语区：采用与 Qwen3 主轨无显著时间重叠且无文本重复的官方非音乐口语行（填补 Qwen3 漏段）。
+    #    - 在官方中文演唱覆盖区内：采用官方有效演唱/歌词行（但不覆盖已被热词/插话护栏保留的 Qwen3 行）；
+    #    - 非音乐行（含歌间插话与普通口语区）：统一做时间重叠 + 文本/同音去重，严防官方错词重复污染 Qwen3 主轨。
     rescued_o: List[Dict[str, Any]] = []
     for idx, o in enumerate(o_list):
         os_, oe = float(o["start_sec"]), float(o["end_sec"])
@@ -198,7 +322,13 @@ def fuse_qwen3_and_official_subtitles(
         if is_music:
             if idx not in valid_music_idx:
                 continue
+            ov_q = _query_q_window(os_, oe)
+            ov = sum(_interval_overlap(os_, oe, float(q["start_sec"]), float(q["end_sec"])) for q in ov_q)
+            dur = max(0.05, oe - os_)
             if _in_singing_region(os_, oe):
+                # 若该时间段已被受保护的 Qwen3 正确热词/插话行覆盖，则跳过劣质官方 ♪ 行
+                if (ov / dur) >= 0.30 or ov >= 0.65:
+                    continue
                 item = dict(o)
                 item["source"] = FUSED_SUBTITLE_SOURCE
                 item["_origin"] = "official_singing"
@@ -206,9 +336,6 @@ def fuse_qwen3_and_official_subtitles(
                 stats.official_singing_kept += 1
                 continue
             # 演唱覆盖区之外的零星有效中文 ♪ 行：仅在 Qwen3 完全无覆盖时补入
-            ov_q = _query_q_window(os_, oe)
-            ov = sum(_interval_overlap(os_, oe, float(q["start_sec"]), float(q["end_sec"])) for q in ov_q)
-            dur = max(0.05, oe - os_)
             if ov / dur < 0.15:
                 item = dict(o)
                 item["source"] = FUSED_SUBTITLE_SOURCE
@@ -217,18 +344,9 @@ def fuse_qwen3_and_official_subtitles(
                 stats.official_singing_kept += 1
             continue
 
-        # 非音乐行：若落在演唱覆盖区内，说明是歌曲间插话/歌词补句，直接保留
-        if _in_singing_region(os_, oe):
-            item = dict(o)
-            item["source"] = FUSED_SUBTITLE_SOURCE
-            item["_origin"] = "official_singing"
-            rescued_o.append(item)
-            stats.official_singing_kept += 1
-            continue
-
-        # 普通口语区：检测与 Qwen3 主轨的时间重叠 + 文本重复
+        # 非音乐口语行（无论是否在演唱区内，均严格尊重已保留的 Qwen3 主轨，绝不覆盖 Qwen3 口语）
         dur = max(0.05, oe - os_)
-        nearby_q = _query_q_window(os_ - 2.2, oe + 2.2)
+        nearby_q = _query_q_window(os_ - 2.5, oe + 2.5)
         ov = sum(_interval_overlap(os_, oe, float(q["start_sec"]), float(q["end_sec"])) for q in nearby_q)
         if (ov / dur) >= 0.30 or ov >= 0.65:
             continue
@@ -236,12 +354,18 @@ def fuse_qwen3_and_official_subtitles(
         o_norm = _norm_text(content)
         if not o_norm:
             continue
+        o_canon = _homophone_dedup_key(content)
 
         is_dup = False
+        is_homophone_dup = False
         if nearby_q:
             combined_q_norm = "".join(_norm_text(str(q["content"])) for q in nearby_q)
+            combined_q_canon = "".join(_homophone_dedup_key(str(q["content"])) for q in nearby_q)
             if len(o_norm) >= 3 and o_norm in combined_q_norm:
                 is_dup = True
+            elif len(o_canon) >= 3 and o_canon in combined_q_canon:
+                is_dup = True
+                is_homophone_dup = True
             else:
                 for q in nearby_q:
                     qn = _norm_text(str(q["content"]))
@@ -254,7 +378,18 @@ def fuse_qwen3_and_official_subtitles(
                     if difflib.SequenceMatcher(None, o_norm, qn).ratio() >= 0.58:
                         is_dup = True
                         break
+                    # 同音热词折叠后去重（防“家人跑了”与“嘉然跑了”、“假心它能飞”与“嘉心糖能飞”因时间略偏而并存）
+                    qc = _homophone_dedup_key(str(q["content"]))
+                    if qc and (
+                        (len(o_canon) >= 4 and (o_canon in qc or qc in o_canon))
+                        or difflib.SequenceMatcher(None, o_canon, qc).ratio() >= 0.65
+                    ):
+                        is_dup = True
+                        is_homophone_dup = True
+                        break
         if is_dup:
+            if is_homophone_dup:
+                stats.official_homophone_deduped += 1
             continue
 
         # 轻微裁剪边界，防止与紧邻 Qwen3 行重叠
@@ -272,9 +407,12 @@ def fuse_qwen3_and_official_subtitles(
         item["start_sec"] = adj_s
         item["end_sec"] = adj_e
         item["source"] = FUSED_SUBTITLE_SOURCE
-        item["_origin"] = "official_gap"
+        item["_origin"] = "official_singing" if _in_singing_region(os_, oe) else "official_gap"
         rescued_o.append(item)
-        stats.official_gap_filled += 1
+        if _in_singing_region(os_, oe):
+            stats.official_singing_kept += 1
+        else:
+            stats.official_gap_filled += 1
 
     # 4. 合并清洗、标准化与去重
     merged = kept_q + rescued_o
@@ -289,7 +427,7 @@ def fuse_qwen3_and_official_subtitles(
                 str(d.get("speaker_name") or "").strip(),
                 float(d.get("speaker_conf") or 0.0),
             )
-            for d in (*q_list, *o_list)
+            for d in (*q_list, *o_list, *(speaker_donors or ()))
             if str(d.get("speaker_name") or "").strip()
         ],
         key=lambda x: (x[0], x[1]),

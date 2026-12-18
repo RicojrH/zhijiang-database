@@ -406,21 +406,115 @@ def ingest_bvids(
                         if chosen.lan.startswith("ai-") or chosen.ai_type > 0
                         else "bilibili_cc"
                     )
-                    rows = [
-                        SubtitleRow(
-                            up_name=up_name,
-                            bvid=vinfo.bvid,
-                            page=p.page,
-                            pub_date=eff_pub_date,
-                            start_sec=item.start_sec,
-                            end_sec=item.end_sec,
-                            content=item.content,
-                            scene_type=rec_scene,
-                            is_visible=1,
-                            source=source_tag,
+                    existing_lan = str((existing or {}).get("subtitle_lan") or "").strip().lower()
+                    existing_status = str((existing or {}).get("subtitle_status") or "").strip().lower()
+                    if existing and existing_status == "ok" and existing_lan.startswith("fused-"):
+                        # 已融合 Qwen3 + 官方字幕的分 P 严禁被纯官方 ai-zh 降级覆盖
+                        summary.parts_skipped += 1
+                        emit(
+                            f"[{idx}/{total_bvids}] 保护已融合轨，跳过官方降级覆盖: "
+                            f"{up_name} {vinfo.bvid} P{p.page} ({eff_pub_date}) [{existing_lan}]"
                         )
-                        for item in cleaned_items
-                    ]
+                        db.log_ingest(
+                            run_id, vinfo.bvid, p.page, "skipped", f"preserve_{existing_lan}"
+                        )
+                        continue
+
+                    eff_subtitle_lan = chosen.lan
+                    eff_meta = dict(extra_meta)
+                    if (
+                        existing
+                        and existing_status == "ok"
+                        and existing_lan.startswith("asr-qwen3-v2-")
+                        and cleaned_items
+                    ):
+                        # 已有 Qwen3-ASR v2 字幕时，即便 force=True 也自动与官方字幕互补融合，绝不直接降级覆盖
+                        from .subtitle_fusion import (
+                            FUSED_SUBTITLE_LAN,
+                            FUSED_SUBTITLE_SOURCE,
+                            fuse_qwen3_and_official_subtitles,
+                        )
+
+                        with db.session() as conn:
+                            existing_qwen = [
+                                dict(r)
+                                for r in conn.execute(
+                                    """
+                                    SELECT start_sec, end_sec, content, speaker_name, speaker_conf, source
+                                      FROM subtitles
+                                     WHERE bvid = ? AND page = ?
+                                     ORDER BY start_sec ASC, end_sec ASC
+                                    """,
+                                    (vinfo.bvid, p.page),
+                                ).fetchall()
+                            ]
+                        official_dicts = [
+                            {
+                                "start_sec": item.start_sec,
+                                "end_sec": item.end_sec,
+                                "content": item.content,
+                                "speaker_name": "",
+                                "speaker_conf": 0.0,
+                                "source": source_tag,
+                            }
+                            for item in cleaned_items
+                        ]
+                        eff_scene_for_fuse = str(
+                            existing.get("scene_type") or rec_scene or "unknown"
+                        )
+                        fused_dicts, fstats = fuse_qwen3_and_official_subtitles(
+                            existing_qwen,
+                            official_dicts,
+                            up_name=up_name,
+                            pub_date=eff_pub_date,
+                            scene_type=eff_scene_for_fuse,
+                        )
+                        rows = [
+                            SubtitleRow(
+                                up_name=up_name,
+                                bvid=vinfo.bvid,
+                                page=p.page,
+                                pub_date=eff_pub_date,
+                                start_sec=r["start_sec"],
+                                end_sec=r["end_sec"],
+                                content=r["content"],
+                                scene_type=eff_scene_for_fuse,
+                                speaker_name=str(r.get("speaker_name") or ""),
+                                speaker_conf=float(r.get("speaker_conf") or 0.0),
+                                is_visible=1,
+                                source=FUSED_SUBTITLE_SOURCE,
+                            )
+                            for r in fused_dicts
+                        ]
+                        eff_subtitle_lan = FUSED_SUBTITLE_LAN
+                        eff_meta["subtitle_fusion"] = {
+                            "qwen_lan": str(existing.get("subtitle_lan") or ""),
+                            "official_lan": chosen.lan,
+                            "qwen_kept": fstats.qwen_kept,
+                            "official_gap_filled": fstats.official_gap_filled,
+                            "official_singing_kept": fstats.official_singing_kept,
+                            "official_music_dropped": fstats.official_music_dropped,
+                            "singing_regions": fstats.singing_regions,
+                            "qwen_hotword_protected": fstats.qwen_hotword_protected,
+                            "official_homophone_deduped": fstats.official_homophone_deduped,
+                            "fused_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        }
+                    else:
+                        rows = [
+                            SubtitleRow(
+                                up_name=up_name,
+                                bvid=vinfo.bvid,
+                                page=p.page,
+                                pub_date=eff_pub_date,
+                                start_sec=item.start_sec,
+                                end_sec=item.end_sec,
+                                content=item.content,
+                                scene_type=rec_scene,
+                                is_visible=1,
+                                source=source_tag,
+                            )
+                            for item in cleaned_items
+                        ]
                     vid_rec = VideoRecord(
                         bvid=vinfo.bvid,
                         page=p.page,
@@ -433,14 +527,14 @@ def ingest_bvids(
                         pub_date=eff_pub_date,
                         pub_ts=vinfo.pub_ts,
                         duration_sec=p.duration_sec or vinfo.duration_sec,
-                        subtitle_lan=chosen.lan,
+                        subtitle_lan=eff_subtitle_lan,
                         subtitle_status="ok" if rows else "no_subtitle",
                         line_count=len(rows),
                         scene_type=rec_scene,
                         scene_confidence=rec_scene_conf,
                         scene_reason=rec_scene_reason,
                         scene_locked=rec_scene_locked,
-                        extra_meta=extra_meta,
+                        extra_meta=eff_meta,
                     )
                     inserted, dup = db.save_video_and_subtitles(
                         vid_rec, rows, replace_existing=force

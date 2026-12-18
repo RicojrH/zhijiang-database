@@ -733,6 +733,46 @@ def test_domain_normalization_and_fuzzy_search(tmp_path: Path) -> None:
         "祝我们乃老师单播顺利，趁乃老师直播给乃老师工位打扫，也请乃老师和乃老师吃饭，高中男老师不变"
     )
 
+    # 1c. v1.2 全成员高频漏识与护栏回归校验（嘉然/嘉心糖/然宝/然姐/戴安娜/小宜/宜宝/诺宝/乃宝/乃老师/贝拉/A-SOUL）
+    assert apply_domain_corrections("家人跑了", up_name="嘉然", pub_date="2026-12-17") == "嘉然跑了"
+    assert (
+        apply_domain_corrections("假心它才飞，爱家人才对，家人就是美。", up_name="嘉然", pub_date="2026-12-17")
+        == "嘉心糖才飞，爱嘉然才对，嘉然就是美。"
+    )
+    assert apply_domain_corrections("我们一家人就不说两家话，谁不爱家人呢？", up_name="心宜", pub_date="2026-12-17") == (
+        "我们一家人就不说两家话，谁不爱家人呢？"
+    )
+    assert apply_domain_corrections("关注家人顿顿解馋，健身小家人和佳人小姐，乱世佳人不变", up_name="嘉然", pub_date="2026-12-17") == (
+        "关注嘉然顿顿解馋，健身小嘉然和嘉然小姐，乱世佳人不变"
+    )
+    assert apply_domain_corrections("我是A索嘉然达安娜，冉宝燃宝染宝和冉姐燃姐", up_name="嘉然", pub_date="2026-12-17") == (
+        "我是A-SOUL嘉然戴安娜，然宝然宝然宝和然姐然姐"
+    )
+    assert apply_domain_corrections("我相信宜宝的审美，坐姿仪宝和心球仪宝宝还有地球仪宝宝", up_name="心宜", pub_date="2026-12-15") == (
+        "我相信宜宝的审美，坐姿宜宝和心球仪宝宝还有地球仪宝宝"
+    )
+    assert apply_domain_corrections("一宝有点太远了，如有一宝和唯一宝贝不变", up_name="嘉然", pub_date="2026-12-15") == (
+        "宜宝有点太远了，如有一宝和唯一宝贝不变"
+    )
+    assert apply_domain_corrections("给小姨戴手套，小仪堂堂登场，小姨妈和小仪式感不变", up_name="心宜", pub_date="2026-12-17") == (
+        "给小宜戴手套，小宜堂堂登场，小姨妈和小仪式感不变"
+    )
+    assert apply_domain_corrections("谢谢罗宝洛宝糯宝，罗宝石和佩洛宝箱不变", up_name="思诺", pub_date="2026-11-26") == (
+        "谢谢诺宝诺宝诺宝，罗宝石和佩洛宝箱不变"
+    )
+    assert apply_domain_corrections("给男老师发信息，因为南老师很强，江南老师不变", up_name="思诺", pub_date="2026-11-26") == (
+        "给乃老师发信息，因为乃老师很强，江南老师不变"
+    )
+    assert apply_domain_corrections("奶包有电流声，酸奶包装和很奶包不变", up_name="乃琳", pub_date="2026-11-16") == (
+        "乃宝有电流声，酸奶包装和很奶包不变"
+    )
+    assert apply_domain_corrections("佩拉在我身边，阿卡佩拉和洛佩拉不变", up_name="嘉然", pub_date="2025-06-16") == (
+        "贝拉在我身边，阿卡佩拉和洛佩拉不变"
+    )
+    assert apply_domain_corrections("心球一糖画，实心球一砸不变", up_name="心宜", pub_date="2026-12-09") == (
+        "心球仪糖画，实心球一砸不变"
+    )
+
     # 2. 同音模糊查询 + 中阿数词双向模糊扩展 + 规则文件热重载校验
     from zhijiang_corpus.normalizer import expand_numeral_variants, load_rules
 

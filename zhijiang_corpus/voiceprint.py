@@ -1295,7 +1295,7 @@ def run_voiceprint_batch(
                     err_msg: Optional[str] = None
                     try:
                         if not cid:
-                            info = bili.fetch_video_info(bvid)
+                            info = bili.get_video_info(bvid)
                             for p in info.pages:
                                 if p.page == page:
                                     cid = p.cid

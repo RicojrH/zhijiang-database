@@ -722,7 +722,7 @@ class BilibiliClient:
         bvid: str,
         timeout: float = 180.0,
     ) -> Any:
-        """流式下载 B 站音频流到本地临时文件（自动尝试备用 CDN 节点）."""
+        """流式下载 B 站音频流到本地临时文件（自动尝试备用 CDN 节点并校验 Content-Length 完整性）."""
         from pathlib import Path
 
         dest = Path(out_path)
@@ -735,20 +735,37 @@ class BilibiliClient:
             "Referer": f"https://www.bilibili.com/video/{bvid}/",
             "Origin": "https://www.bilibili.com",
         }
+        stream_timeout = httpx.Timeout(
+            connect=min(20.0, float(timeout)),
+            read=min(60.0, float(timeout)),
+            write=30.0,
+            pool=20.0,
+        )
         for url in urls:
             try:
+                expected_len: Optional[int] = None
+                bytes_written = 0
                 with httpx.stream(
                     "GET",
                     url,
                     headers=headers,
-                    timeout=timeout,
+                    timeout=stream_timeout,
                     follow_redirects=True,
                 ) as resp:
                     resp.raise_for_status()
+                    cl_raw = resp.headers.get("content-length")
+                    ce_raw = resp.headers.get("content-encoding")
+                    if cl_raw and cl_raw.strip().isdigit() and not ce_raw:
+                        expected_len = int(cl_raw.strip())
                     with tmp_path.open("wb") as f:
                         for chunk in resp.iter_bytes(chunk_size=65536):
                             if chunk:
                                 f.write(chunk)
+                                bytes_written += len(chunk)
+                if expected_len is not None and expected_len > 0 and bytes_written < expected_len:
+                    raise RuntimeError(
+                        f"音频流下载不完整 ({bytes_written}/{expected_len} 字节)"
+                    )
                 if tmp_path.exists() and tmp_path.stat().st_size > 0:
                     tmp_path.replace(dest)
                     return dest

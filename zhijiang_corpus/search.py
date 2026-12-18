@@ -256,20 +256,20 @@ class SearchService:
             where_clauses.insert(0, "subtitles_fts MATCH ?")
             params.insert(0, fts_expr)
             if req.sort == "relevance":
-                order_sql = "ORDER BY bm25(subtitles_fts) ASC, s.pub_date DESC, s.start_sec ASC"
+                order_sql = "ORDER BY bm25(subtitles_fts) ASC, s.pub_date DESC, s.start_sec ASC, s.id ASC"
             elif req.sort == "date_asc":
-                order_sql = "ORDER BY s.pub_date ASC, s.bvid ASC, s.page ASC, s.start_sec ASC"
+                order_sql = "ORDER BY s.pub_date ASC, s.bvid ASC, s.page ASC, s.start_sec ASC, s.id ASC"
             else:
-                order_sql = "ORDER BY s.pub_date DESC, s.bvid DESC, s.page ASC, s.start_sec ASC"
+                order_sql = "ORDER BY s.pub_date DESC, s.bvid DESC, s.page ASC, s.start_sec ASC, s.id ASC"
         else:
             from_sql = """
                 FROM subtitles s
                 LEFT JOIN videos v ON v.bvid = s.bvid AND v.page = s.page
             """
             if req.sort == "date_asc":
-                order_sql = "ORDER BY s.pub_date ASC, s.bvid ASC, s.page ASC, s.start_sec ASC"
+                order_sql = "ORDER BY s.pub_date ASC, s.bvid ASC, s.page ASC, s.start_sec ASC, s.id ASC"
             else:
-                order_sql = "ORDER BY s.pub_date DESC, s.bvid DESC, s.page ASC, s.start_sec ASC"
+                order_sql = "ORDER BY s.pub_date DESC, s.bvid DESC, s.page ASC, s.start_sec ASC, s.id ASC"
 
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 

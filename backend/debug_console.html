@@ -270,6 +270,23 @@
     .feedback-ctx-text { flex: 1; min-width: 180px; overflow-wrap: anywhere; }
     .feedback-ctx-edit { white-space: nowrap; }
     .feedback-context-error { color: #b91c1c; font-size: 12.5px; line-height: 1.5; }
+    .feedback-hot-error {
+      margin-top: 4px; padding: 6px 8px; border-radius: 6px;
+      border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c;
+      font-size: 12px; line-height: 1.5;
+    }
+    .card.feedback-located-card {
+      border-color: #2563eb;
+      border-left: 4px solid #2563eb;
+      background: #eff6ff;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    }
+    .badge.located-target {
+      background: #dbeafe;
+      color: #1d4ed8;
+      border: 1px solid #93c5fd;
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
@@ -968,7 +985,7 @@
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
           <h3 style="margin:0;">2. 高频报错热点聚合</h3>
-          <span style="font-size:12px;color:var(--muted);">按字幕条目汇总“不准确”次数并降序排列；点击“查看本场”可直接跳到字幕检索页核对。</span>
+          <span style="font-size:12px;color:var(--muted);">按字幕条目汇总“不准确”次数并降序排列；点击“查看本场字幕”可直接跳到字幕检索页并精准定位高亮错误行。</span>
         </div>
         <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="loadFeedbackHotspots()">刷新热点</button>
       </div>
@@ -1267,11 +1284,13 @@ function renderDebugPagers() {
   document.getElementById('debugPagerBottom').innerHTML = html;
 }
 
-async function runSearch(page) {
+async function runSearch(page, options = {}) {
   if (!hasQuery()) {
     resetFilters();
     return;
   }
+  const highlightSubtitleId = Number(options && options.highlightSubtitleId ? options.highlightSubtitleId : 0);
+  const locateNote = (options && options.locateNote) ? String(options.locateNote) : '';
   currentPage = Math.max(1, page || 1);
   const offset = (currentPage - 1) * pageLimit;
   const q = document.getElementById('qInput').value.trim();
@@ -1305,8 +1324,9 @@ async function runSearch(page) {
     const parts = Object.entries(data.fuzzy_expanded).map(([k, v]) => `${k} → ${v.join(' / ')}`);
     expNote = ` ｜ 同音扩展：${parts.join('；')}`;
   }
+  const locateSuffix = locateNote ? ` ｜ ${locateNote}` : '';
   document.getElementById('searchSummary').textContent =
-    `共命中 ${p.total.toLocaleString()} 条字幕（当前显示 ${startNum} - ${endNum}）${expNote}`;
+    `共命中 ${p.total.toLocaleString()} 条字幕（当前显示 ${startNum} - ${endNum}）${expNote}${locateSuffix}`;
   renderDebugPagers();
 
   const box = document.getElementById('searchResults');
@@ -1366,9 +1386,11 @@ async function runSearch(page) {
       const label = it.source_label || '源：B站官方AI字幕';
       sourceBadge = `<span class="badge src-badge src-official" tabindex="0" onclick="event.stopPropagation();this.classList.toggle('tip-open')">${esc(label)}<span class="src-popover">${esc(tip)}</span></span>`;
     }
+    const isLocatedTarget = highlightSubtitleId > 0 && Number(it.id) === highlightSubtitleId;
     return `
-    <div class="card" id="card-${it.id}">
+    <div class="card${isLocatedTarget ? ' feedback-located-card' : ''}" id="card-${it.id}">
       <div class="card-meta">
+        ${isLocatedTarget ? '<span class="badge located-target">反馈定位目标</span>' : ''}
         <span class="badge up">${esc((!it.up_name || it.up_name === 'A-SOUL' || it.up_name === 'unknown' || it.up_name === '未知') ? '未区分直播间' : it.up_name)}</span>
         <span class="badge scene">${esc(it.scene_type)}</span>
         ${sourceBadge}
@@ -1395,6 +1417,15 @@ async function runSearch(page) {
     </div>
   `;
   }).join('');
+
+  if (highlightSubtitleId > 0) {
+    requestAnimationFrame(() => {
+      const targetCard = document.getElementById('card-' + highlightSubtitleId);
+      if (targetCard) {
+        targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  }
 }
 
 function applySubtitleUpdateToDom(subId, data) {
@@ -2002,8 +2033,7 @@ async function submitBatchSpeakers() {
 }
 
 function searchByBvid(bvid) {
-  document.getElementById('qInput').value = '';
-  document.getElementById('bvidFilter').value = bvid;
+  clearSearchFiltersForSession(bvid);
   switchTab('search');
   runSearch(1);
 }
@@ -2681,7 +2711,125 @@ function renderFeedbackContextErrorRow(tr, message) {
   const td = document.createElement('td');
   td.colSpan = 6;
   td.innerHTML = `<div class="feedback-context-box"><div class="feedback-context-error">${esc(message)}</div></div>`;
+  row.appendChild(td);
   tr.insertAdjacentElement('afterend', row);
+}
+
+async function fetchFeedbackContextWindow(bvid, page, startSec, feedbackContent) {
+  for (const margin of [45, 120]) {
+    const params = new URLSearchParams({
+      page: String(page),
+      start_sec: String(Math.max(0, startSec - margin)),
+      end_sec: String(startSec + margin),
+      limit: '200',
+    });
+    const r = await fetch(`/api/v1/videos/${encodeURIComponent(bvid)}/subtitles?${params.toString()}`, {
+      cache: 'no-store',
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || `读取本地上下文失败（HTTP ${r.status}）`);
+    const items = Array.isArray(data.items) ? data.items : [];
+    const target = pickFeedbackLocalTarget(items, startSec, feedbackContent);
+    if (target || margin === 120) {
+      return { data, items, target };
+    }
+  }
+  return { data: {}, items: [], target: null };
+}
+
+function clearSearchFiltersForSession(bvid) {
+  document.getElementById('qInput').value = '';
+  document.getElementById('sceneFilter').value = '';
+  document.getElementById('dateFrom').value = '';
+  document.getElementById('dateTo').value = '';
+  document.getElementById('bvidFilter').value = bvid;
+  selectedUps.clear();
+  selectedSpeakers.clear();
+  document.querySelectorAll('#upChips .chip').forEach(c => c.classList.toggle('active', c.dataset.up === ''));
+  document.querySelectorAll('#speakerChips .chip').forEach(c => c.classList.toggle('active', c.dataset.speaker === ''));
+}
+
+async function jumpToLocatedSubtitle(opts) {
+  const bvid = String(opts.bvid || '').trim();
+  if (!bvid) return;
+  const page = Math.max(1, parseInt(String(opts.page || 1), 10) || 1);
+  const startSec = Number(opts.startSec);
+  const endSec = Number(opts.endSec);
+  const cloudSubtitleId = Number(opts.cloudSubtitleId || 0);
+  const content = String(opts.content || '');
+  const sort = document.getElementById('sortFilter')?.value === 'date_asc' ? 'date_asc' : 'date_desc';
+
+  const params = new URLSearchParams({
+    bvid,
+    page: String(page),
+    limit: String(pageLimit),
+    sort,
+  });
+  if (Number.isFinite(startSec) && startSec >= 0) params.set('start_sec', String(startSec));
+  if (Number.isFinite(endSec) && endSec >= 0) params.set('end_sec', String(endSec));
+  if (content) params.set('content', content);
+  if (cloudSubtitleId > 0) params.set('subtitle_id', String(cloudSubtitleId));
+
+  const r = await fetch(`/api/v1/admin/subtitles/locate?${params.toString()}`, { cache: 'no-store' });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data.found) {
+    throw new Error(data.detail || `本地语料库未定位到该条字幕（HTTP ${r.status}）`);
+  }
+
+  const efBvid = String(data.bvid || bvid);
+  clearSearchFiltersForSession(efBvid);
+  const mappingNote = cloudSubtitleId && cloudSubtitleId !== Number(data.subtitle_id)
+    ? `已定位错误行：云端字幕 ID ${cloudSubtitleId} → 本地字幕 ID ${data.subtitle_id}（第 ${data.target_page} 页 · ${data.start_hms}）`
+    : `已定位错误行：本地字幕 ID ${data.subtitle_id}（第 ${data.target_page} 页 · ${data.start_hms}）`;
+  const redirectNote = data.redirected_from?.target_bvid
+    ? `，旧场次已映射至 ${data.redirected_from.target_bvid}`
+    : '';
+  switchTab('search');
+  await runSearch(Number(data.target_page || 1), {
+    highlightSubtitleId: Number(data.subtitle_id || 0),
+    locateNote: mappingNote + redirectNote,
+  });
+  return data;
+}
+
+async function locateHotspotSubtitle(btn) {
+  const card = btn.closest('.feedback-hot-card');
+  const prevErr = card ? card.querySelector('.feedback-hot-error') : null;
+  if (prevErr) prevErr.remove();
+
+  const bvid = btn.dataset.hotLocateBvid || '';
+  const page = Math.max(1, parseInt(btn.dataset.hotLocatePage || '1', 10) || 1);
+  const startSec = Number(btn.dataset.hotLocateStart || 0);
+  const endSec = Number(btn.dataset.hotLocateEnd || 0);
+  const cloudSubtitleId = Number(btn.dataset.hotLocateCloudId || 0);
+  const content = btn.dataset.hotLocateContent || '';
+
+  const origLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '定位中...';
+  try {
+    await jumpToLocatedSubtitle({
+      bvid,
+      page,
+      startSec,
+      endSec,
+      cloudSubtitleId,
+      content,
+    });
+  } catch (err) {
+    if (card) {
+      const box = document.createElement('div');
+      box.className = 'feedback-hot-error';
+      box.innerHTML = `${esc(err.message || String(err))} <button type="button" class="link-btn" style="padding:0 4px;font-size:12px;">仍按 BV 打开本场</button>`;
+      box.querySelector('button')?.addEventListener('click', () => searchByBvid(bvid));
+      card.appendChild(box);
+    } else {
+      alert(err.message || String(err));
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origLabel;
+  }
 }
 
 async function locateFeedbackSubtitle(btn) {
@@ -2691,6 +2839,7 @@ async function locateFeedbackSubtitle(btn) {
   const bvid = btn.dataset.feedbackLocateBvid || '';
   const page = Math.max(1, parseInt(btn.dataset.feedbackLocatePage || '1', 10) || 1);
   const startSec = Number(btn.dataset.feedbackLocateStart || 0);
+  const endSec = Number(btn.dataset.feedbackLocateEnd || 0);
   const cloudSubtitleId = Number(btn.dataset.feedbackLocateCloudId || 0);
   const feedbackContent = btn.dataset.feedbackLocateContent || '';
 
@@ -2712,20 +2861,7 @@ async function locateFeedbackSubtitle(btn) {
   btn.disabled = true;
   btn.textContent = '定位中...';
   try {
-    const margin = 120;
-    const params = new URLSearchParams({
-      page: String(page),
-      start_sec: String(Math.max(0, startSec - margin)),
-      end_sec: String(startSec + margin),
-      limit: '200',
-    });
-    const r = await fetch(`/api/v1/videos/${encodeURIComponent(bvid)}/subtitles?${params.toString()}`, {
-      cache: 'no-store',
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.detail || `读取本地上下文失败（HTTP ${r.status}）`);
-    const items = Array.isArray(data.items) ? data.items : [];
-    const target = pickFeedbackLocalTarget(items, startSec, feedbackContent);
+    const { data, items, target } = await fetchFeedbackContextWindow(bvid, page, startSec, feedbackContent);
     if (!target) {
       throw new Error('本地语料库附近没有找到这条字幕。请先在「云端同步」页执行一次增量同步，再回来定位；若本地字幕已被改写，也可先在检索页按 BV 号查找。');
     }
@@ -2773,6 +2909,7 @@ async function locateFeedbackSubtitle(btn) {
       <div class="feedback-context-head">
         <span class="feedback-context-title">已定位：${esc(mappingNote)}${esc(redirectNote)}</span>
         <span style="display:flex;gap:8px;align-items:center;">
+          <button class="link-btn feedback-context-jump-search" type="button">去检索页定位 ↗</button>
           <a class="link-btn" href="${esc(jumpUrl)}" target="_blank" rel="noopener noreferrer">打开 B 站该时间点 ↗</a>
           <button class="link-btn feedback-context-close" type="button">收起</button>
         </span>
@@ -2793,6 +2930,20 @@ async function locateFeedbackSubtitle(btn) {
     }
     btn.disabled = false;
     btn.textContent = '收起上下文';
+    contextRow.querySelector('.feedback-context-jump-search')?.addEventListener('click', async () => {
+      try {
+        await jumpToLocatedSubtitle({
+          bvid: efBvid,
+          page: efPage,
+          startSec: target.start_sec,
+          endSec: target.end_sec || endSec,
+          cloudSubtitleId: target.id,
+          content: target.content || feedbackContent,
+        });
+      } catch (err) {
+        alert(err.message || String(err));
+      }
+    });
     contextRow.querySelector('.feedback-context-close')?.addEventListener('click', () => {
       contextRow.classList.add('hidden');
       btn.textContent = '查看本场';
@@ -2905,12 +3056,20 @@ async function loadFeedbackHotspots() {
             ｜ 不准确占比：${Number(it.inaccurate_ratio || 0).toFixed(1)}%（${Number(it.total_count || 0)} 条）
             ${it.latest_search_query ? `<br />最近搜索词：${esc(it.latest_search_query)}` : ''}
           </div>
-          ${it.bvid ? `<div><button class="btn sec" data-hot-locate-bvid="${esc(it.bvid)}" style="padding:4px 10px;font-size:12px;">查看本场字幕</button></div>` : ''}
+          ${it.bvid ? `<div><button class="btn sec"
+            data-hot-locate-bvid="${esc(it.bvid)}"
+            data-hot-locate-page="${Number(it.page || 1)}"
+            data-hot-locate-start="${Number(it.start_sec || 0)}"
+            data-hot-locate-end="${Number(it.end_sec || 0)}"
+            data-hot-locate-cloud-id="${it.subtitle_id}"
+            data-hot-locate-content="${esc(it.subtitle_content || '')}"
+            title="跳到字幕检索页并直接定位高亮这条错误字幕"
+            style="padding:4px 10px;font-size:12px;">查看本场字幕</button></div>` : ''}
         </div>
       `;
     }).join('');
     gridEl.querySelectorAll('[data-hot-locate-bvid]').forEach(btn => {
-      btn.addEventListener('click', () => searchByBvid(btn.dataset.hotLocateBvid || ''));
+      btn.addEventListener('click', () => locateHotspotSubtitle(btn));
     });
   } catch (err) {
     summaryEl.innerHTML = `<span style="color:#b91c1c;">热点聚合失败：${esc(err.message || String(err))}</span>`;
@@ -3241,6 +3400,7 @@ async function pollAsrStatus() {
   const data = await r.json();
   const p = data.progress || {};
   const j = data.job || {};
+  const v = data.vllm || {};
   const noSubParts = Number(p.no_subtitle_parts || 0);
   const qwenV2Done = Number(p.qwen3_v2_asr_done || 0);
   const qwenV1Rem = Number(p.qwen3_v1_remaining || 0);
@@ -3255,6 +3415,18 @@ async function pollAsrStatus() {
   const qwenReadyTag = p.qwen3_ready
     ? '<span style="color:var(--ok);font-weight:600;">Qwen3-ASR v2 已就绪</span>'
     : '<span style="color:var(--warn);font-weight:600;">Qwen3-ASR 未安装</span>';
+  let vllmTag = '';
+  if (v.online) {
+    const vramTxt = (v.vram_used_mb != null && v.vram_free_mb != null)
+      ? ` · VRAM ${(v.vram_used_mb / 1024).toFixed(1)}G/剩${(v.vram_free_mb / 1024).toFixed(1)}G`
+      : '';
+    const ramTxt = (v.wsl_ram_avail_mb != null)
+      ? ` · WSL余${(v.wsl_ram_avail_mb / 1024).toFixed(1)}G/Swap ${v.wsl_swap_used_mb ?? 0}M`
+      : '';
+    vllmTag = `<span style="color:#059669;font-weight:600;">⚡ WSL2 vLLM 在线${vramTxt}${ramTxt}</span>`;
+  } else {
+    vllmTag = '<span style="color:#d97706;font-weight:600;" title="双击项目根目录 启动WSL2_vLLM推理服务.bat 即可开启 ~200x 极速推理">⚠️ WSL2 vLLM 未启动（将回退本地推理）</span>';
+  }
   const modeNameMap = {
     official_fuse: '官方字幕重录融合',
     retranscribe_asr: '修复旧版 Qwen3 v1',
@@ -3264,6 +3436,7 @@ async function pollAsrStatus() {
   document.getElementById('asrProgressBox').innerHTML = `
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:8px;">
       <span>引擎：${qwenReadyTag}</span>
+      <span>${vllmTag}</span>
       <span>无字幕待补录：<b>${noSubParts}</b> 个（${p.no_subtitle_hours || 0} 小时）</span>
       <span>GPU 任务状态：<b>${jobLabel}</b></span>
     </div>

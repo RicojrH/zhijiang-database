@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import qrcode
 import qrcode.image.svg
@@ -546,6 +546,39 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             raise HTTPException(status_code=404, detail=f"未找到视频记录: {bvid}")
         return {"status": "ok", "bvid": bvid, "page": body.page, "affected_rows": updated}
 
+    @router.get("/subtitles/locate", summary="按 BV、分P、时间或原文精准定位字幕在本场分页中的位置")
+    def locate_subtitle_in_session(
+        bvid: str = Query(..., min_length=2),
+        page: int = Query(default=1, ge=1),
+        start_sec: Optional[float] = Query(default=None, ge=0.0),
+        end_sec: Optional[float] = Query(default=None, ge=0.0),
+        content: str = Query(default=""),
+        subtitle_id: Optional[int] = Query(default=None, ge=1),
+        limit: int = Query(default=20, ge=1, le=200),
+        sort: str = Query(default="date_desc", pattern="^(date_desc|date_asc)$"),
+    ) -> Dict[str, Any]:
+        res = db.locate_subtitle_in_session(
+            bvid,
+            page=page,
+            start_sec=start_sec,
+            end_sec=end_sec,
+            content=content,
+            subtitle_id=subtitle_id,
+            limit=limit,
+            sort=sort,
+        )
+        if not res.get("found"):
+            raise HTTPException(
+                status_code=404,
+                detail="本地语料库未定位到该条字幕（可能尚未增量同步或该场次字幕已改写）",
+            )
+        return {
+            **res,
+            "start_hms": format_sec_hms(res["start_sec"]),
+            "end_hms": format_sec_hms(res["end_sec"]),
+            "jump_url": build_bilibili_jump_url(res["bvid"], res["page"], res["start_sec"]),
+        }
+
     @router.patch("/subtitles/{subtitle_id}", summary="人工修改单条字幕正文与起止时间")
     def patch_subtitle_content(subtitle_id: int, body: SubtitlePatchRequest) -> Dict[str, Any]:
         if (
@@ -892,24 +925,45 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             if len(asr_state["logs"]) > 400:
                 asr_state["logs"] = asr_state["logs"][-400:]
 
+    ext_proc_cache: Dict[str, Tuple[float, int]] = {}
+    ext_proc_cache_lock = threading.Lock()
+
     def _count_external_python_procs(needle: str) -> int:
-        if sys.platform != "win32":
-            return 0
+        """零子进程检测外部独立运行的 Python 任务（取代每 5s 拉起 powershell.exe 造成的 ~200MB 提交尖峰）."""
+        now = time.monotonic()
+        with ext_proc_cache_lock:
+            cached = ext_proc_cache.get(needle)
+            if cached is not None and (now - cached[0]) < 3.0:
+                return cached[1]
+
+        count = 0
         try:
-            out = subprocess.check_output(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-Command",
-                    f"(Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | Where-Object {{ $_.CommandLine -like '*{needle}*' }} | Measure-Object).Count",
-                ],
-                text=True,
-                timeout=3,
-                stderr=subprocess.DEVNULL,
-            ).strip()
-            return int(out) if out.isdigit() else 0
+            import psutil
+
+            cur_pid = os.getpid()
+            matched_pids: set[int] = set()
+            matched_ppids: Dict[int, int] = {}
+            for proc in psutil.process_iter(attrs=["pid", "ppid", "name", "cmdline"]):
+                info = proc.info
+                pid = int(info.get("pid") or 0)
+                if pid == cur_pid or pid <= 0:
+                    continue
+                name = str(info.get("name") or "").lower()
+                if not name.startswith("python"):
+                    continue
+                cmdline = info.get("cmdline") or []
+                joined = " ".join(str(x) for x in cmdline)
+                if needle in joined:
+                    matched_pids.add(pid)
+                    matched_ppids[pid] = int(info.get("ppid") or 0)
+            # Windows .venv 启动器会派生同名 python 子进程，去重父子成对进程使计数准确
+            count = sum(1 for pid, ppid in matched_ppids.items() if ppid not in matched_pids)
         except Exception:
-            return 0
+            count = 0
+
+        with ext_proc_cache_lock:
+            ext_proc_cache[needle] = (now, count)
+        return count
 
     def _recent_db_activity_logs(kind: str, limit: int = 15) -> List[str]:
         with db.session() as conn:
@@ -994,6 +1048,8 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
 
     @router.get("/asr/status", summary="查看本地 GPU ASR 补录/重录实时进度与托管状态")
     def api_asr_status() -> Dict[str, Any]:
+        from zhijiang_corpus.asr_backfill import DEFAULT_QWEN3_VLLM_URL, _probe_qwen3_vllm_server
+
         progress = get_asr_progress(db)
         with asr_lock:
             alive = [p for p in asr_procs if p.poll() is None]
@@ -1010,7 +1066,26 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                         f"[外部托管] 检测到 {ext_n} 个 GPU ASR 进程正在后台运行，以下为最近完成入库的分P（每 5 秒自动刷新）：",
                         *_recent_db_activity_logs("asr", limit=15),
                     ]
-        return {"progress": progress, "job": state_copy}
+        vllm_url = os.environ.get("ZHIJIANG_QWEN3_VLLM_URL", "").strip() or DEFAULT_QWEN3_VLLM_URL
+        vllm_health = (
+            _probe_qwen3_vllm_server(vllm_url, timeout=0.45)
+            if (not os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("ZHIJIANG_QWEN3_VLLM_URL"))
+            else None
+        )
+        vllm_info: Dict[str, Any] = {
+            "url": vllm_url,
+            "online": bool(vllm_health),
+            "model_name": (vllm_health or {}).get("model_name", ""),
+            "mode": (vllm_health or {}).get("mode", ""),
+            "word_timestamps": bool((vllm_health or {}).get("word_timestamps")),
+            "vram_used_mb": (vllm_health or {}).get("vram_used_mb"),
+            "vram_free_mb": (vllm_health or {}).get("vram_free_mb"),
+            "wsl_ram_avail_mb": (vllm_health or {}).get("wsl_ram_avail_mb"),
+            "wsl_swap_used_mb": (vllm_health or {}).get("wsl_swap_used_mb"),
+            "requests_completed": (vllm_health or {}).get("requests_completed", 0),
+            "uptime_sec": (vllm_health or {}).get("uptime_sec", 0.0),
+        }
+        return {"progress": progress, "job": state_copy, "vllm": vllm_info}
 
     @router.post("/asr/start", summary="从本地后台启动 GPU 语音补录或旧 ASR 高精度重录")
     def api_asr_start(body: AsrStartRequest) -> Dict[str, Any]:
@@ -1036,6 +1111,9 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         env["TMP"] = str(tmp_dir)
         env["TEMP"] = str(tmp_dir)
         env["PYTHONIOENCODING"] = "utf-8"
+        env.setdefault("OPENBLAS_NUM_THREADS", "2")
+        env.setdefault("MKL_NUM_THREADS", "2")
+        env.setdefault("OMP_NUM_THREADS", "4")
         env.setdefault(
             "PYTORCH_CUDA_ALLOC_CONF",
             "max_split_size_mb:128,garbage_collection_threshold:0.8",
@@ -1176,10 +1254,11 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             except Exception as exc:
                 _asr_log(f"❌ GPU ASR 任务异常：{exc}")
             finally:
-                # 清理已结束/被强杀的 ASR 临时音频目录，防止残留占用磁盘
-                tmp_base = PROJECT_ROOT / "data" / "tmp_asr"
-                for d in tmp_base.glob("zj_asr_*"):
-                    shutil.rmtree(d, ignore_errors=True)
+                # 仅在无外部 backfill-asr 进程运行时清理残留临时目录，避免误删外部命令行任务的临时 WAV
+                if _count_external_python_procs("backfill-asr") == 0:
+                    tmp_base = PROJECT_ROOT / "data" / "tmp_asr"
+                    for d in tmp_base.glob("zj_asr_*"):
+                        shutil.rmtree(d, ignore_errors=True)
                 with asr_lock:
                     asr_procs.clear()
                     asr_state["running"] = False
@@ -1263,6 +1342,9 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         env["TMP"] = str(tmp_dir)
         env["TEMP"] = str(tmp_dir)
         env["PYTHONIOENCODING"] = "utf-8"
+        env.setdefault("OPENBLAS_NUM_THREADS", "2")
+        env.setdefault("MKL_NUM_THREADS", "2")
+        env.setdefault("OMP_NUM_THREADS", "4")
         env.setdefault(
             "PYTORCH_CUDA_ALLOC_CONF",
             "max_split_size_mb:128,garbage_collection_threshold:0.8",

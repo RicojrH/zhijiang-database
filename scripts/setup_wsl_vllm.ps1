@@ -16,14 +16,17 @@ Write-Host " 枝江数据库 · WSL2 + vLLM 零 C 盘占用一键部署脚本" -
 Write-Host " 发行版名称: $DistroName | 安装位置: $InstallDir" -ForegroundColor Gray
 Write-Host "==================================================================`n" -ForegroundColor Cyan
 
-# 1. 检测 WSL2 运行时是否已启用
+# 1. 检测 WSL2 运行时是否已启用（PowerShell 5.1 下 wsl.exe 含代理提示写 stderr，调用前切 Continue 避免误抛终止异常）
 $wslOk = $false
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 try {
-    $null = & wsl.exe --version 2>$null
+    $null = & wsl.exe --version 2>&1
     if ($LASTEXITCODE -eq 0) { $wslOk = $true }
 } catch {
     $wslOk = $false
 }
+$ErrorActionPreference = $prevEap
 
 if (-not $wslOk) {
     Write-Host "[需要管理员权限] 尚未启用 WSL2 运行时！" -ForegroundColor Yellow
@@ -37,12 +40,15 @@ if (-not $wslOk) {
 
 # 2. 检测发行版是否已导入到 E 盘
 $existing = @()
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 try {
-    $rawList = & wsl.exe -l -q 2>$null
+    $rawList = & wsl.exe -l -q 2>&1
     if ($LASTEXITCODE -eq 0 -and $rawList) {
-        $existing = $rawList | ForEach-Object { ($_ -replace "`0", "").Trim() } | Where-Object { $_ -ne "" }
+        $existing = $rawList | ForEach-Object { ("$_" -replace "`0", "").Trim() } | Where-Object { $_ -ne "" }
     }
 } catch {}
+$ErrorActionPreference = $prevEap
 
 if ($existing -notcontains $DistroName) {
     $ParentDir = Split-Path -Parent $InstallDir

@@ -669,3 +669,201 @@ def test_legacy_subtitle_feedback_table_migrates_and_backfills_snapshots(tmp_pat
     assert listing["items"][0]["subtitle_content"] == sub["content"]
     assert listing["items"][0]["subtitle_exists"] == 1
 
+
+def test_cross_db_feedback_id_collision_is_guarded_and_auto_repaired(tmp_path: Path) -> None:
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord, capture_part_feedback_refs
+
+    db_file = tmp_path / "collision.db"
+    db = CorpusDB(db_file)
+    db.init_db()
+
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1REAL00001",
+            page=1,
+            up_name="嘉然",
+            pub_date="2026-12-17",
+            title="真实场次",
+            subtitle_status="ok",
+        ),
+        [
+            SubtitleRow(
+                up_name="嘉然",
+                bvid="BV1REAL00001",
+                page=1,
+                pub_date="2026-12-17",
+                start_sec=758.67,
+                end_sec=759.98,
+                content="家人跑了",
+            ),
+        ],
+        replace_existing=True,
+    )
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1OTHER0002",
+            page=1,
+            up_name="嘉然",
+            pub_date="2025-06-16",
+            title="碰撞场次",
+            subtitle_status="ok",
+        ),
+        [
+            SubtitleRow(
+                up_name="嘉然",
+                bvid="BV1OTHER0002",
+                page=1,
+                pub_date="2025-06-16",
+                start_sec=2964.58,
+                end_sec=2966.64,
+                content="还有拉拉洗衣液的味道",
+            ),
+        ],
+        replace_existing=True,
+    )
+
+    with db.session() as conn:
+        real_id = int(
+            conn.execute("SELECT id FROM subtitles WHERE bvid = 'BV1REAL00001'").fetchone()[0]
+        )
+        other_id = int(
+            conn.execute("SELECT id FROM subtitles WHERE bvid = 'BV1OTHER0002'").fetchone()[0]
+        )
+        assert real_id != other_id
+        # 模拟跨库迁移后，subtitle_id 撞上了另一场次的行 ID，但快照仍保存着真实 BV/时间/正文
+        conn.execute(
+            """
+            INSERT INTO subtitle_feedback (
+                subtitle_id, search_query, is_accurate, reason, client_ip, status,
+                bvid, page, pub_date, start_sec, end_sec, up_name, subtitle_content
+            ) VALUES (?, '家人', 0, 'typo', '43.243.192.92', 0,
+                      'BV1REAL00001', 1, '2026-12-17', 758.67, 759.98, '嘉然', '家人跑了')
+            """,
+            (other_id,),
+        )
+
+    svc = FeedbackService(db)
+    listing = svc.list_feedback(status=0)
+    assert listing["total"] == 1
+    item = listing["items"][0]
+    assert item["bvid"] == "BV1REAL00001"
+    assert item["subtitle_content"] == "家人跑了"
+    assert item["subtitle_id"] == real_id
+    assert item["subtitle_exists"] == 1
+
+    hot = svc.get_hotspots()["items"]
+    assert len(hot) == 1
+    assert hot[0]["bvid"] == "BV1REAL00001"
+    assert hot[0]["subtitle_content"] == "家人跑了"
+    assert hot[0]["subtitle_id"] == real_id
+
+    # 若原场次已不存在但 subtitle_id 仍撞上了另一场次的活行，绝不能错连或被对方分 P 捕获覆盖
+    with db.session() as conn:
+        conn.execute("DELETE FROM subtitles WHERE bvid = 'BV1REAL00001'")
+        conn.execute("UPDATE subtitle_feedback SET subtitle_id = ?", (other_id,))
+        stolen = capture_part_feedback_refs(conn, "BV1OTHER0002", 1)
+        assert stolen == []
+
+    listing_deleted = svc.list_feedback(status=0)
+    assert listing_deleted["items"][0]["bvid"] == "BV1REAL00001"
+    assert listing_deleted["items"][0]["subtitle_content"] == "家人跑了"
+    assert listing_deleted["items"][0]["subtitle_exists"] == 0
+
+    hot_deleted = svc.get_hotspots()["items"]
+    assert len(hot_deleted) == 1
+    assert hot_deleted[0]["bvid"] == "BV1REAL00001"
+    assert hot_deleted[0]["subtitle_content"] == "家人跑了"
+    assert hot_deleted[0]["subtitle_exists"] == 0
+
+
+def test_admin_locate_subtitle_in_session_and_hotspot_ui_wiring(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord
+
+    db_file = tmp_path / "locate.db"
+    db = CorpusDB(db_file)
+    db.init_db()
+    rows = [
+        SubtitleRow(
+            up_name="嘉然",
+            bvid="BV1LOCATE001",
+            page=1,
+            pub_date="2026-12-17",
+            start_sec=float(i * 10),
+            end_sec=float(i * 10 + 4),
+            content=f"测试台词第{i}句" if i != 42 else "假心它才飞，爱家人才对，",
+        )
+        for i in range(55)
+    ]
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1LOCATE001",
+            page=1,
+            up_name="嘉然",
+            pub_date="2026-12-17",
+            title="分页定位测试场次",
+            subtitle_status="ok",
+        ),
+        rows,
+        replace_existing=True,
+    )
+    with db.session() as conn:
+        expected_id = int(
+            conn.execute(
+                "SELECT id FROM subtitles WHERE bvid = 'BV1LOCATE001' AND start_sec = 420.0"
+            ).fetchone()[0]
+        )
+
+    config_path = tmp_path / "feedback.json"
+    _write_config(config_path, enabled=True)
+    _configure(monkeypatch, config_path)
+    admin = TestClient(create_app(db_path=db_file, enable_admin=True))
+
+    # 传入云端异库 ID（本地不存在），仍按 BV + 分P + 时间 + 原文精准算出第 3 页第 3 条
+    resp = admin.get(
+        "/api/v1/admin/subtitles/locate",
+        params={
+            "bvid": "BV1LOCATE001",
+            "page": 1,
+            "start_sec": 420.0,
+            "end_sec": 424.0,
+            "content": "假心它才飞，爱家人才对，",
+            "subtitle_id": 99999999,
+            "limit": 20,
+            "sort": "date_desc",
+        },
+    )
+    assert resp.status_code == 200
+    located = resp.json()
+    assert located["found"] is True
+    assert located["subtitle_id"] == expected_id
+    assert located["index_in_session"] == 42
+    assert located["target_page"] == 3
+
+    # 验证跳到 /api/v1/search 的第 3 页（offset=40）时，第 3 条确实就是目标错误行
+    search_resp = admin.get(
+        "/api/v1/search",
+        params={"bvid": "BV1LOCATE001", "sort": "date_desc", "limit": 20, "offset": 40},
+    )
+    assert search_resp.status_code == 200
+    page_items = search_resp.json()["items"]
+    assert page_items[2]["id"] == expected_id
+
+    missing = admin.get(
+        "/api/v1/admin/subtitles/locate",
+        params={"bvid": "BV1NOTEXIST9", "page": 1, "start_sec": 10.0, "content": "不存在"},
+    )
+    assert missing.status_code == 404
+
+    # 校验运维台前端热点按钮与错误提示行已正确接线
+    html = (PROJECT_ROOT / "backend" / "debug_console.html").read_text(encoding="utf-8")
+    assert "data-hot-locate-start" in html
+    assert "data-hot-locate-content" in html
+    assert "async function locateHotspotSubtitle" in html
+    assert "async function jumpToLocatedSubtitle" in html
+    assert "/api/v1/admin/subtitles/locate" in html
+    assert "feedback-located-card" in html
+    assert "row.appendChild(td);" in html
+

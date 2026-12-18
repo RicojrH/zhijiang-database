@@ -68,7 +68,92 @@ def ensure_subtitle_feedback_schema(conn: sqlite3.Connection) -> bool:
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_bvid_page ON subtitle_feedback (bvid, page)"
     )
+    try:
+        repair_mismatched_feedback_refs(conn)
+    except sqlite3.OperationalError:
+        pass
     return True
+
+
+def repair_mismatched_feedback_refs(conn: sqlite3.Connection) -> int:
+    """自动修复跨库迁移/重放导致的 subtitle_id 错位（f.bvid 非空但当前 subtitle_id 缺失或指向了其他分P）."""
+    rows = conn.execute(
+        """
+        SELECT f.id AS feedback_id,
+               f.subtitle_id AS old_subtitle_id,
+               f.bvid AS bvid,
+               f.page AS page,
+               f.pub_date AS pub_date,
+               f.start_sec AS start_sec,
+               f.end_sec AS end_sec,
+               f.up_name AS up_name,
+               f.subtitle_content AS content
+          FROM subtitle_feedback f
+          LEFT JOIN subtitles s ON s.id = f.subtitle_id
+         WHERE f.bvid != ''
+           AND (s.id IS NULL OR s.bvid != f.bvid OR s.page != f.page)
+           AND EXISTS (
+               SELECT 1
+                 FROM subtitles s2
+                WHERE s2.bvid = f.bvid AND s2.page = f.page
+           )
+        """
+    ).fetchall()
+    if not rows:
+        return 0
+
+    by_part: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+    for row in rows:
+        key = (str(row["bvid"]), int(row["page"] or 1))
+        by_part.setdefault(key, []).append(dict(row))
+
+    repaired = 0
+    for (bvid, page), refs in by_part.items():
+        candidates = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT id, bvid, page, pub_date, start_sec, end_sec, up_name, content
+                  FROM subtitles
+                 WHERE bvid = ? AND page = ?
+                 ORDER BY start_sec ASC, id ASC
+                """,
+                (bvid, int(page)),
+            ).fetchall()
+        ]
+        if not candidates:
+            continue
+        for ref in refs:
+            matched = _pick_remapped_subtitle(ref, candidates)
+            if matched is None:
+                continue
+            conn.execute(
+                """
+                UPDATE subtitle_feedback
+                   SET subtitle_id = ?,
+                       bvid = ?,
+                       page = ?,
+                       pub_date = COALESCE(NULLIF(?, ''), pub_date),
+                       start_sec = ?,
+                       end_sec = ?,
+                       up_name = COALESCE(NULLIF(?, ''), up_name),
+                       subtitle_content = CASE WHEN subtitle_content = '' THEN ? ELSE subtitle_content END
+                 WHERE id = ?
+                """,
+                (
+                    int(matched["id"]),
+                    str(matched["bvid"] or bvid),
+                    int(matched["page"] or page),
+                    str(matched["pub_date"] or ref.get("pub_date") or ""),
+                    round(float(matched["start_sec"]), 2),
+                    round(float(matched["end_sec"]), 2),
+                    str(matched["up_name"] or ref.get("up_name") or ""),
+                    str(ref.get("content") or matched["content"] or ""),
+                    int(ref["feedback_id"]),
+                ),
+            )
+            repaired += 1
+    return repaired
 
 
 def capture_part_feedback_refs(
@@ -91,7 +176,9 @@ def capture_part_feedback_refs(
                COALESCE(NULLIF(s.up_name, ''), f.up_name, '') AS up_name,
                COALESCE(NULLIF(s.content, ''), f.subtitle_content, '') AS content
           FROM subtitle_feedback f
-          LEFT JOIN subtitles s ON s.id = f.subtitle_id
+          LEFT JOIN subtitles s
+                 ON s.id = f.subtitle_id
+                AND (f.bvid = '' OR (s.bvid = f.bvid AND s.page = f.page))
          WHERE (s.bvid = ? AND s.page = ?)
             OR (s.id IS NULL AND f.bvid = ? AND f.page = ?)
         """,
@@ -393,10 +480,15 @@ class CorpusDB:
         conn = sqlite3.connect(str(self.db_path), timeout=60.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout = 60000;")
-        conn.execute("PRAGMA journal_mode = WAL;")
+        # 仅在尚未启用 WAL 时切换，避免高并发只读连接每次 connect() 都触发写锁检查
+        jm_row = conn.execute("PRAGMA journal_mode;").fetchone()
+        if not jm_row or str(jm_row[0]).lower() != "wal":
+            conn.execute("PRAGMA journal_mode = WAL;")
         conn.execute("PRAGMA synchronous = NORMAL;")
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA temp_store = MEMORY;")
+        conn.execute("PRAGMA cache_size = -16000;")
+        conn.execute("PRAGMA wal_autocheckpoint = 1000;")
         return conn
 
     @contextmanager
@@ -1574,6 +1666,180 @@ class CorpusDB:
             "latest_video": latest_video,
             "by_up": by_up,
             "by_scene": by_scene,
+        }
+
+    def locate_subtitle_in_session(
+        self,
+        bvid: str,
+        *,
+        page: int = 1,
+        start_sec: Optional[float] = None,
+        end_sec: Optional[float] = None,
+        content: str = "",
+        subtitle_id: Optional[int] = None,
+        limit: int = 20,
+        sort: str = "date_desc",
+        include_hidden: bool = False,
+    ) -> Dict[str, Any]:
+        """按 BV、分 P、时间或原文在本地库中精准定位目标字幕，并计算其在本场检索分页中的页码."""
+        raw_bv = str(bvid or "").strip()
+        eff_bv = raw_bv
+        eff_page = max(1, int(page or 1))
+        filter_page: Optional[int] = None
+        redirected_from: Optional[Dict[str, Any]] = None
+        safe_limit = max(1, min(200, int(limit or 20)))
+        vis_sql = "" if include_hidden else "AND is_visible = 1"
+
+        with self.session() as conn:
+            if not include_hidden and raw_bv:
+                resolved = self.resolve_replaced_bvid(raw_bv, conn=conn)
+                if resolved and resolved.get("target_bvid"):
+                    eff_bv = str(resolved["target_bvid"])
+                    if resolved.get("target_page") is not None:
+                        eff_page = int(resolved["target_page"])
+                        filter_page = eff_page
+                    redirected_from = {
+                        "source_bvid": resolved["source_bvid"],
+                        "target_bvid": eff_bv,
+                        "target_page": filter_page,
+                        "reason": resolved.get("reason", ""),
+                    }
+
+            target: Optional[Dict[str, Any]] = None
+            wanted_norm = _normalize_feedback_text(content)
+
+            if subtitle_id is not None and int(subtitle_id) > 0:
+                direct = conn.execute(
+                    f"""
+                    SELECT id, bvid, page, pub_date, start_sec, end_sec, up_name, content
+                      FROM subtitles
+                     WHERE id = ? {vis_sql}
+                    """,
+                    (int(subtitle_id),),
+                ).fetchone()
+                if direct and str(direct["bvid"]) == eff_bv and int(direct["page"]) == eff_page:
+                    text_ok = bool(wanted_norm and _normalize_feedback_text(direct["content"]) == wanted_norm)
+                    time_ok = bool(
+                        start_sec is not None
+                        and abs(float(direct["start_sec"]) - float(start_sec)) <= 0.5
+                    )
+                    if (not wanted_norm and start_sec is None) or text_ok or (not wanted_norm and time_ok):
+                        target = dict(direct)
+
+            if target is None and eff_bv:
+                ref = {
+                    "start_sec": float(start_sec or 0.0),
+                    "end_sec": float(end_sec if end_sec is not None else (start_sec or 0.0)),
+                    "content": str(content or ""),
+                }
+                if start_sec is not None:
+                    win_rows = [
+                        dict(r)
+                        for r in conn.execute(
+                            f"""
+                            SELECT id, bvid, page, pub_date, start_sec, end_sec, up_name, content
+                              FROM subtitles
+                             WHERE bvid = ? AND page = ? {vis_sql}
+                               AND start_sec BETWEEN ? AND ?
+                             ORDER BY start_sec ASC, id ASC
+                            """,
+                            (
+                                eff_bv,
+                                eff_page,
+                                max(0.0, float(start_sec) - 60.0),
+                                float(start_sec) + 60.0,
+                            ),
+                        ).fetchall()
+                    ]
+                    target = _pick_remapped_subtitle(ref, win_rows)
+
+                if target is None:
+                    all_rows = [
+                        dict(r)
+                        for r in conn.execute(
+                            f"""
+                            SELECT id, bvid, page, pub_date, start_sec, end_sec, up_name, content
+                              FROM subtitles
+                             WHERE bvid = ? AND page = ? {vis_sql}
+                             ORDER BY start_sec ASC, id ASC
+                            """,
+                            (eff_bv, eff_page),
+                        ).fetchall()
+                    ]
+                    if start_sec is not None:
+                        target = _pick_remapped_subtitle(ref, all_rows)
+                    elif wanted_norm:
+                        for cand in all_rows:
+                            if _normalize_feedback_text(cand["content"]) == wanted_norm:
+                                target = cand
+                                break
+
+            if target is None:
+                return {
+                    "found": False,
+                    "bvid": eff_bv,
+                    "page": eff_page,
+                    "redirected_from": redirected_from,
+                }
+
+            t_id = int(target["id"])
+            t_page = int(target["page"])
+            t_pub = str(target["pub_date"] or "")
+            t_start = float(target["start_sec"])
+            page_clause = "AND page = ?" if filter_page is not None else ""
+            base_params: List[Any] = [eff_bv]
+            if filter_page is not None:
+                base_params.append(int(filter_page))
+
+            pub_cmp = "<" if sort == "date_asc" else ">"
+            index_in_session = int(
+                conn.execute(
+                    f"""
+                    SELECT COUNT(*)
+                      FROM subtitles
+                     WHERE bvid = ? {page_clause} {vis_sql}
+                       AND (
+                            pub_date {pub_cmp} ?
+                            OR (
+                                pub_date = ?
+                                AND (
+                                    page < ?
+                                    OR (
+                                        page = ?
+                                        AND (
+                                            start_sec < ?
+                                            OR (start_sec = ? AND id < ?)
+                                        )
+                                    )
+                                )
+                            )
+                       )
+                    """,
+                    (*base_params, t_pub, t_pub, t_page, t_page, t_start, t_start, t_id),
+                ).fetchone()[0]
+            )
+            total_in_session = int(
+                conn.execute(
+                    f"SELECT COUNT(*) FROM subtitles WHERE bvid = ? {page_clause} {vis_sql}",
+                    base_params,
+                ).fetchone()[0]
+            )
+
+        return {
+            "found": True,
+            "subtitle_id": t_id,
+            "bvid": eff_bv,
+            "page": t_page,
+            "pub_date": t_pub,
+            "up_name": str(target["up_name"] or ""),
+            "start_sec": t_start,
+            "end_sec": float(target["end_sec"]),
+            "content": str(target["content"] or ""),
+            "index_in_session": index_in_session,
+            "total_in_session": total_in_session,
+            "target_page": (index_in_session // safe_limit) + 1,
+            "limit": safe_limit,
+            "redirected_from": redirected_from,
         }
 
     def rebuild_fts(self) -> None:

@@ -559,7 +559,9 @@ class FeedbackService:
                        CASE WHEN s.id IS NOT NULL THEN s.end_sec ELSE f.end_sec END AS end_sec,
                        COALESCE(NULLIF(s.up_name, ''), f.up_name, '') AS up_name
                   FROM subtitle_feedback f
-                  LEFT JOIN subtitles s ON s.id = f.subtitle_id
+                  LEFT JOIN subtitles s
+                         ON s.id = f.subtitle_id
+                        AND (f.bvid = '' OR (s.bvid = f.bvid AND s.page = f.page))
                   {where_sql}
                  ORDER BY CASE WHEN f.status = 0 THEN 0 ELSE 1 END,
                           f.created_at DESC, f.id DESC
@@ -631,14 +633,20 @@ class FeedbackService:
                            SELECT f2.search_query
                              FROM subtitle_feedback f2
                             WHERE f2.subtitle_id = f.subtitle_id
+                              AND (f.bvid = '' OR f2.bvid = f.bvid OR f2.bvid = '')
                               AND f2.is_accurate = 0
                               AND f2.search_query != ''
                             ORDER BY f2.created_at DESC, f2.id DESC
                             LIMIT 1
                        ) AS latest_search_query
                   FROM subtitle_feedback f
-                  LEFT JOIN subtitles s ON s.id = f.subtitle_id
-                 GROUP BY f.subtitle_id
+                  LEFT JOIN subtitles s
+                         ON s.id = f.subtitle_id
+                        AND (f.bvid = '' OR (s.bvid = f.bvid AND s.page = f.page))
+                 GROUP BY CASE
+                              WHEN s.id IS NOT NULL THEN 'id:' || s.id
+                              ELSE 'snap:' || f.subtitle_id || ':' || f.bvid || ':' || f.page
+                          END
                 HAVING SUM(CASE WHEN f.is_accurate = 0 THEN 1 ELSE 0 END) > 0
                  ORDER BY inaccurate_count DESC, last_reported_at DESC
                  LIMIT ?

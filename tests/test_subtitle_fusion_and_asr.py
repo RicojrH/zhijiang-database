@@ -676,5 +676,679 @@ def test_qwen3_inprocess_vllm_two_stage_aligner(tmp_path):
     assert fake.forced_aligner.aligned_texts == ["枝江你好"]
 
 
+def test_vllm_streaming_wav_spans_and_aligner_oom_halving(tmp_path, monkeypatch):
+    import importlib.util
+    import threading
+    import wave
+    from dataclasses import dataclass
+    from http.server import ThreadingHTTPServer
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from zhijiang_corpus.asr_backfill import LocalQwen3AsrEngine
+
+    srv_path = Path(__file__).resolve().parent.parent / "scripts" / "wsl_qwen3_vllm_server.py"
+    spec = importlib.util.spec_from_file_location("wsl_qwen3_vllm_server_oom", srv_path)
+    srv_mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(srv_mod)
+
+    # Write a real 10-second 16kHz mono int16 WAV file
+    wav_path = tmp_path / "real_stream.wav"
+    sr = 16000
+    pcm = (np.sin(np.linspace(0, 200, sr * 10)) * 8000).astype("<i2")
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+    @dataclass
+    class FakeAlignItem:
+        text: str
+        start_time: float
+        end_time: float
+
+    class OomProneAligner:
+        def __init__(self):
+            self.call_sizes = []
+
+        def align(self, *, audio, text, language):
+            self.call_sizes.append(len(audio))
+            if len(audio) > 1:
+                raise RuntimeError("CUDA out of memory")
+            return [
+                SimpleNamespace(
+                    items=[
+                        FakeAlignItem(text=ch, start_time=i * 0.1, end_time=(i + 1) * 0.1)
+                        for i, ch in enumerate(t)
+                    ]
+                )
+                for t in text
+            ]
+
+    class FakeVllm:
+        def __init__(self):
+            self.sampling_params = SimpleNamespace(max_tokens=512)
+            self.forced_aligner = OomProneAligner()
+            self.received_lengths = []
+
+        def transcribe(self, *, audio, context="", language=None, return_time_stamps=False):
+            self.received_lengths.append([len(a[0]) for a in audio])
+            return [SimpleNamespace(language="Chinese", text=f"测试句{i}") for i in range(len(audio))]
+
+    fake = FakeVllm()
+    runner = srv_mod.Qwen3VllmRunner(
+        model_name="Qwen/Qwen3-ASR-1.7B",
+        aligner_model_name="Qwen/Qwen3-ForcedAligner-0.6B",
+        aligner_max_batch=4,
+        aligner_budget_sec=30.0,
+        _model_instance=fake,
+    )
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv_mod.make_handler(runner))
+    port = httpd.server_address[1]
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    try:
+        url = f"http://127.0.0.1:{port}"
+        monkeypatch.setenv("ZHIJIANG_QWEN3_VLLM_URL", url)
+        eng = LocalQwen3AsrEngine(model_name="1.7b", qwen_backend="vllm-http", vllm_url=url)
+        items, _ = eng.transcribe_file(
+            wav_path,
+            initial_prompt="",
+            language="zh",
+            precomputed_spans=[(0.5, 2.5), (3.0, 5.5), (6.0, 9.0)],
+        )
+        # Verify exact sample lengths streamed directly from WAV without full-file float32 load
+        assert fake.received_lengths == [[32000, 40000, 48000]]
+        # Verify OOM halving ran (initial batch >1 failed, then split down to size 1 and succeeded)
+        assert any(sz > 1 for sz in fake.forced_aligner.call_sizes)
+        assert fake.forced_aligner.call_sizes.count(1) == 3
+        assert len(items) == 3
+        assert items[0].start_sec >= 0.5
+        assert items[-1].start_sec >= 6.0
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_vllm_retry_recovery_and_circuit_breaker(tmp_path, monkeypatch):
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from zhijiang_corpus import asr_backfill as mod
+    from zhijiang_corpus.asr_backfill import (
+        BaseAsrEngine,
+        VllmServiceUnavailableError,
+        _post_vllm_transcribe_chunks,
+        run_asr_backfill,
+    )
+    from zhijiang_corpus.config import load_config
+    from zhijiang_corpus.db import CorpusDB, VideoRecord
+
+    # 1) Verify retry + health toggle + visible recovery logs when server returns 503 once then recovers
+    state = {"calls": 0, "healthy": False}
+
+    class FlakyHandler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            return
+
+        def do_GET(self):
+            if self.path == "/health":
+                if state["healthy"]:
+                    body = json.dumps({"ok": True}).encode("utf-8")
+                    self.send_response(200)
+                else:
+                    body = b'{"ok": false}'
+                    self.send_response(503)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(ln)
+            state["calls"] += 1
+            if state["calls"] == 1:
+                state["healthy"] = True
+                body = b'{"error": "restarting"}'
+                self.send_response(503)
+            else:
+                body = json.dumps({"results": [{"language": "Chinese", "text": "恢复成功", "time_stamps": None}]}).encode("utf-8")
+                self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), FlakyHandler)
+    port = httpd.server_address[1]
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    try:
+        health_events = []
+        logs = []
+        resp = _post_vllm_transcribe_chunks(
+            f"http://127.0.0.1:{port}",
+            b"dummy",
+            timeout=10.0,
+            max_retries=3,
+            recovery_wait_sec=10.0,
+            progress_cb=logs.append,
+            on_health_change=health_events.append,
+        )
+        assert resp["results"][0]["text"] == "恢复成功"
+        assert health_events == [False, True]
+        assert any("自愈重试" in m for m in logs)
+        assert any("自愈恢复" in m for m in logs)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+    # 2) Verify consecutive vLLM outage circuit breaker stops queue after 2 failures (does not burn all 5 targets)
+    db_path = tmp_path / "breaker.db"
+    cfg = load_config(db_path=db_path)
+    db = CorpusDB(db_path)
+    db.init_db()
+    for idx in range(1, 6):
+        db.save_video_and_subtitles(
+            VideoRecord(
+                bvid=f"BV1BREAK000{idx}",
+                page=1,
+                cid=700 + idx,
+                up_name="嘉然",
+                title=f"熔断测试{idx}",
+                pub_date=f"2026-12-1{idx}",
+                duration_sec=600,
+                subtitle_status="no_subtitle",
+            ),
+            [],
+        )
+
+    class FakeClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get_audio_stream_urls(self, bvid, cid):
+            return ["https://example.com/a.m4a"]
+
+        def download_stream_file(self, urls, out_path, **kw):
+            out_path.write_bytes(b"m4a")
+            return out_path
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(mod, "BilibiliClient", FakeClient)
+    monkeypatch.setattr(mod, "convert_to_16k_wav", lambda src, dst, **kw: dst.write_bytes(b"RIFF") and dst or dst)
+
+    class DeadVllmEngine(BaseAsrEngine):
+        engine_name = "qwen3"
+        model_name = "Qwen/Qwen3-ASR-1.7B"
+        subtitle_lan = "asr-qwen3-v2-1.7b"
+        subtitle_source = "asr_qwen3"
+        device = "cuda"
+        compute_type = "vllm-bf16"
+
+        def transcribe_file(self, wav_path, **kw):
+            raise VllmServiceUnavailableError("connection refused")
+
+    breaker_logs = []
+    summary = run_asr_backfill(
+        db,
+        cfg,
+        limit=5,
+        engine="qwen3",
+        workers=1,
+        prefetch=1,
+        progress_cb=breaker_logs.append,
+        engine_factory=lambda: DeadVllmEngine(),
+    )
+    assert summary.parts_failed == 2
+    assert any("自动熔断" in m for m in breaker_logs)
+
+
+def test_streaming_wav_vad_spans_and_fatal_oom_classification(tmp_path):
+    import importlib.util
+    import wave
+    from pathlib import Path
+
+    import numpy as np
+
+    from zhijiang_corpus.asr_backfill import segment_wav_spans_for_qwen3
+
+    # Build a synthetic 70-second 16kHz mono WAV with two distinct speech bursts + a 40s long speech burst
+    sr = 16000
+    total_sec = 70
+    arr = np.zeros(sr * total_sec, dtype=np.float32)
+    t_axis = np.arange(sr * total_sec, dtype=np.float32) / sr
+    # Speech 1: 2s..8s
+    arr[2 * sr : 8 * sr] = 0.25 * np.sin(2.0 * np.pi * 440.0 * t_axis[2 * sr : 8 * sr])
+    # Speech 2: 15s..55s (40s continuous -> must be split by energy valley into <= 24s spans)
+    arr[15 * sr : 55 * sr] = 0.25 * np.sin(2.0 * np.pi * 330.0 * t_axis[15 * sr : 55 * sr])
+    # Slight dip around 35s to give a clear energy valley
+    arr[34 * sr : 36 * sr] *= 0.05
+
+    wav_path = tmp_path / "long_streaming.wav"
+    pcm = np.clip(arr * 32767.0, -32768.0, 32767.0).astype("<i2")
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+    spans = segment_wav_spans_for_qwen3(
+        wav_path,
+        max_chunk_sec=24.0,
+        use_silero_vad=False,
+        block_sec=20.0,
+    )
+    assert len(spans) >= 3
+    for s, e in spans:
+        assert 0.0 <= s < e <= total_sec + 0.01
+        assert (e - s) <= 24.5
+
+    # Verify vLLM server classifies unrecovered CUDA OOM as fatal so watchdog restarts cleanly
+    srv_path = Path(__file__).resolve().parent.parent / "scripts" / "wsl_qwen3_vllm_server.py"
+    spec = importlib.util.spec_from_file_location("wsl_qwen3_vllm_server_fatal", srv_path)
+    srv_mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(srv_mod)
+
+    assert srv_mod._is_fatal_engine_error(RuntimeError("CUDA out of memory. Tried to allocate 364.00 MiB"))
+    assert srv_mod._is_fatal_engine_error(RuntimeError("EngineDeadError: EngineCore encountered an issue"))
+    assert not srv_mod._is_fatal_engine_error(ValueError("bad audio format"))
+
+
+def test_qwen3_member_context_time_and_scene_gating():
+    from zhijiang_corpus.asr_backfill import build_qwen3_member_context
+
+    # 2026 嘉然单播：前置嘉然/然宝/嘉心糖/糖糖/戴安娜，严禁注入过期旧词「珈乐」导致句尾幻觉
+    ctx_2026 = build_qwen3_member_context(
+        up_name="嘉然",
+        title="【直播回放】【3D】梗天使2026版 2026年12月17日20点场",
+        pub_date="2026-12-17",
+        scene_type="solo",
+    )
+    assert ctx_2026.startswith("嘉然、")
+    for tok in ("嘉然", "然宝", "嘉心糖", "糖糖", "戴安娜", "一个魂"):
+        assert tok in ctx_2026
+    assert "珈乐" not in ctx_2026
+
+    # 2022-05-10 及之前老场次：仍保留「珈乐」与「皇珈骑士」
+    ctx_2022 = build_qwen3_member_context(
+        up_name="嘉然",
+        title="【直播回放】日常",
+        pub_date="2022-03-01",
+        scene_type="solo",
+    )
+    assert "珈乐" in ctx_2022
+    assert "皇珈骑士" in ctx_2022
+
+    # 团播场次即便标题不含“团播”关键词，也能根据 scene_type='group' 注入全体在役成员与粉丝名
+    ctx_group = build_qwen3_member_context(
+        up_name="嘉然",
+        title="【直播回放】【3D】蓦然回首毕业季 2025年06月14日19点场",
+        pub_date="2025-06-16",
+        scene_type="group",
+    )
+    for tok in ("嘉心糖", "贝极星", "星宝", "奶淇琳", "心球仪", "小海诺", "顶碗人"):
+        assert tok in ctx_group
+    assert "珈乐" not in ctx_group
+
+
+def test_fusion_never_overwrites_correct_qwen_hotwords_or_injects_homophone_dups():
+    # 1) Singing region where Official has fuller Chinese lyrics overall, EXCEPT:
+    #    - Line at 104-108s: Official garbles hotwords ("♪ 家人和夹心糖果 ♪"), Qwen3 got them right ("嘉然和嘉心糖一起唱！")
+    #    - Short 3s spoken interlude at 108.5-111.5s: Official has unpunctuated typo, Qwen3 has punctuated spoken line
+    # 2) Spoken region with slight timestamp drift (0s overlap):
+    #    - Qwen3: "嘉然跑了！" (200-201.2s) vs Official drifted: "家人跑了" (201.4-202.4s)
+    #    - Qwen3: "嘉心糖能飞。" (220-221.2s) vs Official drifted: "假心它能飞" (221.4-222.4s)
+    qwen = [
+        {"start_sec": 100.0, "end_sec": 102.0, "content": "哼唱", "speaker_name": "嘉然", "speaker_conf": 0.9},
+        {"start_sec": 104.2, "end_sec": 107.8, "content": "嘉然和嘉心糖一起唱！", "speaker_name": "嘉然", "speaker_conf": 0.95},
+        {"start_sec": 108.5, "end_sec": 111.2, "content": "谢谢宝宝们送的礼物！", "speaker_name": "嘉然", "speaker_conf": 0.95},
+        {"start_sec": 200.0, "end_sec": 201.2, "content": "嘉然跑了！", "speaker_name": "嘉然", "speaker_conf": 0.95},
+        {"start_sec": 220.0, "end_sec": 221.2, "content": "嘉心糖能飞。", "speaker_name": "嘉然", "speaker_conf": 0.95},
+    ]
+    official = [
+        {"start_sec": 100.0, "end_sec": 104.0, "content": "♪ 第一段完整中文歌词非常长 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        {"start_sec": 104.0, "end_sec": 108.0, "content": "♪ 大家喜欢和水果夹心糖果一起唱 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        {"start_sec": 108.4, "end_sec": 111.3, "content": "谢谢宝宝送的礼物", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        {"start_sec": 112.0, "end_sec": 116.0, "content": "♪ 第三段完整中文歌词继续唱下去 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        {"start_sec": 116.0, "end_sec": 120.0, "content": "♪ 第四段完整中文歌词完美收尾 ♪", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        # Slight timestamp drift with garbled homophones (0s overlap, raw char sim < 0.58)
+        {"start_sec": 201.4, "end_sec": 202.4, "content": "一家人跑了", "speaker_name": "嘉然", "speaker_conf": 0.8},
+        {"start_sec": 221.4, "end_sec": 222.4, "content": "假心它能飞", "speaker_name": "嘉然", "speaker_conf": 0.8},
+    ]
+
+    fused, stats = fuse_qwen3_and_official_subtitles(
+        qwen, official, up_name="嘉然", pub_date="2026-12-17", scene_type="solo"
+    )
+    texts = [r["content"] for r in fused]
+
+    # Pure lyrics from Official still rescued
+    assert "♪ 第一段完整中文歌词非常长 ♪" in texts
+    assert "♪ 第三段完整中文歌词继续唱下去 ♪" in texts
+    # Qwen3 hotword line protected (NOT overwritten by Official's garbled ♪ line!)
+    assert "嘉然和嘉心糖一起唱！" in texts
+    assert not any("水果夹心糖果" in t for t in texts)
+    assert stats.qwen_hotword_protected >= 1
+    # Short spoken interlude inside singing region preserved from Qwen3
+    assert "谢谢宝宝们送的礼物！" in texts
+    assert "谢谢宝宝送的礼物" not in texts
+    # Timestamp-drifted homophone official duplicates blocked
+    assert "嘉然跑了！" in texts
+    assert not any("一家人跑了" in t for t in texts)
+    assert "嘉心糖能飞。" in texts
+    assert texts.count("嘉心糖能飞") == 0
+    assert stats.official_homophone_deduped >= 2
+
+
+def test_ingest_force_never_downgrades_qwen3_v2_or_fused_to_raw_official(tmp_path):
+    from zhijiang_corpus.bilibili_client import SubtitleTrack, VideoInfo, VideoPageInfo
+    from zhijiang_corpus.config import load_config
+    from zhijiang_corpus.db import CorpusDB, SubtitleRow, VideoRecord
+    from zhijiang_corpus.ingest import ingest_bvids
+
+    db = CorpusDB(tmp_path / "protect_qwen.db")
+    db.init_db()
+    cfg = load_config(db_path=tmp_path / "protect_qwen.db")
+
+    # 1) Existing Qwen3 v2 video
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1QWENPROT1",
+            page=1,
+            cid=901,
+            up_name="嘉然",
+            pub_date="2026-12-17",
+            title="Qwen3保护测试",
+            subtitle_lan="asr-qwen3-v2-1.7b",
+            subtitle_status="ok",
+            scene_type="solo",
+        ),
+        [
+            SubtitleRow(
+                up_name="嘉然",
+                bvid="BV1QWENPROT1",
+                page=1,
+                pub_date="2026-12-17",
+                start_sec=10.0,
+                end_sec=13.0,
+                content="嘉然和嘉心糖一起玩！",
+                scene_type="solo",
+                source="asr_qwen3",
+            )
+        ],
+    )
+    # 2) Existing fused video
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1FUSEPROT2",
+            page=1,
+            cid=902,
+            up_name="嘉然",
+            pub_date="2026-12-17",
+            title="已融合保护测试",
+            subtitle_lan=FUSED_SUBTITLE_LAN,
+            subtitle_status="ok",
+            scene_type="solo",
+        ),
+        [
+            SubtitleRow(
+                up_name="嘉然",
+                bvid="BV1FUSEPROT2",
+                page=1,
+                pub_date="2026-12-17",
+                start_sec=10.0,
+                end_sec=13.0,
+                content="已融合高质量字幕不可降级。",
+                scene_type="solo",
+                source=FUSED_SUBTITLE_SOURCE,
+            )
+        ],
+    )
+
+    class _FakeBili:
+        has_sessdata = True
+
+        def get_video_info(self, bvid):
+            cid = 901 if bvid == "BV1QWENPROT1" else 902
+            return VideoInfo(
+                bvid=bvid,
+                aid=cid,
+                title="保护测试",
+                desc="",
+                up_uid=672328094,
+                raw_up_name="嘉然今天吃什么",
+                pub_ts=1797465600,
+                pub_date="2026-12-17",
+                duration_sec=600,
+                pages=[VideoPageInfo(page=1, cid=cid, part_title="P1", duration_sec=600)],
+            )
+
+        def list_subtitle_tracks(self, bvid, cid):
+            return [SubtitleTrack(lan="ai-zh", lan_doc="中文（自动生成）", subtitle_url="https://mock/sub.json", ai_type=1)]
+
+        def pick_subtitle_track(self, tracks, prefer_lans=None):
+            return tracks[0]
+
+        def fetch_subtitle_json(self, url):
+            return {
+                "body": [
+                    {"from": 10.0, "to": 13.0, "content": "大家和水果夹心糖果一起玩"},
+                    {"from": 30.0, "to": 33.0, "content": "官方补漏句"},
+                ]
+            }
+
+    ingest_bvids(
+        db,
+        cfg,
+        ["BV1QWENPROT1", "BV1FUSEPROT2"],
+        up_name_override="嘉然",
+        force=True,
+        client=_FakeBili(),
+    )
+
+    v1 = db.get_video("BV1QWENPROT1", 1)
+    assert v1["subtitle_lan"] == FUSED_SUBTITLE_LAN
+    with db.session() as conn:
+        t1 = [r[0] for r in conn.execute("SELECT content FROM subtitles WHERE bvid='BV1QWENPROT1' ORDER BY start_sec")]
+        t2 = [r[0] for r in conn.execute("SELECT content FROM subtitles WHERE bvid='BV1FUSEPROT2' ORDER BY start_sec")]
+    assert "嘉然和嘉心糖一起玩！" in t1
+    assert "官方补漏句" in t1
+    assert not any("水果夹心糖果" in x for x in t1)
+
+    v2 = db.get_video("BV1FUSEPROT2", 1)
+    assert v2["subtitle_lan"] == FUSED_SUBTITLE_LAN
+    assert t2 == ["已融合高质量字幕不可降级。"]
+
+
+def test_refuse_existing_fused_part_fetches_fresh_official_and_preserves_speakers(
+    tmp_path, monkeypatch
+) -> None:
+    """对已融合分 P 强行 official_fuse 重融时，应从 B 站重拉纯官方轨融合，并从旧 DB 继承声纹发言人."""
+    import json
+    from zhijiang_corpus import asr_backfill as ab
+    from zhijiang_corpus.bilibili_client import SubtitleTrack
+    from zhijiang_corpus.config import load_config
+    from zhijiang_corpus.db import CorpusDB, SubtitleRow, VideoRecord
+    from zhijiang_corpus.subtitle_fusion import (
+        FUSED_SUBTITLE_LAN,
+        FUSED_SUBTITLE_SOURCE,
+    )
+
+    db = CorpusDB(tmp_path / "refuse.db")
+    db.init_db()
+    cfg = load_config()
+    bvid = "BV1REFUSE999"
+
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid=bvid,
+            page=1,
+            cid=777,
+            up_name="嘉然",
+            pub_date="2026-12-17",
+            title="旧融合重跑测试",
+            duration_sec=120,
+            subtitle_lan=FUSED_SUBTITLE_LAN,
+            subtitle_status="ok",
+            scene_type="solo",
+            voiceprint_status="ok",
+        ),
+        [
+            SubtitleRow(
+                up_name="嘉然",
+                bvid=bvid,
+                page=1,
+                pub_date="2026-12-17",
+                start_sec=10.0,
+                end_sec=13.0,
+                content="旧融合遗留的错误行",
+                scene_type="solo",
+                speaker_name="嘉然",
+                speaker_conf=0.92,
+                source=FUSED_SUBTITLE_SOURCE,
+            ),
+            SubtitleRow(
+                up_name="嘉然",
+                bvid=bvid,
+                page=1,
+                pub_date="2026-12-17",
+                start_sec=40.0,
+                end_sec=44.0,
+                content="♪ 旧演唱行 ♪",
+                scene_type="solo",
+                speaker_name="嘉然",
+                speaker_conf=0.88,
+                source=FUSED_SUBTITLE_SOURCE,
+            ),
+        ],
+    )
+    with db.session() as conn:
+        conn.execute(
+            "UPDATE videos SET voiceprint_status = 'ok' WHERE bvid = ? AND page = 1",
+            (bvid,),
+        )
+
+    class _FakeBiliClient:
+        def __init__(self, *args, **kwargs):
+            self.has_sessdata = True
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def list_subtitle_tracks(self, _bvid, _cid):
+            return [
+                SubtitleTrack(
+                    lan="ai-zh",
+                    lan_doc="中文（自动生成）",
+                    subtitle_url="https://mock/fresh_ai_zh.json",
+                    ai_type=1,
+                )
+            ]
+
+        def pick_subtitle_track(self, tracks, prefer_lans=None):
+            return tracks[0]
+
+        def fetch_subtitle_json(self, _url):
+            return {
+                "body": [
+                    {"from": 13.4, "to": 15.8, "content": "你最爱的家人的说话"},
+                    {"from": 30.0, "to": 33.0, "content": "纯官方补漏句"},
+                ]
+            }
+
+        def get_audio_stream_urls(self, _bvid, _cid):
+            return ["https://mock/audio.m4a"]
+
+        def download_stream_file(self, _urls, dest, bvid=None):
+            dest.write_bytes(b"fake-audio")
+
+    class _FakeEngine(ab.BaseAsrEngine):
+        engine_name = "qwen3"
+        model_name = "Qwen/Qwen3-ASR-1.7B"
+        device = "cpu"
+        compute_type = "fp16"
+        subtitle_lan = "asr-qwen3-v2-1.7b"
+        subtitle_source = "asr_qwen3"
+
+        def transcribe_file(
+            self,
+            audio_path,
+            *,
+            initial_prompt="",
+            language="zh",
+            up_name=None,
+            pub_date=None,
+            **kwargs,
+        ):
+            return (
+                [
+                    ab.CleanedSubtitleItem(start_sec=10.0, end_sec=12.8, content="你最喜欢的嘉然在说话，"),
+                ],
+                0.1,
+            )
+
+    monkeypatch.setattr(ab, "BilibiliClient", _FakeBiliClient)
+    monkeypatch.setattr(ab, "convert_to_16k_wav", lambda src, dst: dst.write_bytes(b"fake-wav"))
+
+    summary = ab.run_asr_backfill(
+        db,
+        cfg,
+        target_parts=[(bvid, 1)],
+        retranscribe_mode="official_fuse",
+        force=True,
+        workers=1,
+        prefetch=1,
+        engine="qwen3",
+        engine_factory=_FakeEngine,
+    )
+
+    assert summary.parts_ok == 1
+    assert summary.parts_fused == 1
+    v = db.get_video(bvid, 1)
+    assert v["subtitle_lan"] == FUSED_SUBTITLE_LAN
+    assert v["voiceprint_status"] == "ok"
+    meta = json.loads(v["extra_meta"])
+    assert meta["subtitle_fusion"]["official_lan"] == "ai-zh"
+    assert meta["subtitle_fusion"]["official_homophone_deduped"] >= 1
+
+    with db.session() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT start_sec, content, speaker_name FROM subtitles WHERE bvid=? ORDER BY start_sec",
+                (bvid,),
+            )
+        ]
+    contents = [r["content"] for r in rows]
+    assert "你最喜欢的嘉然在说话，" in contents
+    assert "纯官方补漏句" in contents
+    assert not any("旧融合遗留" in c for c in contents)
+    assert not any("你最爱的家人的说话" in c for c in contents)
+    assert all(r["speaker_name"] == "嘉然" for r in rows)
+
+
+
+
+
+
+
 
 

@@ -42,7 +42,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .bilibili_client import BilibiliClient
-from .cleaner import CleanedSubtitleItem, clean_subtitle_text, is_noise_line, normalize_timestamp
+from .cleaner import (
+    CleanedSubtitleItem,
+    clean_bcc_payload,
+    clean_subtitle_text,
+    is_noise_line,
+    normalize_timestamp,
+)
 from .config import AppConfig, PROJECT_ROOT
 from .db import CorpusDB, SubtitleRow, VideoRecord, _parse_extra_meta
 from .scene_tagger import classify_video_scene
@@ -90,23 +96,25 @@ DEFAULT_ZHIJIANG_PROMPT = (
 )
 
 DEFAULT_ZHIJIANG_QWEN3_CONTEXT = (
-    "嘉然、然然、然比、然姐、贝拉、拉姐、乃琳、乃老师、乃宝、向晚、晚晚、晚比、"
-    "心宜、小宜、宜宝、思诺、诺宝、小诺、珈乐、A-SOUL、枝江、枝江娱乐、枝江大学、"
-    "小心思、嘉心糖、顶碗人、贝极星、奶淇琳、小海螺、小螺、小海诺、心球仪、小作文、二创计划"
+    "嘉然、然然、然宝、然比、然姐、贝拉、拉姐、拉拉、乃琳、乃老师、乃宝、向晚、晚晚、晚比、"
+    "心宜、小宜、宜宝、思诺、诺宝、小诺、诺诺、A-SOUL、枝江、枝江娱乐、"
+    "一个魂、小心思、嘉心糖、糖糖、顶碗人、贝极星、星宝、奶淇琳、小海螺、小螺、小海诺、心球仪、球宝、戴安娜"
 )
 
 BASE_ZHIJIANG_QWEN3_CONTEXT = (
-    "A-SOUL、枝江、枝江娱乐、枝江大学、嘉然、然然、然比、然姐、贝拉、拉姐、"
-    "乃琳、乃老师、乃宝、向晚、晚晚、晚比、心宜、小宜、宜宝、思诺、诺宝、小诺、珈乐、小作文、二创计划"
+    "A-SOUL、枝江、枝江娱乐、一个魂、嘉然、然然、然宝、然比、然姐、贝拉、拉姐、"
+    "乃琳、乃老师、乃宝、向晚、晚晚、晚比、心宜、小宜、宜宝、思诺、诺宝、小诺、小作文"
 )
 
+_LEGACY_JIALE_CUTOFF_DATE = "2022-05-10"
+
 MEMBER_QWEN3_CONTEXT: Dict[str, Tuple[str, ...]] = {
-    "嘉然": ("嘉然", "然然", "然比", "然姐", "嘉心糖", "小嘉然"),
-    "贝拉": ("贝拉", "拉姐", "贝极星", "小贝拉"),
+    "嘉然": ("嘉然", "然然", "然宝", "然比", "然姐", "嘉心糖", "糖糖", "小嘉然", "戴安娜"),
+    "贝拉": ("贝拉", "拉姐", "拉拉", "贝极星", "星宝", "小贝拉"),
     "乃琳": ("乃琳", "乃老师", "乃宝", "奶淇琳", "琳琳"),
     "向晚": ("向晚", "晚晚", "晚比", "顶碗人"),
-    "心宜": ("心宜", "小宜", "宜宝", "心球仪", "小心思"),
-    "思诺": ("思诺", "诺宝", "小诺", "小海螺", "小螺", "小海诺", "小心思"),
+    "心宜": ("心宜", "小宜", "宜宝", "心球仪", "球宝", "小心思"),
+    "思诺": ("思诺", "诺宝", "小诺", "诺诺", "小海螺", "小螺", "小海诺", "小心思"),
 }
 
 _GROUP_CONTEXT_TITLE_RE = re.compile(
@@ -391,6 +399,7 @@ def convert_to_16k_wav(
     output_wav: Path,
     *,
     normalize_audio: bool = True,
+    timeout: float = 600.0,
 ) -> Path:
     """用 FFmpeg 将 B 站 m4a/mp4 音频轨快速转为 16kHz 单声道 WAV（默认启用带门限动态响度均衡）."""
     ffmpeg = _find_ffmpeg()
@@ -417,7 +426,21 @@ def convert_to_16k_wav(
             str(output_wav),
         ]
     )
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=max(30.0, float(timeout)),
+        )
+    except subprocess.TimeoutExpired as exc:
+        if output_wav.exists():
+            try:
+                output_wav.unlink()
+            except OSError:
+                pass
+        raise RuntimeError(f"FFmpeg 音频转码超时 (>{int(timeout)}s)") from exc
     if proc.returncode != 0 or not output_wav.exists() or output_wav.stat().st_size == 0:
         raise RuntimeError(f"FFmpeg 音频转码失败: {proc.stderr.strip() or proc.stdout.strip()}")
     return output_wav
@@ -653,12 +676,31 @@ def _destretch_token_span(
     return raw_s, max(raw_e, raw_s + 0.25)
 
 
-def build_qwen3_member_context(up_name: str = "", title: str = "") -> str:
-    """按当前主播与标题动态裁剪 Qwen3 热词 Context（降低不相关粉丝名引发的串词/复读泄露）."""
+def build_qwen3_member_context(
+    up_name: str = "",
+    title: str = "",
+    *,
+    pub_date: str = "",
+    scene_type: str = "",
+) -> str:
+    """按当前主播、标题、场次类型与日期动态裁剪 Qwen3 热词 Context.
+
+    设计要点：
+      - 将当前主播的姓名/昵称/粉丝名置于最前，获得最高注意力权重；
+      - 团播/联动（标题命中或 scene_type 为 group/collab）自动补齐全部在役成员与粉丝名；
+      - 仅在 2022-05-10 及之前老场次才注入“珈乐”，根除 2023~2026 场次句尾“珈乐。”幻觉泄露。
+    """
     up = (up_name or "").strip()
     t = (title or "").strip()
-    if not up or up not in MEMBER_QWEN3_CONTEXT or _GROUP_CONTEXT_TITLE_RE.search(t):
-        return DEFAULT_ZHIJIANG_QWEN3_CONTEXT
+    pd = (pub_date or "").strip()
+    sc = (scene_type or "").strip().lower()
+    include_jiale = bool(pd and pd <= _LEGACY_JIALE_CUTOFF_DATE)
+    is_group = bool(
+        not up
+        or up not in MEMBER_QWEN3_CONTEXT
+        or sc in ("group", "collab")
+        or _GROUP_CONTEXT_TITLE_RE.search(t)
+    )
 
     terms: List[str] = []
     seen: set[str] = set()
@@ -668,6 +710,17 @@ def build_qwen3_member_context(up_name: str = "", title: str = "") -> str:
         if tok and tok not in seen:
             seen.add(tok)
             terms.append(tok)
+
+    if is_group:
+        if up in MEMBER_QWEN3_CONTEXT:
+            for tok in MEMBER_QWEN3_CONTEXT[up]:
+                _add(tok)
+        for tok in DEFAULT_ZHIJIANG_QWEN3_CONTEXT.split("、"):
+            _add(tok)
+        if include_jiale:
+            _add("珈乐")
+            _add("皇珈骑士")
+        return "、".join(terms)
 
     # 1) 优先置入当前主播热词（姓名/昵称/粉丝名）
     for tok in MEMBER_QWEN3_CONTEXT[up]:
@@ -682,9 +735,13 @@ def build_qwen3_member_context(up_name: str = "", title: str = "") -> str:
                 for tok in m_terms:
                     _add(tok)
 
-    # 3) 补齐共享基础词表（品牌 + 全体成员名 + 高频社区词）
+    # 3) 补齐共享基础词表（品牌 + 全体在役成员名 + 高频社区词）
     for tok in BASE_ZHIJIANG_QWEN3_CONTEXT.split("、"):
         _add(tok)
+
+    if include_jiale:
+        _add("珈乐")
+        _add("皇珈骑士")
 
     return "、".join(terms)
 
@@ -1601,7 +1658,7 @@ def segment_audio_for_qwen3(
 
 
 def load_16k_wav_as_float32(wav_path: Path) -> Any:
-    """用标准库 wave + numpy 读取 16kHz 单声道 PCM WAV 为 float32 数组，彻底规避 PyAV 版本兼容问题."""
+    """用标准库 wave + numpy 读取 16kHz 单声道 PCM WAV 为 float32 数组（原地缩放减半峰值内存）."""
     import numpy as np
 
     with wave.open(str(wav_path), "rb") as wf:
@@ -1610,7 +1667,291 @@ def load_16k_wav_as_float32(wav_path: Path) -> Any:
                 f"WAV 格式不符合 16kHz/mono/16bit: ch={wf.getnchannels()} sr={wf.getframerate()} sw={wf.getsampwidth()}"
             )
         raw = wf.readframes(wf.getnframes())
-    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    arr = np.frombuffer(raw, dtype="<i2").astype(np.float32)
+    del raw
+    arr *= np.float32(1.0 / 32768.0)
+    return arr
+
+
+def _format_exc_brief(exc: BaseException) -> str:
+    msg = str(exc).strip()
+    name = type(exc).__name__
+    if not msg:
+        return name
+    if msg.startswith(f"{name}:"):
+        return msg
+    return f"{name}: {msg}"
+
+
+def _detect_speech_spans_in_block(
+    block_arr: Any,
+    *,
+    sample_rate: int = 16000,
+    max_chunk_sec: float = 30.0,
+    pad_sec: float = 0.50,
+    vad_threshold: float = 0.20,
+    vad_neg_threshold: float = 0.12,
+    min_silence_duration_ms: int = 550,
+    use_silero_vad: bool = True,
+) -> List[Tuple[int, int]]:
+    """对单个 5 分钟以内的音频块执行 Silero VAD（缺失时回退自适应能量 VAD），返回块内样本区间."""
+    import numpy as np
+
+    total_samples = int(len(block_arr))
+    if total_samples <= 0:
+        return []
+
+    eff_max_sec = max(8.0, min(240.0, float(max_chunk_sec)))
+    pad_samples = int(pad_sec * sample_rate)
+    raw_spans: List[Tuple[int, int]] = []
+
+    if use_silero_vad:
+        try:
+            from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+            vad_opts = VadOptions(
+                threshold=float(vad_threshold),
+                neg_threshold=float(vad_neg_threshold),
+                min_silence_duration_ms=int(min_silence_duration_ms),
+                speech_pad_ms=int(pad_sec * 1000),
+                max_speech_duration_s=eff_max_sec,
+            )
+            ts_list = get_speech_timestamps(block_arr, vad_options=vad_opts, sampling_rate=sample_rate)
+            for t in ts_list:
+                s = max(0, int(t["start"]))
+                e = min(total_samples, int(t["end"]))
+                if e > s:
+                    raw_spans.append((s, e))
+        except Exception:
+            raw_spans = []
+
+    if not raw_spans:
+        frame_len = int(0.05 * sample_rate)
+        n_frames = total_samples // frame_len
+        if n_frames <= 0:
+            return [(0, total_samples)]
+        frames = block_arr[: n_frames * frame_len].reshape(n_frames, frame_len)
+        rms = np.sqrt(np.mean(frames * frames, axis=1))
+        noise_floor = float(np.percentile(rms, 10))
+        peak = float(np.percentile(rms, 95))
+        if peak < 1e-4:
+            return []
+        if noise_floor >= peak * 0.5:
+            raw_spans.append((0, total_samples))
+        else:
+            threshold = min(peak * 0.35, max(noise_floor * 2.0, peak * 0.06, 0.003))
+            active = rms >= threshold
+            in_seg = False
+            seg_s = 0
+            min_sil_frames = max(1, int(0.45 / 0.05))
+            sil_run = 0
+            for idx, is_act in enumerate(active):
+                if is_act:
+                    if not in_seg:
+                        seg_s = idx
+                        in_seg = True
+                    sil_run = 0
+                elif in_seg:
+                    sil_run += 1
+                    if sil_run >= min_sil_frames:
+                        seg_e = idx - sil_run + 1
+                        s_smp = max(0, seg_s * frame_len - pad_samples)
+                        e_smp = min(total_samples, seg_e * frame_len + pad_samples)
+                        if e_smp > s_smp:
+                            raw_spans.append((s_smp, e_smp))
+                        in_seg = False
+                        sil_run = 0
+            if in_seg:
+                s_smp = max(0, seg_s * frame_len - pad_samples)
+                e_smp = min(total_samples, n_frames * frame_len + pad_samples)
+                if e_smp > s_smp:
+                    raw_spans.append((s_smp, e_smp))
+    return raw_spans
+
+
+def segment_wav_spans_for_qwen3(
+    wav_path: Path,
+    *,
+    sample_rate: int = 16000,
+    max_chunk_sec: float = 30.0,
+    max_gap_merge_sec: float = 1.5,
+    pad_sec: float = 0.50,
+    vad_threshold: float = 0.20,
+    vad_neg_threshold: float = 0.12,
+    min_silence_duration_ms: int = 550,
+    use_silero_vad: bool = True,
+    block_sec: float = 300.0,
+) -> List[Tuple[float, float]]:
+    """按 5 分钟窗口流式执行 Silero VAD 并仅返回 (start_sec, end_sec) 区间列表.
+
+    相比一次性把 2~4 小时 WAV 读成 float32（峰值 ~1.6GB 易触发 Windows 虚拟内存 MemoryError），
+    流式分块每块仅占用 ~20MB 内存，彻底杜绝超长录播预取阶段的内存峰值飙升。
+    """
+    import numpy as np
+
+    eff_max_sec = max(8.0, min(240.0, float(max_chunk_sec)))
+    block_frames = max(sample_rate * 30, int(float(block_sec) * sample_rate))
+    raw_spans: List[Tuple[int, int]] = []
+
+    with wave.open(str(wav_path), "rb") as wf:
+        if wf.getnchannels() != 1 or wf.getframerate() != sample_rate or wf.getsampwidth() != 2:
+            raise RuntimeError(
+                f"WAV 格式不符合 {sample_rate}Hz/mono/16bit: ch={wf.getnchannels()} sr={wf.getframerate()} sw={wf.getsampwidth()}"
+            )
+        total_samples = wf.getnframes()
+        if total_samples <= 0:
+            return []
+
+        offset = 0
+        while offset < total_samples:
+            read_n = min(block_frames, total_samples - offset)
+            raw_bytes = wf.readframes(read_n)
+            if not raw_bytes:
+                break
+            block_arr = np.frombuffer(raw_bytes, dtype="<i2").astype(np.float32)
+            del raw_bytes
+            block_arr *= np.float32(1.0 / 32768.0)
+            actual_n = int(len(block_arr))
+            with _VAD_LOCK:
+                local_spans = _detect_speech_spans_in_block(
+                    block_arr,
+                    sample_rate=sample_rate,
+                    max_chunk_sec=eff_max_sec,
+                    pad_sec=pad_sec,
+                    vad_threshold=vad_threshold,
+                    vad_neg_threshold=vad_neg_threshold,
+                    min_silence_duration_ms=min_silence_duration_ms,
+                    use_silero_vad=use_silero_vad,
+                )
+            for ls, le in local_spans:
+                raw_spans.append((offset + ls, min(total_samples, offset + le)))
+            del block_arr
+            offset += actual_n
+
+        if not raw_spans:
+            return []
+
+        max_samples = int(eff_max_sec * sample_rate)
+        max_gap_samples = int(max_gap_merge_sec * sample_rate)
+        merged: List[Tuple[int, int]] = []
+        for s, e in raw_spans:
+            if not merged:
+                merged.append((s, e))
+                continue
+            ps, pe = merged[-1]
+            if (s - pe) <= max_gap_samples and (e - ps) <= max_samples:
+                merged[-1] = (ps, max(pe, e))
+            else:
+                merged.append((s, e))
+
+        min_samples = int(0.18 * sample_rate)
+        final_spans: List[Tuple[float, float]] = []
+        for s, e in merged:
+            if (e - s) <= max_samples:
+                sub_spans = [(s, e)]
+            else:
+                wf.setpos(s)
+                seg_raw = wf.readframes(e - s)
+                seg_arr = np.frombuffer(seg_raw, dtype="<i2").astype(np.float32)
+                del seg_raw
+                seg_arr *= np.float32(1.0 / 32768.0)
+                sub_spans = [
+                    (s + cs, s + ce)
+                    for cs, ce in _split_span_by_energy_valley(
+                        seg_arr, 0, len(seg_arr), sample_rate, eff_max_sec
+                    )
+                ]
+                del seg_arr
+            for cs, ce in sub_spans:
+                if (ce - cs) < min_samples and len(merged) > 1:
+                    continue
+                final_spans.append((cs / sample_rate, ce / sample_rate))
+
+    gc.collect()
+    return final_spans
+
+
+def _read_wav_span_chunks_as_float32(
+    wav_path: Path,
+    spans: Sequence[Tuple[float, float]],
+    *,
+    sample_rate: int = 16000,
+) -> List[Tuple[float, float, Any]]:
+    """按给定 (start_sec, end_sec) 区间流式读取当前批次的 float32 语音块，避免整场常驻内存."""
+    import numpy as np
+
+    out: List[Tuple[float, float, Any]] = []
+    with wave.open(str(wav_path), "rb") as wf:
+        if wf.getnchannels() != 1 or wf.getframerate() != sample_rate or wf.getsampwidth() != 2:
+            raise RuntimeError(
+                f"WAV 格式不符合 {sample_rate}Hz/mono/16bit: ch={wf.getnchannels()} sr={wf.getframerate()} sw={wf.getsampwidth()}"
+            )
+        total_frames = wf.getnframes()
+        for cs, ce in spans:
+            s0 = max(0, min(total_frames, int(round(float(cs) * sample_rate))))
+            e0 = max(s0, min(total_frames, int(round(float(ce) * sample_rate))))
+            n_frames = e0 - s0
+            if n_frames <= 0:
+                continue
+            wf.setpos(s0)
+            raw = wf.readframes(n_frames)
+            arr = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+            out.append((float(cs), float(ce), arr))
+    return out
+
+
+def _encode_vllm_transcribe_payload_from_wav(
+    wav_path: Path,
+    spans: Sequence[Tuple[float, float]],
+    *,
+    sample_rate: int = 16000,
+    context: str = "",
+    language: Optional[str] = "Chinese",
+    return_time_stamps: bool = True,
+    max_new_tokens: int = 512,
+) -> Tuple[bytes, List[Tuple[float, float]]]:
+    """直接从 16kHz int16 WAV 流式打包当前批次二进制帧（零 float32 分配、零整片驻留 Windows 内存）."""
+    pcm_parts: List[bytes] = []
+    lengths: List[int] = []
+    durations: List[float] = []
+    valid_spans: List[Tuple[float, float]] = []
+
+    with wave.open(str(wav_path), "rb") as wf:
+        if wf.getnchannels() != 1 or wf.getframerate() != sample_rate or wf.getsampwidth() != 2:
+            raise RuntimeError(
+                f"WAV 格式不符合 {sample_rate}Hz/mono/16bit: ch={wf.getnchannels()} sr={wf.getframerate()} sw={wf.getsampwidth()}"
+            )
+        total_frames = wf.getnframes()
+        for cs, ce in spans:
+            s0 = max(0, min(total_frames, int(round(float(cs) * sample_rate))))
+            e0 = max(s0, min(total_frames, int(round(float(ce) * sample_rate))))
+            n_frames = e0 - s0
+            if n_frames <= 0:
+                continue
+            wf.setpos(s0)
+            raw = wf.readframes(n_frames)
+            actual_samples = len(raw) // 2
+            if actual_samples <= 0:
+                continue
+            pcm_parts.append(raw[: actual_samples * 2])
+            lengths.append(actual_samples)
+            durations.append(round(max(0.1, float(ce - cs)), 3))
+            valid_spans.append((float(cs), float(ce)))
+
+    header = json.dumps(
+        {
+            "sample_rate": int(sample_rate),
+            "dtype": "int16",
+            "context": str(context or ""),
+            "language": language,
+            "return_time_stamps": bool(return_time_stamps),
+            "max_new_tokens": int(max_new_tokens),
+            "chunk_lengths": lengths,
+            "chunk_durations": durations,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    return struct.pack("<I", len(header)) + header + b"".join(pcm_parts), valid_spans
 
 
 DEFAULT_HF_CACHE_DIR = PROJECT_ROOT / "data" / "cache" / "huggingface"
@@ -1727,7 +2068,14 @@ class BaseAsrEngine(ABC):
     subtitle_lan: str
     subtitle_source: str
 
-    def build_prompt(self, up_name: str = "", title: str = "") -> str:
+    def build_prompt(
+        self,
+        up_name: str = "",
+        title: str = "",
+        *,
+        pub_date: str = "",
+        scene_type: str = "",
+    ) -> str:
         return f"{DEFAULT_ZHIJIANG_PROMPT} 当前场次主播：{up_name}，标题：{title[:40]}。"
 
     @abstractmethod
@@ -1981,12 +2329,20 @@ def _resolve_qwen3_batch_budget(
     return max_items, budget
 
 
+class VllmServiceUnavailableError(RuntimeError):
+    """本地 WSL2 / Linux vLLM 推理服务不可达或重试等待自愈后仍未恢复."""
+
+
 def _probe_qwen3_vllm_server(url: str, timeout: float = 0.8) -> Optional[Dict[str, Any]]:
     """探测本地 WSL2 / Linux Qwen3 vLLM 推理服务健康状态."""
     base = str(url or "").strip().rstrip("/")
     if not base:
         return None
-    req = urllib.request.Request(f"{base}/health", method="GET")
+    req = urllib.request.Request(
+        f"{base}/health",
+        headers={"Connection": "close"},
+        method="GET",
+    )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             if getattr(resp, "status", 200) != 200:
@@ -2041,43 +2397,109 @@ def _post_vllm_transcribe_chunks(
     url: str,
     payload: bytes,
     *,
-    timeout: float = 900.0,
-    max_retries: int = 3,
+    timeout: float = 600.0,
+    max_retries: int = 4,
+    recovery_wait_sec: float = 120.0,
+    progress_cb: Optional[ProgressCallback] = None,
+    on_health_change: Optional[Callable[[bool], None]] = None,
+    stop_event: Optional[threading.Event] = None,
 ) -> Dict[str, Any]:
-    """调用本地 WSL2 / Linux vLLM 服务执行整批语音块 ASR + ForcedAligner（内置自愈等待重试）."""
+    """调用本地 WSL2 / Linux vLLM 服务执行整批语音块 ASR + ForcedAligner（内置自愈等待、日志可见与预取联动暂停）."""
     base = str(url or "").strip().rstrip("/")
     last_err: Optional[Exception] = None
-    for attempt in range(1, max(1, int(max_retries)) + 1):
-        req = urllib.request.Request(
-            f"{base}/transcribe_chunks",
-            data=payload,
-            headers={"Content-Type": "application/octet-stream"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = ""
-            try:
-                detail = exc.read().decode("utf-8", errors="replace")[:400]
-            except Exception:
-                pass
-            last_err = RuntimeError(f"vLLM 服务返回 HTTP {exc.code}: {detail}")
-            retryable = exc.code in (500, 502, 503, 504)
-        except Exception as exc:
-            last_err = RuntimeError(f"调用 vLLM 服务失败 ({base}): {exc}")
-            retryable = True
+    last_was_conn_or_503 = False
+    eff_retries = max(1, int(max_retries))
+    marked_unhealthy = False
 
-        if (not retryable) or attempt >= max_retries:
-            break
-        # 等待 WSL2 守护脚本自动重启 vLLM 服务（最长等 90s）后再重试当前批次
-        wait_deadline = time.monotonic() + 90.0
-        while time.monotonic() < wait_deadline:
-            time.sleep(2.0)
-            if _probe_qwen3_vllm_server(base, timeout=1.0) is not None:
+    try:
+        for attempt in range(1, eff_retries + 1):
+            if stop_event is not None and stop_event.is_set():
+                raise VllmServiceUnavailableError("任务已收到停止信号，取消 vLLM 请求")
+            req = urllib.request.Request(
+                f"{base}/transcribe_chunks",
+                data=payload,
+                headers={
+                    "Content-Type": "application/octet-stream",
+                    "Connection": "close",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    result = json.loads(resp.read().decode("utf-8"))
+                if marked_unhealthy:
+                    if on_health_change is not None:
+                        on_health_change(True)
+                    marked_unhealthy = False
+                return result
+            except urllib.error.HTTPError as exc:
+                detail = ""
+                try:
+                    detail = exc.read().decode("utf-8", errors="replace")[:400]
+                except Exception:
+                    pass
+                last_err = RuntimeError(f"vLLM 服务返回 HTTP {exc.code}: {detail}")
+                retryable = exc.code in (500, 502, 503, 504)
+                low_det = detail.lower()
+                last_was_conn_or_503 = exc.code in (502, 503, 504) or (
+                    exc.code == 500
+                    and any(k in low_det for k in ("out of memory", "enginedeaderror", "cuda error"))
+                )
+            except Exception as exc:
+                last_err = RuntimeError(f"调用 vLLM 服务失败 ({base}): {exc}")
+                retryable = True
+                last_was_conn_or_503 = True
+
+            if (not retryable) or attempt >= eff_retries:
                 break
+
+            if not marked_unhealthy:
+                marked_unhealthy = True
+                if on_health_change is not None:
+                    on_health_change(False)
+
+            short_reason = str(last_err)[:140]
+            if progress_cb is not None:
+                progress_cb(
+                    f"[vLLM 自愈重试 {attempt}/{eff_retries}] 推理服务异常（{short_reason}），"
+                    f"已暂停预取并等待服务恢复（最长 {recovery_wait_sec:.0f}s）..."
+                )
+
+            wait_start = time.monotonic()
+            wait_deadline = wait_start + max(1.0, float(recovery_wait_sec))
+            last_hb = wait_start
+            recovered = False
+            while time.monotonic() < wait_deadline:
+                if stop_event is not None and stop_event.is_set():
+                    raise VllmServiceUnavailableError("任务已收到停止信号，中止等待 vLLM 自愈")
+                time.sleep(min(2.0, max(0.05, wait_deadline - time.monotonic())))
+                if _probe_qwen3_vllm_server(base, timeout=1.5) is not None:
+                    recovered = True
+                    break
+                now_m = time.monotonic()
+                if progress_cb is not None and (now_m - last_hb) >= 20.0:
+                    waited = now_m - wait_start
+                    progress_cb(
+                        f"[vLLM 自愈等待] 已等待 {waited:.0f}s/{recovery_wait_sec:.0f}s，"
+                        f"继续探测 {base}/health ..."
+                    )
+                    last_hb = now_m
+
+            if recovered:
+                if progress_cb is not None:
+                    progress_cb(
+                        f"[vLLM 自愈恢复] 推理服务 ({base}) 已重新就绪，继续重试当前批次..."
+                    )
+                if on_health_change is not None:
+                    on_health_change(True)
+                marked_unhealthy = False
+    finally:
+        if marked_unhealthy and on_health_change is not None:
+            on_health_change(True)
+
     assert last_err is not None
+    if last_was_conn_or_503:
+        raise VllmServiceUnavailableError(str(last_err)) from last_err
     raise last_err
 
 
@@ -2443,11 +2865,23 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
             except Exception:
                 pass
 
-    def build_prompt(self, up_name: str = "", title: str = "") -> str:
-        # 按当前主播与联动标题动态裁剪简洁领域专有名词，
+    def build_prompt(
+        self,
+        up_name: str = "",
+        title: str = "",
+        *,
+        pub_date: str = "",
+        scene_type: str = "",
+    ) -> str:
+        # 按当前主播、联动标题、场次类型与日期动态裁剪简洁领域专有名词，
         # 既避免把「当前主播：/标题：...」整句模板塞入 system context 引发复读，
-        # 又减少不相关成员粉丝名造成的串词干扰。
-        return build_qwen3_member_context(up_name=up_name, title=title)
+        # 又减少不相关成员粉丝名与过期旧词造成的串词/尾词幻觉。
+        return build_qwen3_member_context(
+            up_name=up_name,
+            title=title,
+            pub_date=pub_date,
+            scene_type=scene_type,
+        )
 
     @staticmethod
     def pick_language(
@@ -2481,64 +2915,147 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
         progress_cb: Optional[ProgressCallback] = None,
         progress_label: str = "",
         precomputed_chunks: Optional[List[Tuple[float, float, Any]]] = None,
+        precomputed_spans: Optional[List[Tuple[float, float]]] = None,
+        on_vllm_health_change: Optional[Callable[[bool], None]] = None,
+        stop_event: Optional[threading.Event] = None,
     ) -> Tuple[List[CleanedSubtitleItem], float]:
-        """对长 WAV 执行智能 VAD 分段 -> 长度排序动态分桶 -> Qwen3-ASR 批量推理 -> ForcedAligner 对齐清洗."""
+        """对长 WAV 执行智能 VAD 分段 -> 长度排序动态分桶 / 流式宏批 -> Qwen3-ASR 批量推理 -> ForcedAligner 对齐清洗."""
         t0 = time.perf_counter()
         audio: Any = None
-        if precomputed_chunks is not None:
+        use_streaming_spans = False
+        spans_all: List[Tuple[float, float]] = []
+        chunks: List[Tuple[float, float, Any]] = []
+
+        if precomputed_spans is not None:
+            spans_all = [(float(cs), float(ce)) for cs, ce in precomputed_spans if float(ce) > float(cs)]
+            if not spans_all:
+                return [], round(time.perf_counter() - t0, 2)
+            use_streaming_spans = True
+        elif precomputed_chunks is not None:
             chunks = precomputed_chunks
+            if not chunks:
+                return [], round(time.perf_counter() - t0, 2)
         else:
-            audio = load_16k_wav_as_float32(audio_path)
-            with _VAD_LOCK:
-                chunks = segment_audio_for_qwen3(
-                    audio,
+            if self.backend == "vllm-http":
+                spans_all = segment_wav_spans_for_qwen3(
+                    audio_path,
                     sample_rate=16000,
                     max_chunk_sec=float(self.chunk_length),
                 )
-        if not chunks:
-            del audio
-            gc.collect()
-            return [], round(time.perf_counter() - t0, 2)
+                if not spans_all:
+                    return [], round(time.perf_counter() - t0, 2)
+                use_streaming_spans = True
+            else:
+                audio = load_16k_wav_as_float32(audio_path)
+                with _VAD_LOCK:
+                    chunks = segment_audio_for_qwen3(
+                        audio,
+                        sample_rate=16000,
+                        max_chunk_sec=float(self.chunk_length),
+                    )
+                if not chunks:
+                    del audio
+                    gc.collect()
+                    return [], round(time.perf_counter() - t0, 2)
 
         qwen_lang = self._resolve_language(language)
         use_ts = bool(self.aligner_model_name)
         ctx_str = str(initial_prompt or "").strip()
 
-        if self.backend in ("vllm-http", "vllm"):
-            macro_size = max(1, int(self.vllm_macro_batch_size))
-            batches = [chunks[i : i + macro_size] for i in range(0, len(chunks), macro_size)]
+        if use_streaming_spans:
+            if self.backend in ("vllm-http", "vllm"):
+                macro_size = max(1, int(self.vllm_macro_batch_size))
+                span_batches = [
+                    spans_all[i : i + macro_size] for i in range(0, len(spans_all), macro_size)
+                ]
+            else:
+                dummy_items = [(cs, ce, None) for cs, ce in spans_all]
+                span_batches = [
+                    [(cs, ce) for cs, ce, _ in b]
+                    for b in _build_qwen3_dynamic_batches(
+                        dummy_items,
+                        max_batch_items=self.max_dynamic_batch_size,
+                        max_padded_audio_sec=self.padded_audio_budget_sec,
+                    )
+                ]
+            total_chunks = len(spans_all)
+            total_audio_sec = sum(max(0.0, float(ce - cs)) for cs, ce in spans_all)
+            batches_iter: List[Any] = span_batches
         else:
-            batches = _build_qwen3_dynamic_batches(
-                chunks,
-                max_batch_items=self.max_dynamic_batch_size,
-                max_padded_audio_sec=self.padded_audio_budget_sec,
-            )
+            if self.backend in ("vllm-http", "vllm"):
+                macro_size = max(1, int(self.vllm_macro_batch_size))
+                batches_iter = [chunks[i : i + macro_size] for i in range(0, len(chunks), macro_size)]
+            else:
+                batches_iter = _build_qwen3_dynamic_batches(
+                    chunks,
+                    max_batch_items=self.max_dynamic_batch_size,
+                    max_padded_audio_sec=self.padded_audio_budget_sec,
+                )
+            total_chunks = len(chunks)
+            total_audio_sec = sum(max(0.0, float(ce - cs)) for cs, ce, _ in chunks)
 
         items: List[CleanedSubtitleItem] = []
         seen: set[Tuple[float, float, str]] = set()
-        total_chunks = len(chunks)
-        total_audio_sec = sum(max(0.0, float(ce - cs)) for cs, ce, _ in chunks)
         done_chunks = 0
         done_audio_sec = 0.0
         last_report_t = t0
 
-        for batch in batches:
-            batch_max_dur = max(max(0.1, float(ce - cs)) for cs, ce, _ in batch)
+        for raw_batch in batches_iter:
+            if stop_event is not None and stop_event.is_set():
+                raise RuntimeError("ASR 推理收到停止信号")
+
+            batch_spans: List[Tuple[float, float]]
+            batch: List[Tuple[float, float, Any]]
+            if use_streaming_spans:
+                batch_spans = raw_batch
+                batch_max_dur = max(max(0.1, float(ce - cs)) for cs, ce in batch_spans)
+                batch = []
+            else:
+                batch = raw_batch
+                batch_spans = [(float(cs), float(ce)) for cs, ce, _ in batch]
+                batch_max_dur = max(max(0.1, float(ce - cs)) for cs, ce in batch_spans)
+
             batch_max_tokens = _estimate_qwen3_max_new_tokens(
                 batch_max_dur, ceiling=self.max_new_tokens
             )
             results: List[Any]
             if self.backend == "vllm-http":
                 ask_srv_ts = bool(use_ts and self.vllm_server_has_aligner)
-                payload = _encode_vllm_transcribe_payload(
-                    batch,
-                    sample_rate=16000,
-                    context=ctx_str,
-                    language=qwen_lang,
-                    return_time_stamps=ask_srv_ts,
-                    max_new_tokens=batch_max_tokens,
+                need_local_align = bool(use_ts and (not ask_srv_ts) and self._local_aligner is not None)
+                if use_streaming_spans and not need_local_align:
+                    payload, batch_spans = _encode_vllm_transcribe_payload_from_wav(
+                        audio_path,
+                        batch_spans,
+                        sample_rate=16000,
+                        context=ctx_str,
+                        language=qwen_lang,
+                        return_time_stamps=ask_srv_ts,
+                        max_new_tokens=batch_max_tokens,
+                    )
+                    if not batch_spans:
+                        continue
+                else:
+                    if use_streaming_spans:
+                        batch = _read_wav_span_chunks_as_float32(audio_path, batch_spans, sample_rate=16000)
+                        batch_spans = [(float(cs), float(ce)) for cs, ce, _ in batch]
+                        if not batch:
+                            continue
+                    payload = _encode_vllm_transcribe_payload(
+                        batch,
+                        sample_rate=16000,
+                        context=ctx_str,
+                        language=qwen_lang,
+                        return_time_stamps=ask_srv_ts,
+                        max_new_tokens=batch_max_tokens,
+                    )
+                resp = _post_vllm_transcribe_chunks(
+                    str(self.vllm_url),
+                    payload,
+                    progress_cb=progress_cb,
+                    on_health_change=on_vllm_health_change,
+                    stop_event=stop_event,
                 )
-                resp = _post_vllm_transcribe_chunks(str(self.vllm_url), payload)
+                del payload
                 raw_rows = resp.get("results") or []
                 results = [
                     {
@@ -2548,7 +3065,7 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                     }
                     for r in raw_rows
                 ]
-                if use_ts and (not ask_srv_ts) and self._local_aligner is not None:
+                if need_local_align and self._local_aligner is not None:
                     align_chunks_h: List[Tuple[float, float, Tuple[int, Any, str, str]]] = []
                     for idx_in_b, ((cs, ce, c_aud), row) in enumerate(zip(batch, results)):
                         txt = row["text"]
@@ -2578,6 +3095,11 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                             except Exception:
                                 pass
             elif self.backend == "vllm":
+                if use_streaming_spans:
+                    batch = _read_wav_span_chunks_as_float32(audio_path, batch_spans, sample_rate=16000)
+                    batch_spans = [(float(cs), float(ce)) for cs, ce, _ in batch]
+                    if not batch:
+                        continue
                 audio_batch = [(c_audio, 16000) for _, _, c_audio in batch]
                 sp = getattr(self._model, "sampling_params", None)
                 prev_max_tok = getattr(sp, "max_tokens", None) if sp is not None else None
@@ -2629,6 +3151,11 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                             for (_, _, payload_t), al_item in zip(al_b, al_out):
                                 results[payload_t[0]]["time_stamps"] = al_item
             else:
+                if use_streaming_spans:
+                    batch = _read_wav_span_chunks_as_float32(audio_path, batch_spans, sample_rate=16000)
+                    batch_spans = [(float(cs), float(ce)) for cs, ce, _ in batch]
+                    if not batch:
+                        continue
                 audio_batch = [(c_audio, 16000) for _, _, c_audio in batch]
                 call_kwargs: Dict[str, Any] = {
                     "audio": audio_batch,
@@ -2652,7 +3179,7 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                 if not isinstance(results, (list, tuple)):
                     results = list(results) if isinstance(results, tuple) else [results]
 
-            for (c_start, c_end, _), res in zip(batch, results):
+            for (c_start, c_end), res in zip(batch_spans, results):
                 if isinstance(res, dict):
                     raw_text = str(res.get("text", "") or "")
                     raw_ts = res.get("time_stamps") if use_ts else None
@@ -2684,9 +3211,10 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                         CleanedSubtitleItem(start_sec=start_sec, end_sec=end_sec, content=text)
                     )
 
-            done_chunks += len(batch)
-            done_audio_sec += sum(max(0.0, float(ce - cs)) for cs, ce, _ in batch)
+            done_chunks += len(batch_spans)
+            done_audio_sec += sum(max(0.0, float(ce - cs)) for cs, ce in batch_spans)
             del results
+            batch = []
             # 水位线护栏：当 CUDA 缓存池逼近物理显存 82%（12GB 卡约 9.8GB）时主动回收碎片，阻止 Windows WDDM 换页
             if self._torch is not None and self.device == "cuda" and self.vram_gb:
                 try:
@@ -2715,8 +3243,9 @@ class LocalQwen3AsrEngine(BaseAsrEngine):
                 last_report_t = now_t
 
         items.sort(key=lambda x: (x.start_sec, x.end_sec))
-        del batches
+        del batches_iter
         del chunks
+        del spans_all
         del audio
         gc.collect()
         if self._torch is not None and self.device == "cuda":
@@ -2809,6 +3338,11 @@ def _is_official_subtitle_lan(lan: Optional[str]) -> bool:
     return bool(s and not s.startswith("asr") and not s.startswith("fused-"))
 
 
+def _is_fused_subtitle_lan(lan: Optional[str]) -> bool:
+    s = str(lan or "").strip().lower()
+    return s.startswith("fused-")
+
+
 def list_asr_targets(
     db: CorpusDB,
     *,
@@ -2829,6 +3363,7 @@ def list_asr_targets(
     target_subtitle_lan: Optional[str] = None,
     include_asr_empty: bool = False,
     fuse_official: bool = False,
+    target_parts: Optional[Sequence[Tuple[str, int]]] = None,
 ) -> List[Dict[str, Any]]:
     """查询待 ASR 补录或重推理的回放分 P 列表.
 
@@ -2926,6 +3461,13 @@ def list_asr_targets(
     if bvid:
         clauses.append("bvid = ?")
         params.append(bvid.strip())
+    elif target_parts:
+        pair_clauses: List[str] = []
+        for tbvid, tpage in target_parts:
+            pair_clauses.append("(bvid = ? AND page = ?)")
+            params.append(str(tbvid).strip())
+            params.append(int(tpage))
+        clauses.append("(" + " OR ".join(pair_clauses) + ")")
     else:
         # 批量自动补录跳过已隐藏/已换源的旧场次，避免重复请求已失效视频
         clauses.append("is_visible = 1")
@@ -3013,6 +3555,9 @@ class _PreparedAudioJob:
     prep_sec: float = 0.0
     error: Optional[str] = None
     precomputed_chunks: Optional[List[Tuple[float, float, Any]]] = None
+    precomputed_spans: Optional[List[Tuple[float, float]]] = None
+    prefetched_official_subs: Optional[List[Dict[str, Any]]] = None
+    prefetched_official_lan: str = ""
 
 
 def run_asr_backfill(
@@ -3054,6 +3599,7 @@ def run_asr_backfill(
     shard_total: int = 1,
     use_hf_mirror: bool = False,
     keep_audio: bool = False,
+    target_parts: Optional[Sequence[Tuple[str, int]]] = None,
     progress_cb: Optional[ProgressCallback] = None,
     engine_factory: Optional[Callable[[], BaseAsrEngine]] = None,
 ) -> AsrBackfillSummary:
@@ -3108,6 +3654,7 @@ def run_asr_backfill(
         target_subtitle_lan=target_subtitle_lan,
         include_asr_empty=include_asr_empty,
         fuse_official=eff_fuse_official,
+        target_parts=target_parts,
     )
     eff_shard_total = max(1, int(shard_total))
     eff_shard_index = int(shard_index) % eff_shard_total
@@ -3203,6 +3750,28 @@ def run_asr_backfill(
     )
     summary_lock = threading.Lock()
     stop_event = threading.Event()
+    inference_healthy = threading.Event()
+    inference_healthy.set()
+    consecutive_vllm_failures = 0
+    max_consecutive_vllm_failures = 2
+
+    def _on_vllm_health_change(healthy: bool) -> None:
+        if healthy:
+            inference_healthy.set()
+        else:
+            inference_healthy.clear()
+
+    def _drain_ready_queue() -> None:
+        while True:
+            try:
+                rem = ready_q.get_nowait()
+            except queue.Empty:
+                break
+            if rem is not None and not keep_audio and rem.wav_path and rem.wav_path.exists():
+                try:
+                    rem.wav_path.unlink()
+                except OSError:
+                    pass
 
     tmp_base = configure_local_cache_dirs()
     # 单进程启动时清理残留目录；多进程分片时各自使用独立 PID 目录，互不干扰
@@ -3212,15 +3781,30 @@ def run_asr_backfill(
                 shutil.rmtree(stale, ignore_errors=True)
     tmp_root = Path(tempfile.mkdtemp(prefix=f"zj_asr_p{os.getpid()}_", dir=str(tmp_base)))
     input_q: queue.Queue[Optional[Tuple[int, Dict[str, Any]]]] = queue.Queue()
-    # 限制预取缓冲队列最多积压 eff_workers + 1 个分 P，避免多场 2h+ float32 语音块同时驻留撑爆 Windows 虚拟内存
+    # 预取队列仅缓存轻量 (start, end) 时间戳区间 (~5KB/场) + 磁盘 WAV 路径，限制最多缓冲 eff_workers 场，
+    # 彻底消除多场 2h+ float32 音频同时驻留撑爆 Windows 虚拟内存的风险。
     ready_q: queue.Queue[Optional[_PreparedAudioJob]] = queue.Queue(
-        maxsize=max(2, eff_workers + 1)
+        maxsize=max(1, eff_workers)
     )
 
     for idx, v in enumerate(targets, start=1):
         input_q.put((idx, v))
     for _ in range(eff_prefetch):
         input_q.put(None)
+
+    def _put_ready_job(job: _PreparedAudioJob) -> bool:
+        while not stop_event.is_set():
+            try:
+                ready_q.put(job, timeout=0.5)
+                return True
+            except queue.Full:
+                continue
+        if not keep_audio and job.wav_path and job.wav_path.exists():
+            try:
+                job.wav_path.unlink()
+            except OSError:
+                pass
+        return False
 
     def _prefetch_worker(pf_id: int) -> None:
         with BilibiliClient(
@@ -3230,7 +3814,15 @@ def run_asr_backfill(
             max_retries=config.max_retries,
         ) as bili:
             while not stop_event.is_set():
-                item = input_q.get()
+                # 若 vLLM 推理服务正在自愈恢复，暂停新下载，避免持续空转预取占用磁盘与带宽
+                while not inference_healthy.is_set() and not stop_event.is_set():
+                    inference_healthy.wait(timeout=0.5)
+                if stop_event.is_set():
+                    break
+                try:
+                    item = input_q.get(timeout=0.5)
+                except queue.Empty:
+                    continue
                 if item is None:
                     break
                 idx, v = item
@@ -3252,6 +3844,43 @@ def run_asr_backfill(
                             raise RuntimeError(f"无法获取分 P {cur_page} 的 cid")
                         cur_cid = matched[0].cid
 
+                    prefetched_official_subs: Optional[List[Dict[str, Any]]] = None
+                    prefetched_official_lan = ""
+                    if eff_fuse_official and _is_fused_subtitle_lan(v.get("subtitle_lan")):
+                        tracks = bili.list_subtitle_tracks(cur_bvid, cur_cid)
+                        chosen_track = bili.pick_subtitle_track(tracks)
+                        if chosen_track is None:
+                            raise RuntimeError(
+                                f"重融已融合分 P 时未获取到 B 站官方字幕轨 (bvid={cur_bvid} P{cur_page})"
+                            )
+                        raw_official = bili.fetch_subtitle_json(chosen_track.subtitle_url)
+                        cleaned_official = clean_bcc_payload(
+                            raw_official,
+                            up_name=cur_up,
+                            pub_date=str(v.get("pub_date") or ""),
+                        )
+                        if not cleaned_official:
+                            raise RuntimeError(
+                                f"重融已融合分 P 时 B 站官方字幕轨 [{chosen_track.lan}] 清洗后为空"
+                            )
+                        off_src = (
+                            "bilibili_ai"
+                            if chosen_track.lan.startswith("ai-") or chosen_track.ai_type > 0
+                            else "bilibili_cc"
+                        )
+                        prefetched_official_subs = [
+                            {
+                                "start_sec": it.start_sec,
+                                "end_sec": it.end_sec,
+                                "content": it.content,
+                                "speaker_name": "",
+                                "speaker_conf": 0.0,
+                                "source": off_src,
+                            }
+                            for it in cleaned_official
+                        ]
+                        prefetched_official_lan = str(chosen_track.lan or "ai-zh")
+
                     urls = bili.get_audio_stream_urls(cur_bvid, cur_cid)
                     if not urls:
                         raise RuntimeError("playurl 未返回可用音频流地址")
@@ -3264,34 +3893,31 @@ def run_asr_backfill(
                             raw_audio_path.unlink()
                         except OSError:
                             pass
-                    pre_chunks: Optional[List[Tuple[float, float, Any]]] = None
+                    pre_spans: Optional[List[Tuple[float, float]]] = None
                     vad_hint = ""
                     if isinstance(engines[0], LocalQwen3AsrEngine):
-                        import numpy as np
-
                         t_vad = time.perf_counter()
-                        wav_arr = load_16k_wav_as_float32(wav_path)
-                        with _VAD_LOCK:
-                            raw_chunks = segment_audio_for_qwen3(
-                                wav_arr,
-                                sample_rate=16000,
-                                max_chunk_sec=float(engines[0].chunk_length),
-                            )
-                        # 拷贝独立语音切片并立刻释放完整 WAV 数组，避免队列积压整段静音内存
-                        pre_chunks = [
-                            (cs, ce, np.ascontiguousarray(c_aud))
-                            for cs, ce, c_aud in raw_chunks
-                        ]
-                        del raw_chunks
-                        del wav_arr
+                        # 仅保存轻量的 (start_sec, end_sec) 时间区间（~5KB），立刻释放整片音频内存
+                        pre_spans = segment_wav_spans_for_qwen3(
+                            wav_path,
+                            sample_rate=16000,
+                            max_chunk_sec=float(engines[0].chunk_length),
+                        )
                         vad_sec = time.perf_counter() - t_vad
-                        vad_hint = f"+VAD {vad_sec:.1f}s/{len(pre_chunks)}块"
+                        vad_hint = f"+VAD {vad_sec:.1f}s/{len(pre_spans)}块"
                     prep_sec = time.perf_counter() - t0
+                    if stop_event.is_set():
+                        if not keep_audio and wav_path.exists():
+                            try:
+                                wav_path.unlink()
+                            except OSError:
+                                pass
+                        break
                     emit(
                         f"[预取 {idx}/{len(targets)}] 就绪: {cur_up} {cur_bvid} P{cur_page} "
                         f"({cur_dur/60:.1f}min, {dl_mb:.1f}MB, 准备 {prep_sec:.1f}s{vad_hint}) | {cur_title[:24]}"
                     )
-                    ready_q.put(
+                    if not _put_ready_job(
                         _PreparedAudioJob(
                             idx=idx,
                             total=len(targets),
@@ -3300,9 +3926,12 @@ def run_asr_backfill(
                             wav_path=wav_path,
                             dl_mb=dl_mb,
                             prep_sec=prep_sec,
-                            precomputed_chunks=pre_chunks,
+                            precomputed_spans=pre_spans,
+                            prefetched_official_subs=prefetched_official_subs,
+                            prefetched_official_lan=prefetched_official_lan,
                         )
-                    )
+                    ):
+                        break
                 except Exception as exc:
                     for f in (raw_audio_path, wav_path):
                         if f.exists():
@@ -3310,19 +3939,24 @@ def run_asr_backfill(
                                 f.unlink()
                             except OSError:
                                 pass
-                    ready_q.put(
+                    if not _put_ready_job(
                         _PreparedAudioJob(
                             idx=idx,
                             total=len(targets),
                             video=v,
                             cid=cur_cid,
-                            error=str(exc),
+                            error=_format_exc_brief(exc),
                         )
-                    )
+                    ):
+                        break
 
     def _gpu_worker(w_id: int, eng: BaseAsrEngine) -> None:
+        nonlocal consecutive_vllm_failures
         while not stop_event.is_set():
-            job = ready_q.get()
+            try:
+                job = ready_q.get(timeout=0.5)
+            except queue.Empty:
+                continue
             if job is None:
                 break
             v = job.video
@@ -3343,7 +3977,12 @@ def run_asr_backfill(
                 continue
 
             try:
-                prompt = eng.build_prompt(up_name=cur_up, title=cur_title)
+                prompt = eng.build_prompt(
+                    up_name=cur_up,
+                    title=cur_title,
+                    pub_date=str(v.get("pub_date") or ""),
+                    scene_type=str(v.get("scene_type") or ""),
+                )
                 transcribe_kwargs: Dict[str, Any] = {
                     "initial_prompt": prompt,
                     "language": "zh",
@@ -3358,13 +3997,20 @@ def run_asr_backfill(
                     )
                     transcribe_kwargs["progress_cb"] = emit
                     transcribe_kwargs["progress_label"] = f"[W{w_id} {job.idx}/{job.total}] {cur_up} {cur_bvid} P{cur_page}"
-                    if job.precomputed_chunks is not None:
+                    transcribe_kwargs["on_vllm_health_change"] = _on_vllm_health_change
+                    transcribe_kwargs["stop_event"] = stop_event
+                    if job.precomputed_spans is not None:
+                        transcribe_kwargs["precomputed_spans"] = job.precomputed_spans
+                    elif job.precomputed_chunks is not None:
                         transcribe_kwargs["precomputed_chunks"] = job.precomputed_chunks
                 cleaned_items, asr_sec = eng.transcribe_file(
                     job.wav_path,
                     **transcribe_kwargs,
                 )
                 job.precomputed_chunks = None
+                job.precomputed_spans = None
+                with summary_lock:
+                    consecutive_vllm_failures = 0
                 eff_scene_type = str(v.get("scene_type") or "unknown")
                 eff_scene_conf = float(v.get("scene_confidence") or 0.0)
                 eff_scene_reason = str(v.get("scene_reason") or "")
@@ -3388,10 +4034,16 @@ def run_asr_backfill(
                         )
                 prev_status = str(v.get("subtitle_status") or "")
                 prev_vp = str(v.get("voiceprint_status") or "")
+                is_refuse_existing = bool(
+                    eff_fuse_official
+                    and prev_status == "ok"
+                    and _is_fused_subtitle_lan(prev_lan)
+                    and job.prefetched_official_subs
+                )
                 will_fuse_official = bool(
                     eff_fuse_official
                     and prev_status == "ok"
-                    and _is_official_subtitle_lan(prev_lan)
+                    and (_is_official_subtitle_lan(prev_lan) or is_refuse_existing)
                 )
 
                 eff_subtitle_lan = eng.subtitle_lan
@@ -3407,7 +4059,7 @@ def run_asr_backfill(
                     )
 
                     with db.session() as conn:
-                        existing_official = [
+                        prev_db_rows = [
                             dict(r)
                             for r in conn.execute(
                                 """
@@ -3419,10 +4071,19 @@ def run_asr_backfill(
                                 (cur_bvid, cur_page),
                             ).fetchall()
                         ]
+                    if is_refuse_existing:
+                        existing_official = list(job.prefetched_official_subs or [])
+                        official_lan_used = job.prefetched_official_lan or "ai-zh"
+                        speaker_donors = prev_db_rows
+                    else:
+                        existing_official = prev_db_rows
+                        official_lan_used = prev_lan
+                        speaker_donors = None
+
                     if existing_official and not cleaned_items:
                         emit(
                             f"[W{w_id} 跳过空融合 {job.idx}/{job.total}] {cur_up} {cur_bvid} P{cur_page} "
-                            f"Qwen3 识别为空，保留原有官方字幕 [{prev_lan} {len(existing_official)}条]"
+                            f"Qwen3 识别为空，保留原有字幕 [{prev_lan} {len(prev_db_rows)}条]"
                         )
                         with summary_lock:
                             summary.parts_empty += 1
@@ -3433,7 +4094,7 @@ def run_asr_backfill(
                             cur_bvid,
                             cur_page,
                             "skipped",
-                            f"official_fuse_keep_official engine={eng.engine_name} prev={prev_lan}({len(existing_official)}) qwen_empty",
+                            f"official_fuse_keep_official engine={eng.engine_name} prev={prev_lan}({len(prev_db_rows)}) qwen_empty",
                         )
                         continue
 
@@ -3455,6 +4116,7 @@ def run_asr_backfill(
                             up_name=cur_up,
                             pub_date=str(v["pub_date"]),
                             scene_type=eff_scene_type,
+                            speaker_donors=speaker_donors,
                         )
                         rows = [
                             SubtitleRow(
@@ -3484,21 +4146,29 @@ def run_asr_backfill(
                         meta_dict = _parse_extra_meta(v.get("extra_meta"))
                         meta_dict["subtitle_fusion"] = {
                             "qwen_lan": eng.subtitle_lan,
-                            "official_lan": prev_lan,
+                            "official_lan": official_lan_used,
                             "qwen_kept": fstats.qwen_kept,
                             "official_gap_filled": fstats.official_gap_filled,
                             "official_singing_kept": fstats.official_singing_kept,
                             "official_music_dropped": fstats.official_music_dropped,
                             "singing_regions": fstats.singing_regions,
+                            "qwen_hotword_protected": fstats.qwen_hotword_protected,
+                            "official_homophone_deduped": fstats.official_homophone_deduped,
                             "speakers_inherited": fstats.speakers_inherited,
                             "voiceprint_preserved": eff_vp_status == "ok",
                             "fused_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         }
                         eff_extra_meta = meta_dict
                         vp_tag = ",声纹继承免重跑" if eff_vp_status == "ok" else ",声纹待补跑"
+                        extra_guard_tag = ""
+                        if fstats.qwen_hotword_protected > 0:
+                            extra_guard_tag += f",热词护栏:{fstats.qwen_hotword_protected}"
+                        if fstats.official_homophone_deduped > 0:
+                            extra_guard_tag += f",同音去重:{fstats.official_homophone_deduped}"
                         fusion_note = (
                             f" (Q:{fstats.qwen_kept}+补漏:{fstats.official_gap_filled}"
-                            f"+演唱:{fstats.official_singing_kept}-乱码:{fstats.official_music_dropped}{vp_tag})"
+                            f"+演唱:{fstats.official_singing_kept}-乱码:{fstats.official_music_dropped}"
+                            f"{extra_guard_tag}{vp_tag})"
                         )
                     else:
                         will_fuse_official = False
@@ -3591,12 +4261,24 @@ def run_asr_backfill(
                         f"engine={eng.engine_name} lan={eng.subtitle_lan} empty",
                     )
             except Exception as exc:
-                msg = f"[W{w_id} {job.idx}/{job.total}] {cur_bvid} P{cur_page} GPU 推理失败: {exc}"
+                msg = f"[W{w_id} {job.idx}/{job.total}] {cur_bvid} P{cur_page} GPU 推理失败: {_format_exc_brief(exc)}"
                 emit(msg)
+                trip_breaker = False
                 with summary_lock:
                     summary.parts_failed += 1
                     summary.errors.append(msg)
+                    if isinstance(exc, VllmServiceUnavailableError):
+                        consecutive_vllm_failures += 1
+                        if consecutive_vllm_failures >= max_consecutive_vllm_failures:
+                            trip_breaker = True
                 db.log_ingest(run_id, cur_bvid, cur_page, "failed", msg)
+                if trip_breaker:
+                    emit(
+                        f"[自动熔断] 连续 {max_consecutive_vllm_failures} 场调用 WSL2 vLLM 推理服务均不可达且等待自愈超时，"
+                        f"已安全停止本次任务以防无效消耗队列！请检查 启动WSL2_vLLM推理服务.bat 后重新启动（已完成场次自动跳过）。"
+                    )
+                    stop_event.set()
+                    inference_healthy.set()
             finally:
                 if not keep_audio and job.wav_path and job.wav_path.exists():
                     try:
@@ -3623,14 +4305,28 @@ def run_asr_backfill(
             while t.is_alive():
                 t.join(timeout=0.5)
         for _ in range(eff_workers):
-            ready_q.put(None)
+            while not stop_event.is_set():
+                try:
+                    ready_q.put(None, timeout=0.5)
+                    break
+                except queue.Full:
+                    continue
         for t in gpu_threads:
             while t.is_alive():
                 t.join(timeout=0.5)
     except KeyboardInterrupt:
         stop_event.set()
+        inference_healthy.set()
         raise
     finally:
+        stop_event.set()
+        inference_healthy.set()
+        _drain_ready_queue()
+        for t in pf_threads:
+            t.join(timeout=3.0)
+        for t in gpu_threads:
+            t.join(timeout=3.0)
+        _drain_ready_queue()
         if not keep_audio:
             shutil.rmtree(tmp_root, ignore_errors=True)
         summary.wall_sec = round(time.perf_counter() - wall_t0, 2)
