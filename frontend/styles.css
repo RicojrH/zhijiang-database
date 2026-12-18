@@ -2250,7 +2250,7 @@ mark {
 .footer-inner {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 20px 20px 14px;
+  padding: 20px;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -2306,25 +2306,13 @@ mark {
   text-decoration: underline;
 }
 
-.footer-icp {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 10px 20px 16px;
-  border-top: 1px solid var(--divider);
-  text-align: center;
-  font-size: 12px;
+.footer-links a.footer-icp-link {
   color: var(--ink-muted);
+  font-weight: 500;
 }
 
-.footer-icp a {
-  color: var(--ink-muted);
-  text-decoration: none;
-  transition: color 0.15s ease;
-}
-
-.footer-icp a:hover {
+.footer-links a.footer-icp-link:hover {
   color: var(--accent-ink);
-  text-decoration: underline;
 }
 
 /* 关于 / 作者弹窗 */
@@ -3346,11 +3334,8 @@ body.modal-open {
   .footer-inner {
     flex-direction: column;
     align-items: flex-start;
-    padding: 16px 14px 12px;
+    padding: 16px 14px calc(22px + env(safe-area-inset-bottom, 0px));
     font-size: 12px;
-  }
-  .footer-icp {
-    padding: 10px 14px calc(20px + env(safe-area-inset-bottom, 0px));
   }
   .footer-metrics {
     flex-wrap: wrap;
