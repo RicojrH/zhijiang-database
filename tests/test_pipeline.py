@@ -2836,6 +2836,91 @@ def test_voiceprint_explicit_and_saved_candidates(tmp_path: Path) -> None:
         run_voiceprint_batch(db, cfg, candidates=["贝拉", "乃琳"])
 
 
+def test_admin_asr_and_voiceprint_eta_estimation(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from backend.app import create_app
+    from backend.routers.admin import compute_eta_from_samples
+
+    now = 1_797_660_000.0
+    # 1. 运行中按连续样本测速：每 10s 完成 1 场 1 小时录播（360x 实时倍率），剩 10 小时应预计约 100s
+    samples = [
+        (now - 30.0, 3600),
+        (now - 20.0, 3600),
+        (now - 10.0, 3600),
+        (now - 0.0, 3600),
+    ]
+    eta_run = compute_eta_from_samples(
+        samples,
+        remaining_parts=10,
+        remaining_audio_sec=10 * 3600.0,
+        running=True,
+        started_at=now - 45.0,
+        now_ts=now,
+        label="多人/观影回",
+    )
+    assert eta_run["available"] is True
+    assert eta_run["status"] == "running"
+    assert abs(eta_run["speed_x"] - 360.0) < 1.0
+    assert 95 <= eta_run["remaining_sec"] <= 105
+    assert eta_run["finish_time_text"]
+
+    # 2. 刚启动尚无完成样本 -> warming_up
+    eta_warm = compute_eta_from_samples(
+        [],
+        remaining_parts=5,
+        remaining_audio_sec=5 * 3600.0,
+        running=True,
+        started_at=now - 2.0,
+        now_ts=now,
+        label="官方字幕融合",
+    )
+    assert eta_warm["available"] is False
+    assert eta_warm["status"] == "warming_up"
+
+    # 3. 剩余 0 场 -> done
+    eta_done = compute_eta_from_samples(
+        samples,
+        remaining_parts=0,
+        remaining_audio_sec=0.0,
+        running=False,
+        now_ts=now,
+    )
+    assert eta_done["status"] == "done"
+
+    # 4. 空闲状态但近期有连续跑批 -> idle_ref 参考耗时
+    eta_idle = compute_eta_from_samples(
+        samples,
+        remaining_parts=5,
+        remaining_audio_sec=5 * 3600.0,
+        running=False,
+        now_ts=now + 120.0,
+        label="官方字幕融合",
+    )
+    assert eta_idle["available"] is True
+    assert eta_idle["status"] == "idle_ref"
+    assert eta_idle["finish_time_text"] == ""
+
+    # 5. 接口级校验：/api/v1/admin/asr/status 与 /api/v1/admin/voiceprint/status 均返回 eta
+    db_path = tmp_path / "eta_api.db"
+    db = CorpusDB(db_path)
+    db.init_db()
+    app = create_app(db_path=db_path, enable_admin=True)
+    client = TestClient(app)
+
+    asr_resp = client.get("/api/v1/admin/asr/status")
+    assert asr_resp.status_code == 200
+    asr_data = asr_resp.json()
+    assert "eta" in asr_data and "eta_tracks" in asr_data
+    assert "official_fuse" in asr_data["eta_tracks"] and "qwen3_v1" in asr_data["eta_tracks"]
+
+    vp_resp = client.get("/api/v1/admin/voiceprint/status")
+    assert vp_resp.status_code == 200
+    vp_data = vp_resp.json()
+    assert "eta" in vp_data and "status" in vp_data["eta"]
+
+
+
 
 
 

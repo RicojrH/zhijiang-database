@@ -13,7 +13,8 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
 import qrcode
 import qrcode.image.svg
@@ -271,6 +272,223 @@ def _make_qr_svg_data_uri(url: str) -> str:
     img.save(buf)
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     return f"data:image/svg+xml;base64,{b64}"
+
+
+def _parse_utc_iso_ts(raw: Any) -> Optional[float]:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        dt = datetime.fromisoformat(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except Exception:
+        return None
+
+
+def _format_eta_duration(seconds: float) -> str:
+    sec = max(0, int(round(seconds)))
+    if sec < 45:
+        return "不到 1 分钟"
+    if sec < 600:
+        mins, rem = divmod(sec, 60)
+        return f"约 {mins} 分 {rem} 秒" if rem > 0 else f"约 {mins} 分钟"
+    if sec < 3600:
+        mins = int(round(sec / 60.0))
+        return f"约 {mins} 分钟"
+    if sec < 86400:
+        hours = sec // 3600
+        mins = (sec % 3600) // 60
+        return f"约 {hours} 小时 {mins} 分钟" if mins > 0 else f"约 {hours} 小时"
+    days = sec // 86400
+    hours = (sec % 86400) // 3600
+    return f"约 {days} 天 {hours} 小时" if hours > 0 else f"约 {days} 天"
+
+
+def _format_eta_clock(finish_ts: float, now_ts: Optional[float] = None) -> str:
+    now_dt = datetime.fromtimestamp(now_ts if now_ts is not None else time.time()).astimezone()
+    fin_dt = datetime.fromtimestamp(finish_ts).astimezone()
+    day_diff = (fin_dt.date() - now_dt.date()).days
+    hm = fin_dt.strftime("%H:%M")
+    if day_diff == 0:
+        return f"今天 {hm}"
+    if day_diff == 1:
+        return f"明天 {hm}"
+    if day_diff == 2:
+        return f"后天 {hm}"
+    return fin_dt.strftime("%m-%d %H:%M")
+
+
+def _extract_contiguous_run(
+    samples: Sequence[Tuple[float, int]],
+    *,
+    max_gap_sec: float = 600.0,
+    max_items: int = 24,
+) -> List[Tuple[float, int]]:
+    """从按时间升序排列的 (ts, duration_sec) 样本末尾截取最近一段连续运行的批次，避免跨暂停间隔稀释速率."""
+    if not samples:
+        return []
+    out: List[Tuple[float, int]] = [samples[-1]]
+    for idx in range(len(samples) - 2, -1, -1):
+        if len(out) >= max_items:
+            break
+        cur_ts = samples[idx][0]
+        next_ts = out[-1][0]
+        if (next_ts - cur_ts) > max_gap_sec:
+            break
+        out.append(samples[idx])
+    out.reverse()
+    return out
+
+
+def compute_eta_from_samples(
+    samples: Sequence[Tuple[float, int]],
+    *,
+    remaining_parts: int,
+    remaining_audio_sec: float,
+    running: bool,
+    started_at: Optional[float] = None,
+    now_ts: Optional[float] = None,
+    label: str = "",
+) -> Dict[str, Any]:
+    """按近期完成分P的音频时长实时倍率（audio_sec / wall_sec）估算剩余耗时与预计完成时刻."""
+    now = float(now_ts if now_ts is not None else time.time())
+    rem_parts = max(0, int(remaining_parts))
+    rem_audio = max(0.0, float(remaining_audio_sec))
+    rem_hours = round(rem_audio / 3600.0, 1)
+
+    if rem_parts <= 0:
+        return {
+            "available": False,
+            "status": "done",
+            "label": label,
+            "remaining_parts": 0,
+            "remaining_hours": 0.0,
+            "summary_text": "已全部完成",
+        }
+
+    ordered = sorted(
+        [(float(ts), max(15, int(dur or 0))) for ts, dur in samples if ts and ts <= now + 30.0],
+        key=lambda x: x[0],
+    )
+
+    if running:
+        cutoff = (float(started_at) - 2.0) if started_at else (now - 1800.0)
+        session_samples = [s for s in ordered if s[0] >= cutoff]
+        recent = _extract_contiguous_run(session_samples, max_gap_sec=600.0, max_items=24)
+
+        speed_x = 0.0
+        parts_per_sec = 0.0
+        sample_count = len(recent)
+        if len(recent) >= 3 and (recent[-1][0] - recent[0][0]) >= 8.0:
+            wall_span = recent[-1][0] - recent[0][0]
+            audio_done = float(sum(d for _, d in recent[1:]))
+            parts_done = len(recent) - 1
+            avg_gap = wall_span / max(1, parts_done)
+            since_last = max(0.0, now - recent[-1][0])
+            if since_last > max(120.0, 2.5 * avg_gap):
+                wall_span = max(wall_span, now - recent[0][0])
+            speed_x = audio_done / max(1.0, wall_span)
+            parts_per_sec = parts_done / max(1.0, wall_span)
+        elif len(recent) >= 1 and started_at is not None and (recent[-1][0] - float(started_at)) >= 4.0:
+            wall_span = max(4.0, recent[-1][0] - float(started_at))
+            since_last = max(0.0, now - recent[-1][0])
+            if since_last > max(120.0, 2.5 * (wall_span / len(recent))):
+                wall_span = max(wall_span, now - float(started_at))
+            audio_done = float(sum(d for _, d in recent))
+            speed_x = audio_done / wall_span
+            parts_per_sec = len(recent) / wall_span
+        elif len(recent) >= 2 and (recent[-1][0] - recent[0][0]) >= 4.0:
+            wall_span = recent[-1][0] - recent[0][0]
+            audio_done = float(sum(d for _, d in recent[1:]))
+            speed_x = audio_done / wall_span
+            parts_per_sec = (len(recent) - 1) / wall_span
+        else:
+            return {
+                "available": False,
+                "status": "warming_up",
+                "label": label,
+                "remaining_parts": rem_parts,
+                "remaining_hours": rem_hours,
+                "summary_text": "测速中（首个分P完成后显示）",
+            }
+
+        if rem_audio > 0.0 and speed_x > 0.0:
+            eta_sec = rem_audio / speed_x
+        elif parts_per_sec > 0.0:
+            eta_sec = rem_parts / parts_per_sec
+        else:
+            return {
+                "available": False,
+                "status": "warming_up",
+                "label": label,
+                "remaining_parts": rem_parts,
+                "remaining_hours": rem_hours,
+                "summary_text": "测速中（首个分P完成后显示）",
+            }
+
+        eta_sec = max(1.0, min(eta_sec, 30.0 * 86400.0))
+        finish_ts = now + eta_sec
+        rem_text = _format_eta_duration(eta_sec)
+        finish_text = _format_eta_clock(finish_ts, now_ts=now)
+        return {
+            "available": True,
+            "status": "running",
+            "label": label,
+            "remaining_sec": int(round(eta_sec)),
+            "remaining_text": rem_text,
+            "finish_time_text": finish_text,
+            "finish_ts": int(round(finish_ts)),
+            "speed_x": round(speed_x, 1),
+            "parts_per_hour": round(parts_per_sec * 3600.0, 1),
+            "sample_parts": sample_count,
+            "remaining_parts": rem_parts,
+            "remaining_hours": rem_hours,
+            "summary_text": f"预计完成：{finish_text}（剩余{rem_text} · 实时 {speed_x:.0f}x）",
+        }
+
+    # 空闲状态：若最近 72 小时内有连续跑批记录，给出参考耗时估算（不报具体完成时刻，避免误导）
+    recent_hist = _extract_contiguous_run(
+        [s for s in ordered if s[0] >= now - 72.0 * 3600.0],
+        max_gap_sec=600.0,
+        max_items=24,
+    )
+    if len(recent_hist) >= 3 and (recent_hist[-1][0] - recent_hist[0][0]) >= 10.0:
+        wall_span = recent_hist[-1][0] - recent_hist[0][0]
+        audio_done = float(sum(d for _, d in recent_hist[1:]))
+        parts_done = len(recent_hist) - 1
+        speed_x = audio_done / max(1.0, wall_span)
+        parts_per_sec = parts_done / max(1.0, wall_span)
+        eta_sec = (rem_audio / speed_x) if (rem_audio > 0.0 and speed_x > 0.0) else (rem_parts / max(1e-6, parts_per_sec))
+        eta_sec = max(1.0, min(eta_sec, 30.0 * 86400.0))
+        rem_text = _format_eta_duration(eta_sec)
+        return {
+            "available": True,
+            "status": "idle_ref",
+            "label": label,
+            "remaining_sec": int(round(eta_sec)),
+            "remaining_text": rem_text,
+            "finish_time_text": "",
+            "finish_ts": None,
+            "speed_x": round(speed_x, 1),
+            "parts_per_hour": round(parts_per_sec * 3600.0, 1),
+            "sample_parts": len(recent_hist),
+            "remaining_parts": rem_parts,
+            "remaining_hours": rem_hours,
+            "summary_text": f"参考耗时：{rem_text}（按近期 {speed_x:.0f}x 估算，启动后实时更新）",
+        }
+
+    return {
+        "available": False,
+        "status": "idle",
+        "label": label,
+        "remaining_parts": rem_parts,
+        "remaining_hours": rem_hours,
+        "summary_text": "空闲（启动任务后自动估算完成时间）",
+    }
 
 
 def build_admin_router(db: CorpusDB) -> APIRouter:
@@ -916,6 +1134,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         "running": False,
         "mode": "",
         "logs": [],
+        "started_at": None,
         "last_finished_at": None,
     }
 
@@ -999,6 +1218,197 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                 f"({r['subtitle_lan']}, {r['line_count']}行) | {str(r['title'] or '')[:38]}"
                 for r in reversed(rows)
             ]
+
+    def _query_recent_completion_samples(
+        kind: str,
+        *,
+        lan_like: Optional[str] = None,
+        limit: int = 80,
+    ) -> List[Tuple[float, int]]:
+        """从本地 DB 读取最近完成的分P (updated_at_ts, duration_sec) 样本用于实时速率与 ETA 估算."""
+        with db.session() as conn:
+            if kind == "vp":
+                rows = conn.execute(
+                    """
+                    SELECT updated_at, duration_sec
+                      FROM videos
+                     WHERE voiceprint_status = 'ok' AND duration_sec >= 15
+                     ORDER BY updated_at DESC
+                     LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
+            else:
+                if lan_like:
+                    rows = conn.execute(
+                        """
+                        SELECT updated_at, duration_sec
+                          FROM videos
+                         WHERE subtitle_status = 'ok' AND subtitle_lan LIKE ? AND duration_sec >= 15
+                         ORDER BY updated_at DESC
+                         LIMIT ?
+                        """,
+                        (lan_like, limit),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        """
+                        SELECT updated_at, duration_sec
+                          FROM videos
+                         WHERE subtitle_status = 'ok'
+                           AND (subtitle_lan LIKE 'asr-%' OR subtitle_lan LIKE 'fused-%')
+                           AND duration_sec >= 15
+                         ORDER BY updated_at DESC
+                         LIMIT ?
+                        """,
+                        (limit,),
+                    ).fetchall()
+        out: List[Tuple[float, int]] = []
+        for r in reversed(rows):
+            ts = _parse_utc_iso_ts(r["updated_at"])
+            if ts is not None:
+                out.append((ts, int(r["duration_sec"] or 0)))
+        return out
+
+    def _estimate_asr_eta(progress: Dict[str, Any], state_copy: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        running = bool(state_copy.get("running"))
+        started_at = state_copy.get("started_at") if (running and not state_copy.get("external")) else None
+        mode = str(state_copy.get("mode") or "")
+
+        # 外部命令行启动时，根据最近一条完成的 subtitle_lan 自动推断当前跑的是融合还是纯 ASR
+        eff_mode = mode
+        if running and state_copy.get("external"):
+            with db.session() as conn:
+                last_row = conn.execute(
+                    """
+                    SELECT subtitle_lan FROM videos
+                     WHERE subtitle_status = 'ok'
+                       AND (subtitle_lan LIKE 'asr-%' OR subtitle_lan LIKE 'fused-%')
+                     ORDER BY updated_at DESC LIMIT 1
+                    """
+                ).fetchone()
+            last_lan = str(last_row["subtitle_lan"] or "") if last_row else ""
+            if last_lan.startswith("fused-"):
+                eff_mode = "official_fuse"
+            elif last_lan.startswith("asr-"):
+                eff_mode = "retranscribe_asr" if int(progress.get("qwen3_v1_remaining") or 0) > 0 else "new_only"
+
+        fused_samples = _query_recent_completion_samples("asr", lan_like="fused-%")
+        asr_v2_samples = _query_recent_completion_samples("asr", lan_like="asr-qwen3-v2-%")
+        all_asr_samples = _query_recent_completion_samples("asr", lan_like=None)
+
+        fuse_rem_p = int(progress.get("official_unfused_parts") or 0)
+        fuse_rem_s = float(progress.get("official_unfused_hours") or 0.0) * 3600.0
+        v1_rem_p = int(progress.get("qwen3_v1_remaining") or 0)
+        v1_rem_s = float(progress.get("qwen3_v1_hours_remaining") or 0.0) * 3600.0
+        nosub_rem_p = int(progress.get("no_subtitle_parts") or 0)
+        nosub_rem_s = float(progress.get("no_subtitle_hours") or 0.0) * 3600.0
+
+        fuse_eta = compute_eta_from_samples(
+            fused_samples or all_asr_samples,
+            remaining_parts=fuse_rem_p,
+            remaining_audio_sec=fuse_rem_s,
+            running=(running and eff_mode == "official_fuse"),
+            started_at=started_at if eff_mode == "official_fuse" else None,
+            label="官方字幕融合",
+        )
+        v1_eta = compute_eta_from_samples(
+            asr_v2_samples or all_asr_samples,
+            remaining_parts=v1_rem_p,
+            remaining_audio_sec=v1_rem_s,
+            running=(running and eff_mode == "retranscribe_asr"),
+            started_at=started_at if eff_mode == "retranscribe_asr" else None,
+            label="无官方字幕修复",
+        )
+
+        if running:
+            if eff_mode == "official_fuse":
+                primary = fuse_eta
+            elif eff_mode == "retranscribe_asr":
+                primary = v1_eta
+            elif eff_mode == "new_only":
+                primary = compute_eta_from_samples(
+                    asr_v2_samples or all_asr_samples,
+                    remaining_parts=nosub_rem_p,
+                    remaining_audio_sec=nosub_rem_s,
+                    running=True,
+                    started_at=started_at,
+                    label="补录无字幕新分P",
+                )
+            elif eff_mode == "retranscribe_whisper":
+                primary = compute_eta_from_samples(
+                    asr_v2_samples or all_asr_samples,
+                    remaining_parts=int(progress.get("whisper_asr_remaining") or 0),
+                    remaining_audio_sec=float(progress.get("whisper_hours_remaining") or 0.0) * 3600.0,
+                    running=True,
+                    started_at=started_at,
+                    label="升级旧版 Whisper",
+                )
+            elif eff_mode == "retranscribe_legacy":
+                primary = compute_eta_from_samples(
+                    asr_v2_samples or all_asr_samples,
+                    remaining_parts=int(progress.get("legacy_asr_remaining") or 0),
+                    remaining_audio_sec=float(progress.get("legacy_hours_remaining") or 0.0) * 3600.0,
+                    running=True,
+                    started_at=started_at,
+                    label="重录旧 ASR",
+                )
+            else:
+                tot_rem_p = fuse_rem_p + v1_rem_p + nosub_rem_p
+                tot_rem_s = fuse_rem_s + v1_rem_s + nosub_rem_s
+                primary = compute_eta_from_samples(
+                    all_asr_samples,
+                    remaining_parts=tot_rem_p,
+                    remaining_audio_sec=tot_rem_s,
+                    running=True,
+                    started_at=started_at,
+                    label="GPU ASR 任务",
+                )
+        else:
+            if fuse_rem_p > 0:
+                primary = fuse_eta
+            elif v1_rem_p > 0:
+                primary = v1_eta
+            elif nosub_rem_p > 0:
+                primary = compute_eta_from_samples(
+                    asr_v2_samples or all_asr_samples,
+                    remaining_parts=nosub_rem_p,
+                    remaining_audio_sec=nosub_rem_s,
+                    running=False,
+                    label="补录无字幕新分P",
+                )
+            else:
+                primary = fuse_eta
+
+        return primary, {"official_fuse": fuse_eta, "qwen3_v1": v1_eta}
+
+    def _estimate_vp_eta(progress: Dict[str, Any], state_copy: Dict[str, Any]) -> Dict[str, Any]:
+        running = bool(state_copy.get("running"))
+        started_at = state_copy.get("started_at") if (running and not state_copy.get("external")) else None
+        scope = str(state_copy.get("scope") or "multi_and_watch")
+
+        use_all = (
+            scope == "all"
+            or (int(progress.get("remaining_parts") or 0) == 0 and int(progress.get("all_remaining_parts") or 0) > 0)
+        )
+        if use_all:
+            rem_parts = int(progress.get("all_remaining_parts") or 0)
+            rem_audio = float(progress.get("all_remaining_hours") or 0.0) * 3600.0
+            label = "全量分P"
+        else:
+            rem_parts = int(progress.get("remaining_parts") or 0)
+            rem_audio = float(progress.get("remaining_hours") or 0.0) * 3600.0
+            label = "多人/观影回"
+
+        samples = _query_recent_completion_samples("vp")
+        return compute_eta_from_samples(
+            samples,
+            remaining_parts=rem_parts,
+            remaining_audio_sec=rem_audio,
+            running=running,
+            started_at=started_at,
+            label=label,
+        )
 
     @router.get("/fusion/candidates", summary="预览待用 Qwen3 重录并与官方字幕融合的过往场次清单")
     def api_fusion_candidates(
@@ -1085,7 +1495,8 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             "requests_completed": (vllm_health or {}).get("requests_completed", 0),
             "uptime_sec": (vllm_health or {}).get("uptime_sec", 0.0),
         }
-        return {"progress": progress, "job": state_copy, "vllm": vllm_info}
+        eta, eta_tracks = _estimate_asr_eta(progress, state_copy)
+        return {"progress": progress, "job": state_copy, "vllm": vllm_info, "eta": eta, "eta_tracks": eta_tracks}
 
     @router.post("/asr/start", summary="从本地后台启动 GPU 语音补录或旧 ASR 高精度重录")
     def api_asr_start(body: AsrStartRequest) -> Dict[str, Any]:
@@ -1097,6 +1508,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             asr_state["running"] = True
             asr_state["mode"] = body.mode
             asr_state["logs"] = []
+            asr_state["started_at"] = time.time()
 
         env = os.environ.copy()
         hf_dir = PROJECT_ROOT / "data" / "cache" / "huggingface"
@@ -1293,6 +1705,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         "running": False,
         "scope": "",
         "logs": [],
+        "started_at": None,
         "last_finished_at": None,
     }
 
@@ -1323,7 +1736,8 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                         f"[外部托管] 检测到 {ext_n} 个声纹标注进程正在后台运行，以下为最近完成标注的分P（每 5 秒自动刷新）：",
                         *_recent_db_activity_logs("vp", limit=15),
                     ]
-        return {"progress": progress, "job": st_copy}
+        eta = _estimate_vp_eta(progress, st_copy)
+        return {"progress": progress, "job": st_copy, "eta": eta}
 
     @router.post("/voiceprint/start", summary="启动本地批量声纹发言人标注（支持断点续跑）")
     def api_voiceprint_start(body: VoiceprintStartRequest) -> Dict[str, Any]:
@@ -1347,6 +1761,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             vp_state["running"] = True
             vp_state["scope"] = body.scope
             vp_state["logs"] = []
+            vp_state["started_at"] = time.time()
 
         env = os.environ.copy()
         tmp_dir = PROJECT_ROOT / "data" / "tmp_asr"

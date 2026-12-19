@@ -3395,12 +3395,56 @@ function getUnifiedAsrFilters() {
   };
 }
 
+function renderEtaBanner(eta) {
+  if (!eta) return '';
+  const st = eta.status || 'idle';
+  const lbl = eta.label ? `（${esc(eta.label)}）` : '';
+  if (st === 'done') {
+    return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12.5px;">✅ 预计完成时间${lbl}：<b>已全部完成</b></div>`;
+  }
+  if (st === 'running' && eta.available) {
+    const rateParts = [];
+    if (eta.speed_x) rateParts.push(`实时 <b>${esc(eta.speed_x)}x</b>`);
+    if (eta.parts_per_hour) rateParts.push(`约 <b>${Math.round(Number(eta.parts_per_hour))}</b> 场/时`);
+    const rateStr = rateParts.length ? ` · ${rateParts.join(' · ')}` : '';
+    return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:12.5px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+      <span>⏱ 预计完成时间${lbl}：<b style="font-size:13.5px;color:#1d4ed8;">${esc(eta.finish_time_text)}</b></span>
+      <span>剩余 <b>${esc(eta.remaining_text)}</b>${rateStr}</span>
+      <span style="color:#475569;font-size:12px;">（剩 ${Number(eta.remaining_parts || 0)} 场 / ${eta.remaining_hours ?? 0}h）</span>
+    </div>`;
+  }
+  if (st === 'warming_up') {
+    return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12.5px;">⏱ 预计完成时间${lbl}：<b>测速中</b>（首个分P完成写库后自动计算，剩 ${Number(eta.remaining_parts || 0)} 场 / ${eta.remaining_hours ?? 0}h）</div>`;
+  }
+  if (st === 'idle_ref' && eta.available) {
+    return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#f1f5f9;border:1px solid #cbd5e1;color:#334155;font-size:12.5px;">⏱ 预计耗时参考${lbl}：<b>${esc(eta.remaining_text)}</b>（按近期 ${esc(eta.speed_x)}x 推算，启动后实时更新预计完成时刻）</div>`;
+  }
+  return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#f8fafc;border:1px dashed #cbd5e1;color:var(--muted);font-size:12.5px;">⏱ 预计完成时间${lbl}：空闲（启动任务后按实时速率自动估算）</div>`;
+}
+
+function renderTrackEtaMeta(eta) {
+  if (!eta) return '';
+  if (eta.status === 'done') return `<div style="margin-top:5px;font-size:12px;opacity:0.85;">⏱ 已全部完成</div>`;
+  if (eta.status === 'running' && eta.available) {
+    return `<div style="margin-top:5px;font-size:12px;font-weight:600;">⏱ 预计完成：${esc(eta.finish_time_text)}（剩余${esc(eta.remaining_text)} · ${esc(eta.speed_x)}x）</div>`;
+  }
+  if (eta.status === 'warming_up') {
+    return `<div style="margin-top:5px;font-size:12px;opacity:0.85;">⏱ 测速中，等待首个分P完成...</div>`;
+  }
+  if (eta.status === 'idle_ref' && eta.available) {
+    return `<div style="margin-top:5px;font-size:12px;opacity:0.85;">⏱ 参考耗时：${esc(eta.remaining_text)}（近期 ${esc(eta.speed_x)}x）</div>`;
+  }
+  return '';
+}
+
 async function pollAsrStatus() {
   const r = await fetch('/api/v1/admin/asr/status');
   const data = await r.json();
   const p = data.progress || {};
   const j = data.job || {};
   const v = data.vllm || {};
+  const eta = data.eta || null;
+  const etaTracks = data.eta_tracks || {};
   const noSubParts = Number(p.no_subtitle_parts || 0);
   const qwenV2Done = Number(p.qwen3_v2_asr_done || 0);
   const qwenV1Rem = Number(p.qwen3_v1_remaining || 0);
@@ -3434,24 +3478,27 @@ async function pollAsrStatus() {
   };
   const jobLabel = j.running ? `运行中 (${esc(modeNameMap[j.mode] || j.mode)})` : '空闲';
   document.getElementById('asrProgressBox').innerHTML = `
-    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:8px;">
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:4px;">
       <span>引擎：${qwenReadyTag}</span>
       <span>${vllmTag}</span>
       <span>无字幕待补录：<b>${noSubParts}</b> 个（${p.no_subtitle_hours || 0} 小时）</span>
       <span>GPU 任务状态：<b>${jobLabel}</b></span>
     </div>
+    ${renderEtaBanner(eta)}
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;">
       <div style="padding:8px 10px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:6px;color:#115e59;">
         <div><b>① 官方字幕融合</b>：<b>${fDone} / ${fTotal}</b> 场（${fDoneH}h，按时长 <b>${fPctH}%</b>，剩 ${fRem} 场 / ${fRemH}h）</div>
         <div style="margin-top:6px;height:7px;background:#ccfbf1;border-radius:999px;overflow:hidden;">
           <div style="height:100%;width:${Math.min(100, fPctH)}%;background:#0f766e;transition:width 0.3s;"></div>
         </div>
+        ${renderTrackEtaMeta(etaTracks.official_fuse)}
       </div>
       <div style="padding:8px 10px;background:#eef2ff;border:1px solid #c7d2fe;border-radius:6px;color:#312e81;">
         <div><b>② 无官方字幕修复</b>：<b>${qwenV2Done} / ${asrAll}</b> 场（按时长 <b>${qwenV2Pct}%</b>，旧版 v1 剩 ${qwenV1Rem} 场 / ${p.qwen3_v1_hours_remaining || 0}h）</div>
         <div style="margin-top:6px;height:7px;background:#e0e7ff;border-radius:999px;overflow:hidden;">
           <div style="height:100%;width:${Math.min(100, qwenV2Pct)}%;background:var(--primary);transition:width 0.3s;"></div>
         </div>
+        ${renderTrackEtaMeta(etaTracks.qwen3_v1)}
       </div>
     </div>
   `;
@@ -3561,6 +3608,7 @@ async function pollVpStatus() {
   const data = await r.json();
   const p = data.progress || {};
   const j = data.job || {};
+  const eta = data.eta || null;
   const readyTag = p.model_ready
     ? '<span style="color:var(--ok);font-weight:600;">模型就绪</span>'
     : '<span style="color:var(--warn);font-weight:600;">缺少声纹模型</span>';
@@ -3580,7 +3628,8 @@ async function pollVpStatus() {
       <span>已标注字幕：<b>${(p.all_done_lines || 0).toLocaleString()}</b> 条</span>
       <span>后台任务：<b>${j.running ? '运行中 (' + esc(j.scope) + ')' : '空闲'}</b></span>
     </div>
-    <div style="margin-top:8px;height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;">
+    ${renderEtaBanner(eta)}
+    <div style="margin-top:6px;height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;">
       <div style="height:100%;width:${Math.min(100, barPct)}%;background:#059669;transition:width 0.3s;"></div>
     </div>
   `;
