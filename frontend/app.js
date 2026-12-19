@@ -1601,9 +1601,9 @@
       }
     });
 
-    // 关于 / 作者弹窗 & 精简 Q&A 弹窗
+    // 关于 / 作者弹窗、精简 Q&A 弹窗与更新日志弹窗
     const syncModalBodyLock = () => {
-      const anyOpen = ["aboutModal", "qaModal"].some((id) => {
+      const anyOpen = ["aboutModal", "qaModal", "changelogModal"].some((id) => {
         const el = $(id);
         return el && !el.classList.contains("hidden");
       });
@@ -1662,8 +1662,33 @@
       });
     }
 
+    const changelogModal = $("changelogModal");
+    const openChangelogModal = () => {
+      if (changelogModal) changelogModal.classList.remove("hidden");
+      syncModalBodyLock();
+    };
+    const closeChangelogModal = () => {
+      if (changelogModal) changelogModal.classList.add("hidden");
+      syncModalBodyLock();
+    };
+    if ($("changelogBtn")) $("changelogBtn").addEventListener("click", openChangelogModal);
+    if ($("announcementChangelogBtn")) $("announcementChangelogBtn").addEventListener("click", openChangelogModal);
+    if ($("footerChangelogBtn")) {
+      $("footerChangelogBtn").addEventListener("click", (e) => {
+        e.preventDefault();
+        openChangelogModal();
+      });
+    }
+    if ($("closeChangelogModalBtn")) $("closeChangelogModalBtn").addEventListener("click", closeChangelogModal);
+    if (changelogModal) {
+      changelogModal.addEventListener("click", (e) => {
+        if (e.target === changelogModal) closeChangelogModal();
+      });
+    }
+
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
+      if (changelogModal && !changelogModal.classList.contains("hidden")) closeChangelogModal();
       if (qaModal && !qaModal.classList.contains("hidden")) closeQaModal();
       if ($("aboutModal") && !$("aboutModal").classList.contains("hidden")) closeModal();
     });

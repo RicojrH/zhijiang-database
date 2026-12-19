@@ -20,7 +20,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261218icp2" />
+  <link rel="stylesheet" href="./styles.css?v=20261219changelog3" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -65,6 +65,15 @@
             </svg>
           </span>
           <span>Q&amp;A</span>
+        </button>
+        <button type="button" class="nav-btn changelog-btn" id="changelogBtn" title="查看网站历史更新记录">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <polyline points="12 7 12 12 15.5 14"></polyline>
+            </svg>
+          </span>
+          <span>更新日志</span>
         </button>
         <button type="button" class="nav-btn" id="aboutBtn">关于与作者</button>
       </nav>
@@ -189,7 +198,10 @@
             <span class="announcement-dot" aria-hidden="true"></span>
             <span>站点公告 · 更新动态</span>
           </div>
-          <span class="announcement-meta" id="announcementMeta"></span>
+          <div class="announcement-head-right">
+            <span class="announcement-meta" id="announcementMeta"></span>
+            <button type="button" class="announcement-changelog-btn" id="announcementChangelogBtn">更新日志 ›</button>
+          </div>
         </div>
         <ul class="announcement-list" id="announcementList"></ul>
         <button type="button" class="announcement-toggle hidden" id="announcementToggle">展开更多公告</button>
@@ -275,6 +287,7 @@
       <div class="footer-links">
         <span>作者 B 站：<a id="footerAuthorLink" href="https://space.bilibili.com/396896138" target="_blank" rel="noopener noreferrer">@没品人类之一</a></span>
         <a id="footerGithubLink" class="hidden" href="#" target="_blank" rel="noopener noreferrer">GitHub 开源项目</a>
+        <a href="#" id="footerChangelogBtn">更新日志</a>
         <a href="#" id="footerAboutBtn">关于与声明</a>
         <a id="footerIcpLink" class="footer-icp-link" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">苏ICP备2026104587号</a>
       </div>
@@ -367,6 +380,185 @@
     </div>
   </div>
 
+  <!-- 更新日志弹窗 -->
+  <div class="modal-backdrop hidden" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
+    <div class="modal-card changelog-modal-card">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-head">
+        <div>
+          <h3 id="changelogModalTitle">更新日志</h3>
+          <p class="qa-modal-sub">记录枝江字幕检索的功能演进、字幕质量升级与体验优化</p>
+        </div>
+        <button type="button" class="nav-btn" id="closeChangelogModalBtn">关闭</button>
+      </div>
+      <div class="changelog-timeline" role="list">
+        <article class="changelog-entry is-latest" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-12-17 ~ 19</time>
+              <span class="announcement-tag tag-change">核心升级</span>
+            </div>
+            <h4 class="changelog-title">Qwen3 + 官方字幕融合上线</h4>
+            <ul class="changelog-points">
+              <li>不再只依赖 B 站原始 AI 字幕，将本地 <strong>Qwen3-ASR</strong> 识别结果与 <strong>B 站官方 AI 字幕</strong>互补融合：合并了大量碎裂断句，减少常见错别字和 BGM / 外语乱码，同时保留官方字幕中的真实中文演唱段与漏句。</li>
+              <li>新入库回放已默认自动融合，历史回放正在陆续完成融合维护；搜索结果卡片标注 <strong>「源：Qwen3 + 官方融合」</strong>，方便区分字幕来源。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-12-18</time>
+              <span class="announcement-tag tag-teal">体验优化</span>
+            </div>
+            <h4 class="changelog-title">完成 ICP 备案并迁移至杭州服务器</h4>
+            <ul class="changelog-points">
+              <li>网站完成 ICP 备案（<code>苏ICP备2026104587号</code>）并迁至杭州节点，页面打开和检索响应明显变快。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-12-17</time>
+              <span class="announcement-tag tag-change">核心功能</span>
+            </div>
+            <h4 class="changelog-title">字幕准确度快捷反馈上线</h4>
+            <ul class="changelog-points">
+              <li>每条搜索结果新增「准确 / 不准确」一键反馈入口（桌面端位于卡片右上角，手机端在 BV 号右侧），遇到错字或时间轴偏差随手一点，站长核实后人工修正。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-12-16</time>
+              <span class="announcement-tag tag-purple">界面优化</span>
+            </div>
+            <h4 class="changelog-title">移动端体验精修与「显示更多人物」开关</h4>
+            <ul class="changelog-points">
+              <li>重新打磨手机端布局：单行极简顶栏、横向滑动筛选条与底部抽屉弹窗，小屏找台词更顺手。</li>
+              <li>新增「显示更多人物」切换开关，筛选条与首页成员卡片同步联动，首屏展示更清爽。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-12-14</time>
+              <span class="announcement-tag tag-info">站点联动</span>
+            </div>
+            <h4 class="changelog-title">联动《枝江记账本》与字体排版升级</h4>
+            <ul class="changelog-points">
+              <li>与《枝江记账本》打通双向入口，支持通过 <code>?bvid=</code> 链接直达对应场次的全部字幕。</li>
+              <li>升级中文字体排版与按钮视觉对齐，提升长台词列表的阅读清晰度。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-12-10</time>
+              <span class="announcement-tag tag-change">检索增强</span>
+            </div>
+            <h4 class="changelog-title">数字模糊搜索、官字自动升级与六色站标</h4>
+            <ul class="changelog-points">
+              <li><strong>数字模糊匹配</strong>：支持中文数字与阿拉伯数字互通检索，查集数、查热梗不再受写法限制。</li>
+              <li><strong>官方字幕自动复检</strong>：过往无字幕或补录场次在 B 站补齐官方字幕后会自动检测升级。</li>
+              <li>上线 6 位成员应援色专属网站图标（Favicon / 手机桌面图标），并完善分页浏览与防滥用保护。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-12-07 ~ 09</time>
+              <span class="announcement-tag tag-info">实用功能</span>
+            </div>
+            <h4 class="changelog-title">「查本场」整场浏览 &amp; 失效回放换源补档</h4>
+            <ul class="changelog-points">
+              <li>搜索结果新增 <strong>「查本场」</strong> 按钮，一键展开整场直播的全部字幕，顺着时间轴翻找名场面更方便。</li>
+              <li>首页统计补充展示收录场次数与语料库体积；支持原回放失效后无缝换源至补档视频，避免出现失效链接。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-12-04</time>
+              <span class="announcement-tag tag-purple">移动适配</span>
+            </div>
+            <h4 class="changelog-title">手机端首轮适配与 B 站 App 一键空降</h4>
+            <ul class="changelog-points">
+              <li>适配手机屏幕与触控卡片，支持一键唤起 <strong>B 站 App 精确秒级空降</strong>到对应画面。</li>
+              <li>页脚上线累计检索次数与今日检索统计。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-11-29</time>
+              <span class="announcement-tag tag-change">识别升级</span>
+            </div>
+            <h4 class="changelog-title">高精度语音识别引擎 &amp; Q&amp;A 使用指南</h4>
+            <ul class="changelog-points">
+              <li>引入新一代高精度语音识别引擎（Qwen3-ASR）补录缺失字幕，口语与专有名词识别率显著提高。</li>
+              <li>命中卡片清晰标注字幕来源并附说明气泡；顶栏上线 <strong>Q&amp;A 使用指南</strong> 弹窗。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-11-27 ~ 28</time>
+              <span class="announcement-tag tag-change">功能升级</span>
+            </div>
+            <h4 class="changelog-title">声纹发言人筛选、早期录播补全与深色模式</h4>
+            <ul class="changelog-points">
+              <li><strong>声纹发言人筛选</strong>：将「直播间」与「实际发言人」分开筛选，团播/双播也能精准定位是谁说的，并自动过滤大部分电影/游戏原声。</li>
+              <li><strong>历史录播补全</strong>：补齐 2020 年 12 月以来的早期及缺失回放，并校准单播/双播/团播/特别场次标签。</li>
+              <li>上线 <strong>跟随系统 / 浅色 / 深色模式</strong> 一键切换，保护夜间剪辑与考古用眼体验。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-11-26</time>
+              <span class="announcement-tag tag-teal">正式上线</span>
+            </div>
+            <h4 class="changelog-title">枝江字幕检索 1.0 正式发布</h4>
+            <ul class="changelog-points">
+              <li>覆盖嘉然、贝拉、乃琳、向晚、心宜、思诺近 6 年直播回放字幕，支持毫秒级全文检索、多词同时命中、同音/别称模糊扩展、专有名词纠错、前后 25 秒上下文展开、一键复制与秒级空降 B 站原片。</li>
+            </ul>
+          </div>
+        </article>
+      </div>
+    </div>
+  </div>
+
   <!-- 作者与开源项目弹窗 -->
   <div class="modal-backdrop hidden" id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
@@ -411,6 +603,6 @@
   </button>
 
   <script src="./config.js?v=20261217feedback9"></script>
-  <script src="./app.js?v=20261217fusion1"></script>
+  <script src="./app.js?v=20261219changelog1"></script>
 </body>
 </html>
