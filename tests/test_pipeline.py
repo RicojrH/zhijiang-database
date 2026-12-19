@@ -2770,6 +2770,73 @@ def test_voiceprint_auto_tags_unknown_solo_before_candidates(tmp_path: Path) -> 
     assert cands == ["心宜"]
 
 
+def test_voiceprint_explicit_and_saved_candidates(tmp_path: Path) -> None:
+    """显式候选成员与 extra_meta 持久化候选名单应优先于默认日期/标题推断，且未传 bvid 时应拒绝全局缩窄."""
+    import pytest
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord
+    from zhijiang_corpus.voiceprint import (
+        active_candidates_for_video,
+        list_voiceprint_targets,
+        parse_voiceprint_candidates,
+        run_voiceprint_batch,
+    )
+
+    assert parse_voiceprint_candidates("贝拉, 乃琳+贝拉") == ["贝拉", "乃琳"]
+    with pytest.raises(ValueError):
+        parse_voiceprint_candidates("贝拉,不存在成员", strict=True)
+
+    # 标题未带搭档名的双播，显式传入或 extra_meta 记忆后应精准缩窄为 2 人
+    assert active_candidates_for_video(
+        up_name="贝拉",
+        pub_date="2026-12-18",
+        scene_type="duo",
+        title="【直播回放】【3D】和你好 2026年12月18日19点场",
+        candidates=["贝拉", "乃琳"],
+    ) == ["贝拉", "乃琳"]
+    assert active_candidates_for_video(
+        up_name="贝拉",
+        pub_date="2026-12-18",
+        scene_type="duo",
+        title="【直播回放】【3D】和你好 2026年12月18日19点场",
+        extra_meta='{"voiceprint_candidates": ["贝拉", "乃琳"]}',
+    ) == ["贝拉", "乃琳"]
+
+    db_path = tmp_path / "vp_cands.db"
+    db = CorpusDB(db_path)
+    db.init_db()
+    cfg = load_config(db_path=db_path)
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1VPCAND0001",
+            page=1,
+            up_name="贝拉",
+            title="【直播回放】【3D】和你好 2026年12月18日19点场",
+            pub_date="2026-12-18",
+            duration_sec=3600,
+            subtitle_lan="fused-qwen3-ai-zh",
+            subtitle_status="ok",
+            line_count=1,
+            scene_type="duo",
+            extra_meta={"voiceprint_candidates": ["贝拉", "乃琳"]},
+        ),
+        [SubtitleRow("贝拉", "BV1VPCAND0001", 1, "2026-12-18", 1.0, 3.0, "大家好", "duo")],
+    )
+    targets = list_voiceprint_targets(db, bvids=["BV1VPCAND0001"], force=True)
+    assert len(targets) == 1
+    assert active_candidates_for_video(
+        up_name=targets[0]["up_name"],
+        pub_date=targets[0]["pub_date"],
+        scene_type=targets[0]["scene_type"],
+        title=targets[0]["title"],
+        extra_meta=targets[0]["extra_meta"],
+    ) == ["贝拉", "乃琳"]
+
+    # 未指定 bvid 时禁止全局 candidates 覆盖
+    with pytest.raises(ValueError):
+        run_voiceprint_batch(db, cfg, candidates=["贝拉", "乃琳"])
+
+
+
 
 
 

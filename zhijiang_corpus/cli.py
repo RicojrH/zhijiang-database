@@ -612,11 +612,21 @@ def cmd_build_voiceprint_bank(args: argparse.Namespace) -> int:
 
 
 def cmd_run_voiceprint(args: argparse.Namespace) -> int:
-    from .voiceprint import run_voiceprint_batch
+    from .voiceprint import parse_voiceprint_candidates, run_voiceprint_batch
 
     cfg = load_config(db_path=args.db)
     db = CorpusDB(cfg.db_path)
     bvids = [b.strip() for b in str(args.bvid or "").replace("，", ",").split(",") if b.strip()] or None
+    candidates = None
+    if getattr(args, "candidates", None):
+        try:
+            candidates = parse_voiceprint_candidates(args.candidates, strict=True)
+        except ValueError as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return 1
+        if candidates and not bvids:
+            print("[ERROR] 使用 --candidates 手动限定候选成员时必须同时指定 --bvid。", file=sys.stderr)
+            return 1
     res = run_voiceprint_batch(
         db,
         cfg,
@@ -631,6 +641,7 @@ def cmd_run_voiceprint(args: argparse.Namespace) -> int:
         force=args.force,
         bvids=bvids,
         page=args.page,
+        candidates=candidates,
     )
     _print_json(res)
     return 0
@@ -1011,13 +1022,14 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["auto", "cuda", "cpu"],
         help="推理设备（默认 auto：自动优先 CUDA GPU，不可用时回退 CPU）",
     )
-    p_vp.add_argument("--batch-size", type=int, default=64, help="GPU 批量推理 Batch Size（默认 64）")
+    p_vp.add_argument("--batch-size", type=int, default=128, help="GPU 批量推理 Batch Size（默认 128）")
     p_vp.add_argument("--threads", type=int, default=4, help="CPU 回退模式下的单进程 ONNX 线程数（默认 4）")
-    p_vp.add_argument("--prefetch", type=int, default=3, help="后台并发下载+FFmpeg 转码线程数（默认 3）")
+    p_vp.add_argument("--prefetch", type=int, default=6, help="后台并发下载+FFmpeg 转码线程数（默认 6）")
     p_vp.add_argument("--shard-index", type=int, default=0, help="多进程分片序号")
     p_vp.add_argument("--shard-total", type=int, default=1, help="多进程分片总数")
     p_vp.add_argument("--bvid", default=None, help="仅对指定 BV 号执行声纹标注（多个用逗号分隔；指定后不受 scope 限制）")
     p_vp.add_argument("--page", type=int, default=None, help="仅对指定分 P 序号执行声纹标注（配合 --bvid）")
+    p_vp.add_argument("--candidates", default=None, help="手动限定候选发言人（逗号分隔，如 贝拉,乃琳；需配合 --bvid 使用，并写入 extra_meta 记忆）")
     p_vp.add_argument("--force", action="store_true", help="强制重跑已标注分 P")
     p_vp.set_defaults(func=cmd_run_voiceprint)
 

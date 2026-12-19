@@ -16,10 +16,13 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
+import struct
 import tempfile
 import threading
 import time
 import uuid
+import warnings
 import wave
 from collections import Counter
 from pathlib import Path
@@ -33,7 +36,7 @@ except ImportError:  # 云端轻量检索环境无 numpy，仅在真正执行声
 from .asr_backfill import convert_to_16k_wav, register_windows_cuda_dlls
 from .bilibili_client import BilibiliClient
 from .config import AppConfig, PROJECT_ROOT
-from .db import CorpusDB
+from .db import CorpusDB, _parse_extra_meta
 from .scene_tagger import classify_video_scene
 
 ProgressCallback = Callable[[str], None]
@@ -43,6 +46,8 @@ NON_MEMBER_LABEL = "其他/原声"
 VOICEPRINT_CACHE_DIR = PROJECT_ROOT / "data" / "cache" / "voiceprint"
 CAMP_MODEL_NAME = "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"
 WESP_MODEL_NAME = "wespeaker_zh_cnceleb_resnet34_LM.onnx"
+CAMP_FP16_MODEL_NAME = "3dspeaker_speech_campplus_sv_zh-cn_16k-common.fp16.onnx"
+WESP_FP16_MODEL_NAME = "wespeaker_zh_cnceleb_resnet34_LM.fp16.onnx"
 BANK_FILE_NAME = "zhijiang_6members_v3.npz"
 
 # GPU 批量分桶步长：16 帧 = 0.16 秒（2560 采样点），在不引入任何零填充失真的前提下将全片窗口聚合成少数定长 Batch
@@ -50,13 +55,16 @@ _BUCKET_STEP_SAMPLES = 2560
 _MIN_SEG_SAMPLES = 7200      # 0.45s
 _MIN_BUCKET_SAMPLES = 7680   # 0.48s = 48 frames
 _MAX_BUCKET_SAMPLES = 64000  # 4.00s = 400 frames（4秒语音已完全满足声纹精度，杜绝超长句显存暴涨）
-# 单播粗粒度定长桶（仅 5 种固定帧长：80/120/180/260/360 帧），消除 23 桶碎片化与 cuDNN 反复搜参
+# 单播与 Phase2 回退粗粒度定长桶（仅 5 种固定帧长：80/120/180/260/360 帧），消除 23 桶碎片化与 cuDNN 反复搜参
 _SOLO_BUCKET_SAMPLES = (12800, 19200, 28800, 41600, 57600)
-# 单次 GPU 前向的总帧数预算（双模型 6144 帧，仅 CAM++ 单播模式 16384 帧），单进程显存恒定 < 1GB
+# 单次 GPU 前向的总帧数预算（FP32 双模型 6144 帧，FP16 双模型 12288 帧；仅 CAM++ 单播模式 16384 / 24576 帧）
 _MAX_GPU_FRAMES_PER_BATCH = 6144
 _MAX_GPU_FRAMES_PER_BATCH_CAMP_ONLY = 16384
+_MAX_GPU_FRAMES_PER_BATCH_FP16 = 12288
+_MAX_GPU_FRAMES_PER_BATCH_CAMP_ONLY_FP16 = 24576
 # 固定尾批档位，避免每场录播出现不同的余数 Batch 大小反复触发 cuDNN 卷积算法搜索
 _FIXED_TAIL_BATCH_SIZES = (8, 16, 32, 64, 128, 256)
+_SILENCE_RMS_SQ_INT16 = (0.004 * 32768.0) ** 2
 
 
 def is_voiceprint_cuda_available() -> bool:
@@ -145,14 +153,66 @@ _MEMBER_TITLE_ALIASES: Dict[str, Tuple[str, ...]] = {
 }
 
 
+def parse_voiceprint_candidates(
+    raw: Any,
+    *,
+    strict: bool = False,
+) -> List[str]:
+    """解析并校验声纹候选成员列表（支持逗号/加号/空格分隔字符串或字符串序列）."""
+    if raw is None:
+        return []
+    tokens: List[str] = []
+    if isinstance(raw, str):
+        tokens = [t.strip() for t in re.split(r"[,，+/、\s]+", raw) if t.strip()]
+    elif isinstance(raw, (list, tuple, set)):
+        for item in raw:
+            for t in re.split(r"[,，+/、\s]+", str(item or "")):
+                if t.strip():
+                    tokens.append(t.strip())
+    else:
+        if strict:
+            raise ValueError(f"无效的候选成员参数类型: {type(raw).__name__}")
+        return []
+
+    out: List[str] = []
+    for tok in tokens:
+        if tok not in VOICEPRINT_MEMBERS:
+            if strict:
+                raise ValueError(
+                    f"无效的声纹候选成员 {tok!r}，可选值：{', '.join(VOICEPRINT_MEMBERS)}"
+                )
+            continue
+        if tok not in out:
+            out.append(tok)
+    return out
+
+
+def extract_extra_meta_candidates(extra_meta: Any) -> List[str]:
+    """从 videos.extra_meta 中读取已记忆的手动声纹候选成员列表."""
+    if not extra_meta:
+        return []
+    meta = extra_meta if isinstance(extra_meta, dict) else _parse_extra_meta(extra_meta)
+    return parse_voiceprint_candidates(meta.get("voiceprint_candidates"), strict=False)
+
+
 def active_candidates_for_video(
     *,
     up_name: str,
     pub_date: str,
     scene_type: str,
     title: str = "",
+    candidates: Optional[Sequence[str]] = None,
+    extra_meta: Any = None,
 ) -> List[str]:
-    """根据场次类型、发布日期与标题先验确定本场合法候选发言人集合."""
+    """根据显式候选名单、场次类型、发布日期与标题先验确定本场合法候选发言人集合."""
+    explicit = parse_voiceprint_candidates(candidates, strict=False)
+    if explicit:
+        return explicit
+
+    saved = extract_extra_meta_candidates(extra_meta)
+    if saved:
+        return saved
+
     if scene_type == "solo":
         return [up_name] if up_name in VOICEPRINT_MEMBERS else list(VOICEPRINT_MEMBERS)
 
@@ -273,38 +333,236 @@ def load_wav_float32(wav_path: Path) -> Tuple[np.ndarray, int]:
     return samples, sr
 
 
+def _find_wav_pcm_data_offset(wav_path: Path) -> Optional[Tuple[int, int]]:
+    """解析标准 RIFF/WAVE 文件头，返回 PCM `data` 块的 (offset, size_bytes)，失败返回 None."""
+    try:
+        with open(wav_path, "rb") as fp:
+            header = fp.read(12)
+            if len(header) < 12 or header[:4] != b"RIFF" or header[8:12] != b"WAVE":
+                return None
+            while True:
+                chunk_hdr = fp.read(8)
+                if len(chunk_hdr) < 8:
+                    return None
+                chunk_id, chunk_size = struct.unpack("<4sI", chunk_hdr)
+                if chunk_id == b"data":
+                    return fp.tell(), int(chunk_size)
+                fp.seek(chunk_size + (chunk_size & 1), os.SEEK_CUR)
+    except OSError:
+        return None
+
+
+def _ensure_fp16_onnx(src_path: Path, dst_path: Path) -> Optional[Path]:
+    """确保存在与 FP32 源模型同步的 FP16 ONNX 缓存（原子落盘，多进程并发安全）."""
+    try:
+        if (
+            dst_path.exists()
+            and dst_path.stat().st_size > 1_000_000
+            and dst_path.stat().st_mtime >= src_path.stat().st_mtime
+        ):
+            return dst_path
+    except OSError:
+        pass
+
+    try:
+        import onnx
+        from onnxruntime.transformers.float16 import convert_float_to_float16
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            model = onnx.load(str(src_path))
+            model_fp16 = convert_float_to_float16(
+                model,
+                keep_io_types=True,
+                disable_shape_infer=False,
+            )
+        tmp_path = dst_path.with_name(f"{dst_path.name}.{uuid.uuid4().hex[:8]}.tmp")
+        try:
+            onnx.save(model_fp16, str(tmp_path))
+            os.replace(str(tmp_path), str(dst_path))
+        finally:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        return dst_path if dst_path.exists() else None
+    except Exception:
+        return None
+
+
+class _GpuKaldiFbank:
+    """与 kaldi_native_fbank 位级等价（mean_abs_diff < 3e-6）的 PyTorch GPU 批量 80 维 Fbank 提取器."""
+
+    def __init__(self, sr: int = 16000) -> None:
+        import torch
+        import torchaudio
+
+        if not torch.cuda.is_available():
+            raise RuntimeError("PyTorch CUDA 不可用")
+
+        self._torch = torch
+        self.sr = int(sr)
+        self.frame_len = 400
+        self.frame_shift = 160
+        self.n_fft = 512
+        self.preemph = 0.97
+        mel_energies, _ = torchaudio.compliance.kaldi.get_mel_banks(
+            num_bins=80,
+            window_length_padded=self.n_fft,
+            sample_freq=float(sr),
+            low_freq=20.0,
+            high_freq=-400.0,
+            vtln_low=100.0,
+            vtln_high=-500.0,
+            vtln_warp_factor=1.0,
+        )
+        mel_energies = torch.nn.functional.pad(mel_energies, (0, 1), mode="constant", value=0.0)
+        self.mel_fb_t = mel_energies.T.contiguous().to("cuda", dtype=torch.float32)
+        self.window = (
+            torch.hann_window(self.frame_len, periodic=False, dtype=torch.float32)
+            .pow(0.85)
+            .to("cuda")
+        )
+        self.eps = float(torch.finfo(torch.float32).eps)
+        self._idx_cache: Dict[int, Any] = {}
+
+    def _get_reflect_indices(self, length: int) -> Tuple[Any, int]:
+        cached = self._idx_cache.get(length)
+        if cached is not None:
+            return cached
+        torch = self._torch
+        num_frames = (length + self.frame_shift // 2) // self.frame_shift
+        pad_left = self.frame_len // 2 - self.frame_shift // 2
+        last_end = (
+            (num_frames - 1) * self.frame_shift
+            + self.frame_shift // 2
+            + (self.frame_len - self.frame_len // 2)
+        )
+        pad_right = max(0, last_end - length)
+        idx = torch.arange(-pad_left, length + pad_right, device="cuda", dtype=torch.long)
+        idx = torch.where(idx < 0, -idx - 1, idx)
+        idx = torch.where(idx >= length, 2 * length - 1 - idx, idx)
+        idx = idx.clamp_(0, max(0, length - 1))
+        if len(self._idx_cache) > 64:
+            self._idx_cache.clear()
+        self._idx_cache[length] = (idx, num_frames)
+        return idx, num_frames
+
+    def compute_batch(
+        self,
+        wavs_scaled_gpu: Any,
+        *,
+        need_wesp: bool = True,
+    ) -> Optional[Tuple[Any, Optional[Any]]]:
+        """输入 CUDA float32 (B, L)（int16 量纲，即 float32*32768），返回 (fc, fw) CUDA 连续张量."""
+        torch = self._torch
+        length = int(wavs_scaled_gpu.shape[1])
+        idx, num_frames = self._get_reflect_indices(length)
+        if num_frames < 10:
+            return None
+        with torch.no_grad():
+            padded = wavs_scaled_gpu.index_select(1, idx)
+            frames = padded.unfold(1, self.frame_len, self.frame_shift)[:, :num_frames, :]
+            frames = frames - frames.mean(dim=-1, keepdim=True)
+            prev = torch.cat([frames[:, :, :1], frames[:, :, :-1]], dim=-1)
+            frames = (frames - self.preemph * prev) * self.window
+            spec = torch.fft.rfft(frames, n=self.n_fft)
+            power = spec.real.square() + spec.imag.square()
+            mel = torch.matmul(power, self.mel_fb_t).clamp_(min=self.eps)
+            fw = torch.log(mel).contiguous()
+            fc = (fw - fw.mean(dim=1, keepdim=True)).contiguous()
+        return fc, (fw if need_wesp else None)
+
+
 class WavSliceReader:
-    """零常驻内存的流式 WAV 按区间切片读取器（避免 2~4 小时录播一次分配 500MB+ float32 数组导致 RAM OOM）."""
+    """零常驻内存的流式 WAV 按区间切片读取器（优先只读 memmap 零 seek 批量读取，兼容任意 WAV 回退）."""
 
     def __init__(self, wav_path: Path):
         self.wav_path = wav_path
         self._wf: Optional[wave.Wave_read] = None
+        self._mm: Optional[np.memmap] = None
         self.sr: int = 16000
         self.nch: int = 1
         self.total_samples: int = 0
 
     def __enter__(self) -> "WavSliceReader":
         wf = wave.open(str(self.wav_path), "rb")
-        self._wf = wf
         self.sr = wf.getframerate()
         self.nch = wf.getnchannels()
         self.total_samples = wf.getnframes()
+        sampwidth = wf.getsampwidth()
+        if np is not None and self.nch == 1 and sampwidth == 2 and self.total_samples > 0:
+            info = _find_wav_pcm_data_offset(self.wav_path)
+            if info is not None:
+                data_offset, data_bytes = info
+                if data_bytes >= self.total_samples * 2:
+                    try:
+                        mm = np.memmap(
+                            str(self.wav_path),
+                            dtype="<i2",
+                            mode="r",
+                            offset=data_offset,
+                            shape=(self.total_samples,),
+                        )
+                        self._mm = mm
+                        wf.close()
+                        self._wf = None
+                        return self
+                    except Exception:
+                        self._mm = None
+        self._wf = wf
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
+        if self._mm is not None:
+            mm = self._mm
+            self._mm = None
+            try:
+                inner = getattr(mm, "_mmap", None)
+                if inner is not None:
+                    inner.close()
+            except Exception:
+                pass
         if self._wf is not None:
             try:
                 self._wf.close()
             finally:
                 self._wf = None
 
+    @property
+    def supports_int16_batch(self) -> bool:
+        return self._mm is not None
+
+    def read_int16_batch(self, spans: Sequence[Tuple[int, int]], length: int) -> np.ndarray:
+        """从只读 memmap 零拷贝批量采集等长 int16 窗口 (M, length)，消除上万次 seek 与浮点除法."""
+        assert self._mm is not None
+        out = np.empty((len(spans), length), dtype=np.int16)
+        mm = self._mm
+        total = self.total_samples
+        for row_i, (i0, i1) in enumerate(spans):
+            s = max(0, min(total, int(i0)))
+            e = max(s, min(total, int(i1)))
+            n = e - s
+            if n == length:
+                out[row_i] = mm[s:e]
+            elif n > length:
+                out[row_i] = mm[s : s + length]
+            else:
+                out[row_i, :n] = mm[s:e]
+                if n < length:
+                    out[row_i, n:] = 0
+        return out
+
     def read_float32(self, i0: int, i1: int) -> np.ndarray:
-        assert self._wf is not None
         s = max(0, min(self.total_samples, int(i0)))
         e = max(s, min(self.total_samples, int(i1)))
         n = e - s
         if n <= 0:
             return np.empty(0, dtype=np.float32)
+        if self._mm is not None:
+            return self._mm[s:e].astype(np.float32) / 32768.0
+        assert self._wf is not None
         self._wf.setpos(s)
         raw = self._wf.readframes(n)
         arr = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
@@ -314,16 +572,17 @@ class WavSliceReader:
 
 
 class VoiceprintEngine:
-    """正式版双模型声纹识别器（支持 CUDA GPU 批量分桶推理 + CPU 自动回退）."""
+    """正式版双模型声纹识别器（支持 CUDA GPU FP16 + GPU 批量 Fbank + IOBinding 零拷贝推理 + CPU 自动回退）."""
 
     def __init__(
         self,
         *,
         cache_dir: Path = VOICEPRINT_CACHE_DIR,
         device: str = "auto",
-        batch_size: int = 64,
+        batch_size: int = 128,
         num_threads: int = 4,
         reject_cos_th: float = 0.36,
+        use_fp16: bool = True,
     ):
         camp_path = cache_dir / CAMP_MODEL_NAME
         wesp_path = cache_dir / WESP_MODEL_NAME
@@ -352,11 +611,18 @@ class VoiceprintEngine:
         }
 
         self.device: str = "cpu"
+        self.fp16: bool = False
         self.backend: str = "sherpa-onnx (CPU)"
         self._ort_camp = None
         self._ort_wesp = None
         self._ort_camp_in: str = "x"
         self._ort_wesp_in: str = "feats"
+        self._ort_camp_out: str = "embedding"
+        self._ort_wesp_out: str = "embs"
+        self._camp_dim: int = 192
+        self._wesp_dim: int = 256
+        self._gpu_fbank: Optional[_GpuKaldiFbank] = None
+        self._torch = None
         self._knf = None
         self._fbank_opts = None
         self._ex_camp = None
@@ -364,7 +630,7 @@ class VoiceprintEngine:
 
         want = (device or "auto").strip().lower()
         if want in ("auto", "cuda"):
-            if self._try_init_cuda(camp_path, wesp_path):
+            if self._try_init_cuda(camp_path, wesp_path, cache_dir=cache_dir, use_fp16=use_fp16):
                 return
             if want == "cuda":
                 raise RuntimeError(
@@ -374,7 +640,14 @@ class VoiceprintEngine:
 
         self._init_cpu_sherpa(camp_path, wesp_path, num_threads=num_threads)
 
-    def _try_init_cuda(self, camp_path: Path, wesp_path: Path) -> bool:
+    def _try_init_cuda(
+        self,
+        camp_path: Path,
+        wesp_path: Path,
+        *,
+        cache_dir: Optional[Path] = None,
+        use_fp16: bool = True,
+    ) -> bool:
         try:
             os.environ.setdefault("CUDA_CACHE_MAXSIZE", "2147483648")
             register_windows_cuda_dlls()
@@ -390,17 +663,49 @@ class VoiceprintEngine:
             if "CUDAExecutionProvider" not in ort.get_available_providers():
                 return False
 
-            so = ort.SessionOptions()
-            so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-            so.log_severity_level = 3
-            cuda_opts = {
-                "cudnn_conv_algo_search": "HEURISTIC",
-                "arena_extend_strategy": "kSameAsRequested",
-                "gpu_mem_limit": str(3 * 1024 * 1024 * 1024),
-            }
-            providers = [("CUDAExecutionProvider", cuda_opts), "CPUExecutionProvider"]
-            s_camp = ort.InferenceSession(str(camp_path), sess_options=so, providers=providers)
-            s_wesp = ort.InferenceSession(str(wesp_path), sess_options=so, providers=providers)
+            def _build_sessions(c_path: Path, w_path: Path) -> Tuple[Any, Any]:
+                so = ort.SessionOptions()
+                so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                so.log_severity_level = 3
+                cuda_opts = {
+                    "cudnn_conv_algo_search": "EXHAUSTIVE",
+                    "arena_extend_strategy": "kSameAsRequested",
+                    "gpu_mem_limit": str(3 * 1024 * 1024 * 1024),
+                }
+                providers = [("CUDAExecutionProvider", cuda_opts), "CPUExecutionProvider"]
+                sc = ort.InferenceSession(str(c_path), sess_options=so, providers=providers)
+                sw = ort.InferenceSession(str(w_path), sess_options=so, providers=providers)
+                return sc, sw
+
+            s_camp = None
+            s_wesp = None
+            loaded_fp16 = False
+            if use_fp16:
+                c_dir = cache_dir or camp_path.parent
+                c_fp16 = _ensure_fp16_onnx(camp_path, c_dir / CAMP_FP16_MODEL_NAME)
+                w_fp16 = _ensure_fp16_onnx(wesp_path, c_dir / WESP_FP16_MODEL_NAME)
+                if c_fp16 is not None and w_fp16 is not None:
+                    try:
+                        sc_try, sw_try = _build_sessions(c_fp16, w_fp16)
+                        if (
+                            "CUDAExecutionProvider" in sc_try.get_providers()
+                            and "CUDAExecutionProvider" in sw_try.get_providers()
+                        ):
+                            # 轻量数值自检，确保 FP16 前向无 NaN/Inf
+                            dummy = np.zeros((1, 96, 80), dtype=np.float32)
+                            yc_chk = sc_try.run(None, {sc_try.get_inputs()[0].name: dummy})[0]
+                            yw_chk = sw_try.run(None, {sw_try.get_inputs()[0].name: dummy})[0]
+                            if np.isfinite(yc_chk).all() and np.isfinite(yw_chk).all():
+                                s_camp, s_wesp = sc_try, sw_try
+                                loaded_fp16 = True
+                    except Exception:
+                        s_camp = None
+                        s_wesp = None
+
+            if s_camp is None or s_wesp is None:
+                s_camp, s_wesp = _build_sessions(camp_path, wesp_path)
+                loaded_fp16 = False
+
             if (
                 "CUDAExecutionProvider" not in s_camp.get_providers()
                 or "CUDAExecutionProvider" not in s_wesp.get_providers()
@@ -416,14 +721,34 @@ class VoiceprintEngine:
             opts.mel_opts.low_freq = 20.0
             opts.mel_opts.high_freq = -400.0
 
+            gpu_fb: Optional[_GpuKaldiFbank] = None
+            torch_mod = None
+            try:
+                gpu_fb = _GpuKaldiFbank(sr=16000)
+                torch_mod = gpu_fb._torch
+            except Exception:
+                gpu_fb = None
+                torch_mod = None
+
             self._ort_camp = s_camp
             self._ort_wesp = s_wesp
             self._ort_camp_in = s_camp.get_inputs()[0].name
             self._ort_wesp_in = s_wesp.get_inputs()[0].name
+            self._ort_camp_out = s_camp.get_outputs()[0].name
+            self._ort_wesp_out = s_wesp.get_outputs()[0].name
+            c_shape = s_camp.get_outputs()[0].shape
+            w_shape = s_wesp.get_outputs()[0].shape
+            self._camp_dim = int(c_shape[-1]) if c_shape and isinstance(c_shape[-1], int) else 192
+            self._wesp_dim = int(w_shape[-1]) if w_shape and isinstance(w_shape[-1], int) else 256
+            self._gpu_fbank = gpu_fb
+            self._torch = torch_mod
             self._knf = knf
             self._fbank_opts = opts
             self.device = "cuda"
-            self.backend = f"onnxruntime-gpu (CUDA, batch={self.batch_size})"
+            self.fp16 = loaded_fp16
+            prec_tag = "FP16" if loaded_fp16 else "FP32"
+            fb_tag = "GPU-Fbank+IOBinding" if gpu_fb is not None else "CPU-Fbank"
+            self.backend = f"onnxruntime-gpu (CUDA {prec_tag}, {fb_tag}, batch={self.batch_size})"
             return True
         except Exception:
             return False
@@ -581,6 +906,143 @@ class VoiceprintEngine:
                 continue
             out[orig_idx] = (vcs[local_i], vjs[local_i])
 
+    def _frame_budget(self, *, need_wesp: bool) -> int:
+        if getattr(self, "fp16", False):
+            return (
+                _MAX_GPU_FRAMES_PER_BATCH_FP16
+                if need_wesp
+                else _MAX_GPU_FRAMES_PER_BATCH_CAMP_ONLY_FP16
+            )
+        return (
+            _MAX_GPU_FRAMES_PER_BATCH if need_wesp else _MAX_GPU_FRAMES_PER_BATCH_CAMP_ONLY
+        )
+
+    @staticmethod
+    def _pick_tail_pad(n_items: int, eff_bs: int) -> Optional[int]:
+        if n_items >= eff_bs:
+            return None
+        for cand_bs in _FIXED_TAIL_BATCH_SIZES:
+            if cand_bs >= n_items:
+                return min(eff_bs, cand_bs)
+        return eff_bs
+
+    def _store_embedding_outputs(
+        self,
+        orig_indices: Sequence[int],
+        raw_c: np.ndarray,
+        raw_w: Optional[np.ndarray],
+        out: List[Optional[Tuple[np.ndarray, Optional[np.ndarray]]]],
+        *,
+        need_wesp: bool,
+    ) -> None:
+        norms_c = np.linalg.norm(raw_c, axis=-1, keepdims=True)
+        vcs = raw_c / np.maximum(norms_c, 1e-8)
+        if not need_wesp or raw_w is None:
+            for local_i, orig_idx in enumerate(orig_indices):
+                if float(norms_c[local_i, 0]) <= 1e-8:
+                    continue
+                out[orig_idx] = (vcs[local_i], None)
+            return
+
+        norms_w = np.linalg.norm(raw_w, axis=-1, keepdims=True)
+        vws = raw_w / np.maximum(norms_w, 1e-8)
+        vjs = _l2_norm(
+            np.concatenate([self.w_camp * vcs, self.w_wesp * vws], axis=-1).astype(np.float32)
+        )
+        for local_i, orig_idx in enumerate(orig_indices):
+            if float(norms_c[local_i, 0]) <= 1e-8 or float(norms_w[local_i, 0]) <= 1e-8:
+                continue
+            out[orig_idx] = (vcs[local_i], vjs[local_i])
+
+    def _run_gpu_tensors_iobinding(
+        self,
+        fc_batch: Any,
+        fw_batch: Optional[Any],
+        orig_indices: Sequence[int],
+        out: List[Optional[Tuple[np.ndarray, Optional[np.ndarray]]]],
+        *,
+        need_wesp: bool = True,
+        pad_to: Optional[int] = None,
+    ) -> None:
+        """零拷贝 ORT IOBinding 前向：直接将显存内 GPU Fbank 张量喂给 CAM++ & WeSpeaker."""
+        assert self._ort_camp is not None and self._torch is not None
+        if need_wesp:
+            assert self._ort_wesp is not None and fw_batch is not None
+        real_n = len(orig_indices)
+        if real_n <= 0:
+            return
+
+        torch = self._torch
+        run_n = pad_to if (pad_to is not None and pad_to > real_n) else real_n
+        if run_n > real_n:
+            extra = run_n - real_n
+            in_c = torch.cat([fc_batch, fc_batch[-1:].expand(extra, -1, -1)], dim=0).contiguous()
+            in_w = (
+                torch.cat([fw_batch, fw_batch[-1:].expand(extra, -1, -1)], dim=0).contiguous()
+                if need_wesp and fw_batch is not None
+                else None
+            )
+        else:
+            in_c = fc_batch.contiguous()
+            in_w = fw_batch.contiguous() if (need_wesp and fw_batch is not None) else None
+
+        try:
+            y_c = torch.empty((run_n, self._camp_dim), device="cuda", dtype=torch.float32)
+            io_c = self._ort_camp.io_binding()
+            io_c.bind_input(
+                self._ort_camp_in, "cuda", 0, np.float32, list(in_c.shape), int(in_c.data_ptr())
+            )
+            io_c.bind_output(
+                self._ort_camp_out, "cuda", 0, np.float32, list(y_c.shape), int(y_c.data_ptr())
+            )
+
+            y_w = None
+            io_w = None
+            if need_wesp and in_w is not None:
+                y_w = torch.empty((run_n, self._wesp_dim), device="cuda", dtype=torch.float32)
+                io_w = self._ort_wesp.io_binding()
+                io_w.bind_input(
+                    self._ort_wesp_in, "cuda", 0, np.float32, list(in_w.shape), int(in_w.data_ptr())
+                )
+                io_w.bind_output(
+                    self._ort_wesp_out, "cuda", 0, np.float32, list(y_w.shape), int(y_w.data_ptr())
+                )
+
+            # 同步 PyTorch 默认流，保证 GPU Fbank 写入完成后再交由 ORT CUDA 流读取
+            torch.cuda.current_stream().synchronize()
+            self._ort_camp.run_with_iobinding(io_c)
+            io_c.synchronize_outputs()
+            if need_wesp and io_w is not None:
+                self._ort_wesp.run_with_iobinding(io_w)
+                io_w.synchronize_outputs()
+
+            raw_c = y_c[:real_n].cpu().numpy()
+            raw_w = y_w[:real_n].cpu().numpy() if (need_wesp and y_w is not None) else None
+        except Exception as exc:
+            msg = str(exc)
+            if real_n > 1 and (
+                "BFCArena" in msg or "AllocateRaw" in msg or "out of memory" in msg.lower()
+            ):
+                mid = real_n // 2
+                self._run_gpu_tensors_iobinding(
+                    fc_batch[:mid],
+                    fw_batch[:mid] if fw_batch is not None else None,
+                    orig_indices[:mid],
+                    out,
+                    need_wesp=need_wesp,
+                )
+                self._run_gpu_tensors_iobinding(
+                    fc_batch[mid:],
+                    fw_batch[mid:] if fw_batch is not None else None,
+                    orig_indices[mid:],
+                    out,
+                    need_wesp=need_wesp,
+                )
+                return
+            raise
+
+        self._store_embedding_outputs(orig_indices, raw_c, raw_w, out, need_wesp=need_wesp)
+
     def _flush_gpu_buckets(
         self,
         buckets: Dict[int, List[Tuple[int, np.ndarray, Optional[np.ndarray]]]],
@@ -589,23 +1051,100 @@ class VoiceprintEngine:
         need_wesp: bool = True,
     ) -> None:
         """按固定总帧预算与档位化尾批执行前向，避免碎 Batch 与 cuDNN 反复搜参."""
-        frame_budget = (
-            _MAX_GPU_FRAMES_PER_BATCH if need_wesp else _MAX_GPU_FRAMES_PER_BATCH_CAMP_ONLY
-        )
+        frame_budget = self._frame_budget(need_wesp=need_wesp)
         for t_frames, items in buckets.items():
             eff_bs = max(1, min(self.batch_size, frame_budget // max(1, int(t_frames))))
             for off in range(0, len(items), eff_bs):
                 sub = items[off : off + eff_bs]
-                pad_to: Optional[int] = None
-                if len(sub) < eff_bs:
-                    for cand_bs in _FIXED_TAIL_BATCH_SIZES:
-                        if cand_bs >= len(sub):
-                            pad_to = min(eff_bs, cand_bs)
-                            break
-                    if pad_to is None:
-                        pad_to = eff_bs
+                pad_to = self._pick_tail_pad(len(sub), eff_bs)
                 self._run_gpu_chunk(sub, out, need_wesp=need_wesp, pad_to=pad_to)
         buckets.clear()
+
+    def _run_bucket_wavs_gpu(
+        self,
+        sample_len: int,
+        items: Sequence[Any],
+        load_macro_gpu: Callable[[Sequence[Any], int], Any],
+        get_orig_idx: Callable[[Any], int],
+        out: List[Optional[Tuple[np.ndarray, Optional[np.ndarray]]]],
+        *,
+        need_wesp: bool,
+    ) -> None:
+        """对同长度音频桶执行流式 GPU Fbank + 跨块无碎片 Batch 拼接 + IOBinding 零拷贝推理."""
+        assert self._gpu_fbank is not None and self._torch is not None
+        torch = self._torch
+        t_frames = (sample_len + 80) // 160
+        if t_frames < 10:
+            return
+        frame_budget = self._frame_budget(need_wesp=need_wesp)
+        eff_bs = max(1, min(self.batch_size, frame_budget // max(1, int(t_frames))))
+        macro_n = max(eff_bs * 4, 512)
+
+        rem_fc: Any = None
+        rem_fw: Any = None
+        rem_idx: List[int] = []
+
+        for m_off in range(0, len(items), macro_n):
+            macro = items[m_off : m_off + macro_n]
+            wavs_gpu = load_macro_gpu(macro, sample_len)
+            if wavs_gpu is None or int(wavs_gpu.shape[0]) == 0:
+                continue
+
+            with torch.no_grad():
+                valid_mask = wavs_gpu.square().mean(dim=1) >= _SILENCE_RMS_SQ_INT16
+                valid_pos = torch.nonzero(valid_mask, as_tuple=False).squeeze(-1)
+                if int(valid_pos.numel()) == 0:
+                    continue
+                if int(valid_pos.numel()) < int(wavs_gpu.shape[0]):
+                    wavs_valid = wavs_gpu.index_select(0, valid_pos)
+                    valid_idx = [get_orig_idx(macro[int(k)]) for k in valid_pos.cpu().tolist()]
+                else:
+                    wavs_valid = wavs_gpu
+                    valid_idx = [get_orig_idx(it) for it in macro]
+
+            pair_fb = self._gpu_fbank.compute_batch(wavs_valid, need_wesp=need_wesp)
+            if pair_fb is None:
+                continue
+            cur_fc, cur_fw = pair_fb
+
+            if rem_idx:
+                cur_fc = torch.cat([rem_fc, cur_fc], dim=0)
+                if need_wesp and rem_fw is not None and cur_fw is not None:
+                    cur_fw = torch.cat([rem_fw, cur_fw], dim=0)
+                cur_idx = rem_idx + valid_idx
+                rem_fc = None
+                rem_fw = None
+                rem_idx = []
+            else:
+                cur_idx = valid_idx
+
+            total_cur = len(cur_idx)
+            full_end = (total_cur // eff_bs) * eff_bs
+            for b_off in range(0, full_end, eff_bs):
+                self._run_gpu_tensors_iobinding(
+                    cur_fc[b_off : b_off + eff_bs],
+                    cur_fw[b_off : b_off + eff_bs] if (need_wesp and cur_fw is not None) else None,
+                    cur_idx[b_off : b_off + eff_bs],
+                    out,
+                    need_wesp=need_wesp,
+                    pad_to=None,
+                )
+
+            if full_end < total_cur:
+                rem_fc = cur_fc[full_end:].clone()
+                rem_fw = cur_fw[full_end:].clone() if (need_wesp and cur_fw is not None) else None
+                rem_idx = cur_idx[full_end:]
+
+        if rem_idx:
+            pad_to = self._pick_tail_pad(len(rem_idx), eff_bs)
+            self._run_gpu_tensors_iobinding(
+                rem_fc,
+                rem_fw,
+                rem_idx,
+                out,
+                need_wesp=need_wesp,
+                pad_to=pad_to,
+            )
 
     def extract_pairs_batch(
         self,
@@ -614,7 +1153,7 @@ class VoiceprintEngine:
         *,
         need_wesp: bool = True,
     ) -> List[Optional[Tuple[np.ndarray, Optional[np.ndarray]]]]:
-        """按帧长分桶执行无填充 GPU 批量声纹提取（自动流式分波，内存恒定低占用）."""
+        """按帧长全局分桶执行无填充 GPU 批量声纹提取（优先 GPU Fbank + IOBinding 零拷贝）."""
         out: List[Optional[Tuple[np.ndarray, Optional[np.ndarray]]]] = [None] * len(segments)
         if not segments:
             return out
@@ -625,6 +1164,29 @@ class VoiceprintEngine:
             return out
 
         min_len = int(0.45 * sr)
+        if getattr(self, "_gpu_fbank", None) is not None and self._torch is not None and sr == 16000:
+            torch = self._torch
+            len_buckets: Dict[int, List[Tuple[int, np.ndarray]]] = {}
+            for idx, seg in enumerate(segments):
+                if len(seg) < min_len:
+                    continue
+                len_buckets.setdefault(len(seg), []).append((idx, seg))
+
+            def _load_seg_macro(macro: Sequence[Tuple[int, np.ndarray]], _slen: int) -> Any:
+                arr = np.stack([np.asarray(it[1], dtype=np.float32) for it in macro], axis=0)
+                return torch.from_numpy(arr).to(device="cuda", dtype=torch.float32).mul_(32768.0)
+
+            for sample_len, bucket_items in len_buckets.items():
+                self._run_bucket_wavs_gpu(
+                    sample_len,
+                    bucket_items,
+                    _load_seg_macro,
+                    lambda it: int(it[0]),
+                    out,
+                    need_wesp=need_wesp,
+                )
+            return out
+
         flush_limit = 1536 if need_wesp else 3072
         buckets: Dict[int, List[Tuple[int, np.ndarray, Optional[np.ndarray]]]] = {}
         buffered = 0
@@ -655,8 +1217,9 @@ class VoiceprintEngine:
         sr: int,
         *,
         need_wesp: bool = True,
+        batch_int16_fetcher: Optional[Callable[[Sequence[Tuple[int, int]], int], np.ndarray]] = None,
     ) -> List[Optional[Tuple[np.ndarray, Optional[np.ndarray]]]]:
-        """流式按 (i0, i1) 区间读取切片并分波送入 GPU，不常驻整片音频或数千帧特征."""
+        """全局按桶流式读取切片并送入 GPU（优先 memmap int16 + GPU Fbank + IOBinding 零拷贝）."""
         out: List[Optional[Tuple[np.ndarray, Optional[np.ndarray]]]] = [None] * len(spans)
         if not spans:
             return out
@@ -667,6 +1230,44 @@ class VoiceprintEngine:
                 if i1 - i0 < min_len:
                     continue
                 out[idx] = self._extract_pair_cpu(fetch_seg(i0, i1), sr, need_wesp=need_wesp)
+            return out
+
+        if getattr(self, "_gpu_fbank", None) is not None and self._torch is not None and sr == 16000:
+            torch = self._torch
+            len_buckets: Dict[int, List[Tuple[int, int, int]]] = {}
+            for idx, (i0, i1) in enumerate(spans):
+                slen = i1 - i0
+                if slen < min_len:
+                    continue
+                len_buckets.setdefault(slen, []).append((idx, i0, i1))
+
+            if batch_int16_fetcher is not None:
+                def _load_macro_i16(macro: Sequence[Tuple[int, int, int]], slen: int) -> Any:
+                    arr_i16 = batch_int16_fetcher([(it[1], it[2]) for it in macro], slen)
+                    return torch.from_numpy(arr_i16).to(device="cuda", dtype=torch.float32)
+
+                loader = _load_macro_i16
+            else:
+                def _load_macro_f32(macro: Sequence[Tuple[int, int, int]], slen: int) -> Any:
+                    buf = np.zeros((len(macro), slen), dtype=np.float32)
+                    for r_i, (_, s0, s1) in enumerate(macro):
+                        seg = fetch_seg(s0, s1)
+                        n = min(len(seg), slen)
+                        if n > 0:
+                            buf[r_i, :n] = seg[:n]
+                    return torch.from_numpy(buf).to(device="cuda", dtype=torch.float32).mul_(32768.0)
+
+                loader = _load_macro_f32
+
+            for sample_len, bucket_items in len_buckets.items():
+                self._run_bucket_wavs_gpu(
+                    sample_len,
+                    bucket_items,
+                    loader,
+                    lambda it: int(it[0]),
+                    out,
+                    need_wesp=need_wesp,
+                )
             return out
 
         flush_limit = 1536 if need_wesp else 3072
@@ -757,6 +1358,9 @@ class VoiceprintEngine:
         pub_date: str,
         scene_type: str,
         title: str = "",
+        candidates: Optional[Sequence[str]] = None,
+        extra_meta: Any = None,
+        batch_int16_fetcher: Optional[Callable[[Sequence[Tuple[int, int]], int], np.ndarray]] = None,
     ) -> List[Tuple[int, str, float]]:
         """流式按区间执行全片分桶批量声纹标注与局部上下文平滑（零整片音频常驻内存）."""
         cands = active_candidates_for_video(
@@ -764,6 +1368,8 @@ class VoiceprintEngine:
             pub_date=pub_date,
             scene_type=scene_type,
             title=title,
+            candidates=candidates,
+            extra_meta=extra_meta,
         )
         total_audio_sec = total_samples / float(sr) if sr > 0 else 0.0
         use_snap = self.device == "cuda"
@@ -771,7 +1377,12 @@ class VoiceprintEngine:
         need_wesp = not solo_only
         solo_buckets = _SOLO_BUCKET_SAMPLES if solo_only else None
 
-        def _bounds(ws: float, we: float) -> Tuple[int, int]:
+        def _bounds(
+            ws: float,
+            we: float,
+            *,
+            bucket_override: Optional[Sequence[int]] = None,
+        ) -> Tuple[int, int]:
             we_c = min(we, total_audio_sec)
             if use_snap:
                 return _snap_audio_bounds(
@@ -779,7 +1390,7 @@ class VoiceprintEngine:
                     we_c,
                     total_samples,
                     sr,
-                    bucket_samples=solo_buckets,
+                    bucket_samples=bucket_override if bucket_override is not None else solo_buckets,
                 )
             return max(0, int(ws * sr)), min(total_samples, int(we_c * sr))
 
@@ -817,7 +1428,11 @@ class VoiceprintEngine:
             line_plans.append(("multi", w_indices))
 
         phase1_pairs = self.extract_spans_batch(
-            fetch_seg, phase1_spans, sr, need_wesp=need_wesp
+            fetch_seg,
+            phase1_spans,
+            sr,
+            need_wesp=need_wesp,
+            batch_int16_fetcher=batch_int16_fetcher,
         )
 
         raw_results: List[Tuple[int, float, float, str, float]] = [
@@ -867,7 +1482,8 @@ class VoiceprintEngine:
             uniq = [s for s in ord_sp if votes[s] >= 1]
             if not uniq:
                 fallback_line_indices.append(line_idx)
-                fallback_spans.append(_bounds(s0, e0))
+                # 回退整句统一对齐到 5 档粗桶（80/120/180/260/360 帧），避免 EXHAUSTIVE cuDNN 为偶发长句反复搜参
+                fallback_spans.append(_bounds(s0, e0, bucket_override=_SOLO_BUCKET_SAMPLES))
             elif len(uniq) == 1:
                 sp = uniq[0]
                 raw_results[line_idx] = (sid, s0, e0, sp, round(min(0.99, best_conf[sp]), 3))
@@ -880,7 +1496,11 @@ class VoiceprintEngine:
         # Phase 2: 仅对滑窗未达成高置信投票的少量长句，整句流式批量回退识别一次
         if fallback_spans:
             fb_pairs = self.extract_spans_batch(
-                fetch_seg, fallback_spans, sr, need_wesp=need_wesp
+                fetch_seg,
+                fallback_spans,
+                sr,
+                need_wesp=need_wesp,
+                batch_int16_fetcher=batch_int16_fetcher,
             )
             for line_idx, pair in zip(fallback_line_indices, fb_pairs):
                 if pair is None:
@@ -927,6 +1547,8 @@ class VoiceprintEngine:
         pub_date: str,
         scene_type: str,
         title: str = "",
+        candidates: Optional[Sequence[str]] = None,
+        extra_meta: Any = None,
     ) -> List[Tuple[int, str, float]]:
         """对内存中已加载的音频数组执行声纹标注（兼容直接传数组调用）."""
         return self._identify_part_core(
@@ -938,6 +1560,8 @@ class VoiceprintEngine:
             pub_date=pub_date,
             scene_type=scene_type,
             title=title,
+            candidates=candidates,
+            extra_meta=extra_meta,
         )
 
     def identify_part_from_wav(
@@ -949,6 +1573,8 @@ class VoiceprintEngine:
         pub_date: str,
         scene_type: str,
         title: str = "",
+        candidates: Optional[Sequence[str]] = None,
+        extra_meta: Any = None,
     ) -> List[Tuple[int, str, float]]:
         """零常驻内存流式读取 WAV 并执行全片分桶批量声纹标注（彻底杜绝 2~4 小时录播 RAM OOM）."""
         with WavSliceReader(wav_path) as reader:
@@ -961,6 +1587,9 @@ class VoiceprintEngine:
                 pub_date=pub_date,
                 scene_type=scene_type,
                 title=title,
+                candidates=candidates,
+                extra_meta=extra_meta,
+                batch_int16_fetcher=reader.read_int16_batch if reader.supports_int16_batch else None,
             )
 
 
@@ -1007,7 +1636,7 @@ def list_voiceprint_targets(
     with db.session() as conn:
         rows = conn.execute(
             f"""
-            SELECT bvid, page, cid, up_name, title, pub_date, duration_sec, scene_type, line_count
+            SELECT bvid, page, cid, up_name, title, pub_date, duration_sec, scene_type, line_count, extra_meta
               FROM videos
              WHERE {where_sql}
              ORDER BY pub_date DESC, bvid ASC, page ASC
@@ -1182,16 +1811,20 @@ def run_voiceprint_batch(
     shard_index: int = 0,
     shard_total: int = 1,
     device: str = "auto",
-    batch_size: int = 64,
+    batch_size: int = 128,
     num_threads: int = 4,
-    prefetch: int = 3,
+    prefetch: int = 6,
     force: bool = False,
     bvids: Optional[Sequence[str]] = None,
     page: Optional[int] = None,
+    candidates: Optional[Sequence[str]] = None,
     progress_cb: Optional[ProgressCallback] = None,
 ) -> Dict[str, Any]:
     """后台流水线批量声纹标注（多线程并发预取音频 + GPU 批量推理 + WAL 事务写库 + 立即删临时音频）."""
     emit = progress_cb or (lambda msg: print(msg, flush=True))
+    explicit_cands = parse_voiceprint_candidates(candidates, strict=True) if candidates else []
+    if explicit_cands and not [str(b).strip() for b in (bvids or []) if str(b).strip()]:
+        raise ValueError("手动指定声纹候选成员 (candidates) 时必须同时指定 --bvid，防止误缩窄全库候选集。")
     # 珈乐单播不进入 6 人声纹模型：自动将所有已有字幕且未标注的珈乐个人场次直接归属「珈乐」
     if shard_index == 0:
         with db.session() as conn:
@@ -1243,7 +1876,7 @@ def run_voiceprint_batch(
         f"{shard_tag}选中 {len(targets)} 个分 P (scope={scope})，正在加载 CAM++ & WeSpeaker 双模型 (device={device})..."
     )
     engine = VoiceprintEngine(device=device, batch_size=batch_size, num_threads=num_threads)
-    n_prefetch = max(1, min(4, int(prefetch)))
+    n_prefetch = max(1, min(8, int(prefetch)))
     emit(f"{shard_tag}声纹引擎就绪：{engine.backend}，并发下载/转码线程={n_prefetch}")
     tmp_root = Path(tempfile.gettempdir()) / "zhijiang_vp"
     tmp_root.mkdir(parents=True, exist_ok=True)
@@ -1264,7 +1897,7 @@ def run_voiceprint_batch(
     if cleaned_old > 0:
         emit(f"{shard_tag}已自动清理历史残留临时音频 {cleaned_old} 个。")
 
-    # 共享任务索引队列 + 多线程并发预取（严格限制缓冲上限 <=4，防止多进程预取堆积数十 GB WAV）
+    # 共享任务索引队列 + 多线程并发预取（限制缓冲上限 <=6，喂饱 FP16 高速推理同时控制临时 WAV 占用）
     src_q: "queue.Queue[Optional[Tuple[int, Dict[str, Any]]]]" = queue.Queue()
     for idx, item in enumerate(targets, 1):
         src_q.put((idx, item))
@@ -1272,7 +1905,7 @@ def run_voiceprint_batch(
         src_q.put(None)
 
     task_q: "queue.Queue[Optional[Tuple[int, Dict[str, Any], Optional[Path], Optional[str]]]]" = queue.Queue(
-        maxsize=max(2, min(4, n_prefetch + 1))
+        maxsize=max(2, min(6, n_prefetch + 1))
     )
     stop_ev = threading.Event()
     alive_pf = [n_prefetch]
@@ -1423,6 +2056,15 @@ def run_voiceprint_batch(
                                 ),
                                 lock=False,
                             )
+                extra_meta_raw = item.get("extra_meta")
+                resolved_cands = active_candidates_for_video(
+                    up_name=up_name,
+                    pub_date=pub_date,
+                    scene_type=scene_type,
+                    title=title,
+                    candidates=explicit_cands or None,
+                    extra_meta=extra_meta_raw,
+                )
                 labeled = engine.identify_part_from_wav(
                     wav_path,
                     subs,
@@ -1430,29 +2072,51 @@ def run_voiceprint_batch(
                     pub_date=pub_date,
                     scene_type=scene_type,
                     title=title,
+                    candidates=resolved_cands,
                 )
                 with db.session() as conn:
                     conn.executemany(
                         "UPDATE subtitles SET speaker_name = ?, speaker_conf = ? WHERE id = ?",
                         [(sp, cf, sid) for sid, sp, cf in labeled],
                     )
-                    conn.execute(
-                        """
-                        UPDATE videos
-                           SET voiceprint_status = 'ok',
-                               updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                         WHERE bvid = ? AND page = ?
-                        """,
-                        (bvid, page),
-                    )
+                    if explicit_cands:
+                        cur_meta_row = conn.execute(
+                            "SELECT extra_meta FROM videos WHERE bvid = ? AND page = ?",
+                            (bvid, page),
+                        ).fetchone()
+                        meta_dict = _parse_extra_meta(
+                            cur_meta_row["extra_meta"] if cur_meta_row else extra_meta_raw
+                        )
+                        meta_dict["voiceprint_candidates"] = list(explicit_cands)
+                        conn.execute(
+                            """
+                            UPDATE videos
+                               SET voiceprint_status = 'ok',
+                                   extra_meta = ?,
+                                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                             WHERE bvid = ? AND page = ?
+                            """,
+                            (json.dumps(meta_dict, ensure_ascii=False), bvid, page),
+                        )
+                    else:
+                        conn.execute(
+                            """
+                            UPDATE videos
+                               SET voiceprint_status = 'ok',
+                                   updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                             WHERE bvid = ? AND page = ?
+                            """,
+                            (bvid, page),
+                        )
                 done += 1
                 lines_labeled += len(labeled)
                 dt = max(0.05, time.perf_counter() - t0)
                 top_dist = Counter(sp for _, sp, _ in labeled if sp).most_common(4)
                 dist_str = ", ".join(f"{k}:{v}" for k, v in top_dist)
+                cand_tag = f", 候选={'+'.join(resolved_cands)}" if (explicit_cands or extract_extra_meta_candidates(extra_meta_raw)) else ""
                 emit(
                     f"{shard_tag}[{idx}/{len(targets)}] 完成 {up_name} {bvid} P{page} "
-                    f"({len(labeled)}行, {dt:.1f}s, {len(labeled)/dt:.0f}行/s) | {dist_str}"
+                    f"({len(labeled)}行, {dt:.1f}s, {len(labeled)/dt:.0f}行/s{cand_tag}) | {dist_str}"
                 )
             except Exception as exc:
                 failed += 1

@@ -215,11 +215,12 @@ class AsrStartRequest(BaseModel):
 class VoiceprintStartRequest(BaseModel):
     scope: str = Field(default="multi_and_watch", pattern="^(multi_and_watch|multi_only|all)$")
     device: str = Field(default="auto", pattern="^(auto|cuda|cpu)$")
-    batch_size: int = Field(default=64, ge=8, le=256)
+    batch_size: int = Field(default=128, ge=8, le=256)
     processes: int = Field(default=1, ge=1, le=4)
     threads: int = Field(default=4, ge=1, le=8)
     bvid: Optional[str] = None
     page: Optional[int] = Field(default=None, ge=1, le=500)
+    candidates: Optional[str] = None
     force: bool = False
     limit: int = Field(default=0, ge=0, le=5000)
 
@@ -1061,11 +1062,10 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                 state_copy["running"] = True
                 state_copy["external"] = True
                 state_copy["mode"] = f"外部运行中 ({ext_n} 进程)"
-                if not state_copy["logs"]:
-                    state_copy["logs"] = [
-                        f"[外部托管] 检测到 {ext_n} 个 GPU ASR 进程正在后台运行，以下为最近完成入库的分P（每 5 秒自动刷新）：",
-                        *_recent_db_activity_logs("asr", limit=15),
-                    ]
+                state_copy["logs"] = [
+                    f"[外部托管] 检测到 {ext_n} 个 GPU ASR 进程正在后台运行，以下为最近完成入库的分P（每 5 秒自动刷新）：",
+                    *_recent_db_activity_logs("asr", limit=15),
+                ]
         vllm_url = os.environ.get("ZHIJIANG_QWEN3_VLLM_URL", "").strip() or DEFAULT_QWEN3_VLLM_URL
         vllm_health = (
             _probe_qwen3_vllm_server(vllm_url, timeout=0.45)
@@ -1157,7 +1157,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                         "--workers",
                         "1",
                         "--prefetch",
-                        "1",
+                        str(3 if n_procs == 1 else 2),
                     ]
                     if body.model and body.model.strip():
                         cmd.extend(["--model", body.model.strip()])
@@ -1327,6 +1327,18 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
 
     @router.post("/voiceprint/start", summary="启动本地批量声纹发言人标注（支持断点续跑）")
     def api_voiceprint_start(body: VoiceprintStartRequest) -> Dict[str, Any]:
+        cand_str = (body.candidates or "").strip()
+        if cand_str:
+            from zhijiang_corpus.voiceprint import parse_voiceprint_candidates
+
+            try:
+                parsed_cands = parse_voiceprint_candidates(cand_str, strict=True)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if parsed_cands and not (body.bvid and body.bvid.strip()):
+                raise HTTPException(status_code=400, detail="手动指定候选成员时必须同时指定 bvid")
+            cand_str = ",".join(parsed_cands)
+
         with vp_lock:
             alive = [p for p in vp_procs if p.poll() is None]
             if alive:
@@ -1353,7 +1365,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
 
         py = sys.executable
         n_procs = max(1, min(4, int(body.processes)))
-        prefetch_per_proc = 3 if n_procs == 1 else 2
+        prefetch_per_proc = 6 if n_procs == 1 else (3 if n_procs == 2 else 2)
 
         def _spawn_vp() -> None:
             try:
@@ -1386,6 +1398,8 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                         cmd.extend(["--bvid", body.bvid.strip()])
                     if body.page is not None:
                         cmd.extend(["--page", str(body.page)])
+                    if cand_str:
+                        cmd.extend(["--candidates", cand_str])
                     if body.force:
                         cmd.append("--force")
                     if n_procs > 1:
