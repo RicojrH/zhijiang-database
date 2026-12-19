@@ -582,8 +582,8 @@ class Qwen3VllmRunner:
 
         if gpu_memory_utilization is None:
             if self.vram_gb <= 13.5:
-                # 12GB 卡（单进程 + GPU 常驻 Aligner）：0.44 兼顾 ~0.5GiB KV 缓存、~190x 吞吐与更低的 Windows WDDM 提交占用
-                gpu_memory_utilization = 0.44 if self.aligner_model_name else 0.58
+                # 12GB 卡（单进程 + GPU 常驻 Aligner）：0.56 将 KV 缓存扩至 ~1.7GiB 充分释放并发，且下方 max_safe_util 会按实时空闲显存自动兜底
+                gpu_memory_utilization = 0.56 if self.aligner_model_name else 0.64
             elif self.vram_gb <= 18.0:
                 gpu_memory_utilization = 0.60 if self.aligner_model_name else 0.76
             else:
@@ -605,7 +605,7 @@ class Qwen3VllmRunner:
             "model": model_source,
             "gpu_memory_utilization": self.gpu_memory_utilization,
             "max_model_len": self.max_model_len,
-            "max_num_batched_tokens": 2048 if self.vram_gb <= 13.5 else 8192,
+            "max_num_batched_tokens": 4096 if self.vram_gb <= 13.5 else 8192,
             "max_num_seqs": min(64, self.max_inference_batch_size) if self.vram_gb <= 13.5 else min(128, self.max_inference_batch_size),
             # 语音批量回填每条音频块均为一次性唯一输入：关闭 4GB 默认多模态特征缓存、前缀缓存与 CPU swap，
             # 彻底消除 WSL2 内存暴涨与 Swap 耗尽导致 OOM 强杀。
@@ -1010,7 +1010,7 @@ def main() -> int:
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认 127.0.0.1，WSL2 自动转发到 Windows localhost）")
     parser.add_argument("--port", type=int, default=DEFAULT_VLLM_PORT, help=f"监听端口（默认 {DEFAULT_VLLM_PORT}）")
     parser.add_argument("--hf-home", default=None, help="HuggingFace 缓存目录（默认复用项目 data/cache/huggingface）")
-    parser.add_argument("--gpu-memory-utilization", type=float, default=None, help="vLLM 显存占用上限（12GB 单进程双常驻默认 0.48）")
+    parser.add_argument("--gpu-memory-utilization", type=float, default=None, help="vLLM 显存占用上限（12GB 单进程双常驻默认 0.56）")
     parser.add_argument("--max-model-len", type=int, default=2048, help="vLLM 上下文长度上限（默认 2048）")
     parser.add_argument("--max-batch-size", type=int, default=128, help="单次送入 vLLM 的最大并发块数（默认 128）")
     parser.add_argument("--max-new-tokens", type=int, default=512, help="单块最大生成 token 数（默认 512）")

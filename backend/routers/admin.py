@@ -9,6 +9,7 @@ import base64
 import io
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -322,30 +323,128 @@ def _format_eta_clock(finish_ts: float, now_ts: Optional[float] = None) -> str:
     return fin_dt.strftime("%m-%d %H:%M")
 
 
+def _normalize_eta_samples(
+    samples: Sequence[Tuple[Any, ...]],
+    *,
+    now: float,
+) -> List[Tuple[float, int, str]]:
+    out: List[Tuple[float, int, str]] = []
+    for item in samples:
+        if not item or len(item) < 2:
+            continue
+        ts_val = item[0]
+        if not ts_val:
+            continue
+        ts = float(ts_val)
+        if ts > now + 30.0:
+            continue
+        dur = max(15, int(item[1] or 0))
+        run_id = str(item[2] or "").strip() if len(item) >= 3 else ""
+        out.append((ts, dur, run_id))
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+def _split_contiguous_runs(
+    ordered: Sequence[Tuple[float, int, str]],
+    *,
+    max_gap_sec: float = 600.0,
+) -> List[List[Tuple[float, int, str]]]:
+    """按相邻间隔与 run_id 边界将升序样本切分为多段连续跑批，避免跨暂停或跨任务间隔稀释速率."""
+    if not ordered:
+        return []
+    runs: List[List[Tuple[float, int, str]]] = [[ordered[0]]]
+    for cur in ordered[1:]:
+        prev = runs[-1][-1]
+        same_run = (not prev[2]) or (not cur[2]) or (prev[2] == cur[2])
+        if same_run and (cur[0] - prev[0]) <= max_gap_sec:
+            runs[-1].append(cur)
+        else:
+            runs.append([cur])
+    return runs
+
+
 def _extract_contiguous_run(
-    samples: Sequence[Tuple[float, int]],
+    samples: Sequence[Tuple[Any, ...]],
     *,
     max_gap_sec: float = 600.0,
     max_items: int = 24,
-) -> List[Tuple[float, int]]:
-    """从按时间升序排列的 (ts, duration_sec) 样本末尾截取最近一段连续运行的批次，避免跨暂停间隔稀释速率."""
+) -> List[Tuple[float, int, str]]:
+    """从按时间升序排列的样本末尾截取最近一段连续运行的批次，避免跨暂停或跨任务间隔稀释速率."""
     if not samples:
         return []
-    out: List[Tuple[float, int]] = [samples[-1]]
-    for idx in range(len(samples) - 2, -1, -1):
+    norm: List[Tuple[float, int, str]] = [
+        (
+            float(s[0]),
+            max(15, int(s[1] or 0)),
+            str(s[2] or "").strip() if len(s) >= 3 else "",
+        )
+        for s in samples
+    ]
+    out: List[Tuple[float, int, str]] = [norm[-1]]
+    for idx in range(len(norm) - 2, -1, -1):
         if len(out) >= max_items:
             break
-        cur_ts = samples[idx][0]
-        next_ts = out[-1][0]
-        if (next_ts - cur_ts) > max_gap_sec:
+        cur = norm[idx]
+        nxt = out[-1]
+        if cur[2] and nxt[2] and cur[2] != nxt[2]:
             break
-        out.append(samples[idx])
+        if (nxt[0] - cur[0]) > max_gap_sec:
+            break
+        out.append(cur)
     out.reverse()
     return out
 
 
+def _extract_latest_valid_run(
+    ordered: Sequence[Tuple[float, int, str]],
+    *,
+    max_gap_sec: float = 600.0,
+    min_items: int = 3,
+    min_span_sec: float = 10.0,
+    max_items: int = 24,
+) -> List[Tuple[float, int, str]]:
+    """空闲参考模式下，从新到旧寻找最近一段有效连续跑批，避免单场零星补录盖掉批量参考速率."""
+    for run in reversed(_split_contiguous_runs(ordered, max_gap_sec=max_gap_sec)):
+        tail = run[-max_items:]
+        if len(tail) >= min_items and (tail[-1][0] - tail[0][0]) >= min_span_sec:
+            return tail
+    return []
+
+
+def _collect_pooled_run_totals(
+    runs: Sequence[Sequence[Tuple[float, int, str]]],
+    *,
+    max_intervals: int = 36,
+    min_run_items: int = 3,
+    min_run_span_sec: float = 10.0,
+) -> Tuple[float, float, int]:
+    """从新到旧汇总若干有效连续跑批的内部 (audio_sec, wall_sec, interval_count)，严格剔除批次间空闲间隔."""
+    need = max(0, int(max_intervals))
+    tot_audio = 0.0
+    tot_wall = 0.0
+    tot_intervals = 0
+    for run in reversed(runs):
+        if need <= 0:
+            break
+        if len(run) < min_run_items or (run[-1][0] - run[0][0]) < min_run_span_sec:
+            continue
+        take_intervals = min(len(run) - 1, need)
+        if take_intervals <= 0:
+            continue
+        sub = run[-(take_intervals + 1) :]
+        wall = sub[-1][0] - sub[0][0]
+        if wall <= 0.0:
+            continue
+        tot_audio += float(sum(d for _, d, _ in sub[1:]))
+        tot_wall += wall
+        tot_intervals += take_intervals
+        need -= take_intervals
+    return tot_audio, tot_wall, tot_intervals
+
+
 def compute_eta_from_samples(
-    samples: Sequence[Tuple[float, int]],
+    samples: Sequence[Tuple[Any, ...]],
     *,
     remaining_parts: int,
     remaining_audio_sec: float,
@@ -353,12 +452,18 @@ def compute_eta_from_samples(
     started_at: Optional[float] = None,
     now_ts: Optional[float] = None,
     label: str = "",
+    window_parts: int = 36,
 ) -> Dict[str, Any]:
-    """按近期完成分P的音频时长实时倍率（audio_sec / wall_sec）估算剩余耗时与预计完成时刻."""
+    """按近期最多 window_parts 场的端到端均值（audio_sec / wall_sec）估算剩余耗时与预计完成时刻.
+
+    运行初期样本数不足 window_parts 时，自动与最近 72 小时同类有效跑批的均值平滑融合，
+    彻底消除单场静音/密话差异（如安静游戏回 250x vs 密集团播 110x）引发的剧烈 ETA 跳动。
+    """
     now = float(now_ts if now_ts is not None else time.time())
     rem_parts = max(0, int(remaining_parts))
     rem_audio = max(0.0, float(remaining_audio_sec))
     rem_hours = round(rem_audio / 3600.0, 1)
+    eff_window = max(6, int(window_parts))
 
     if rem_parts <= 0:
         return {
@@ -370,42 +475,35 @@ def compute_eta_from_samples(
             "summary_text": "已全部完成",
         }
 
-    ordered = sorted(
-        [(float(ts), max(15, int(dur or 0))) for ts, dur in samples if ts and ts <= now + 30.0],
-        key=lambda x: x[0],
-    )
+    ordered = _normalize_eta_samples(samples, now=now)
 
     if running:
         cutoff = (float(started_at) - 2.0) if started_at else (now - 1800.0)
         session_samples = [s for s in ordered if s[0] >= cutoff]
-        recent = _extract_contiguous_run(session_samples, max_gap_sec=600.0, max_items=24)
+        recent = _extract_contiguous_run(session_samples, max_gap_sec=600.0, max_items=eff_window + 1)
 
-        speed_x = 0.0
-        parts_per_sec = 0.0
-        sample_count = len(recent)
-        if len(recent) >= 3 and (recent[-1][0] - recent[0][0]) >= 8.0:
-            wall_span = recent[-1][0] - recent[0][0]
-            audio_done = float(sum(d for _, d in recent[1:]))
-            parts_done = len(recent) - 1
-            avg_gap = wall_span / max(1, parts_done)
+        sess_wall = 0.0
+        sess_audio = 0.0
+        sess_intervals = 0
+        if len(recent) >= 2 and (recent[-1][0] - recent[0][0]) >= 8.0:
+            sess_wall = recent[-1][0] - recent[0][0]
+            sess_audio = float(sum(d for _, d, _ in recent[1:]))
+            sess_intervals = len(recent) - 1
+            avg_gap = sess_wall / max(1, sess_intervals)
             since_last = max(0.0, now - recent[-1][0])
             if since_last > max(120.0, 2.5 * avg_gap):
-                wall_span = max(wall_span, now - recent[0][0])
-            speed_x = audio_done / max(1.0, wall_span)
-            parts_per_sec = parts_done / max(1.0, wall_span)
+                sess_wall = max(sess_wall, now - recent[0][0])
         elif len(recent) >= 1 and started_at is not None and (recent[-1][0] - float(started_at)) >= 4.0:
-            wall_span = max(4.0, recent[-1][0] - float(started_at))
+            sess_wall = max(4.0, recent[-1][0] - float(started_at))
             since_last = max(0.0, now - recent[-1][0])
-            if since_last > max(120.0, 2.5 * (wall_span / len(recent))):
-                wall_span = max(wall_span, now - float(started_at))
-            audio_done = float(sum(d for _, d in recent))
-            speed_x = audio_done / wall_span
-            parts_per_sec = len(recent) / wall_span
+            if since_last > max(120.0, 2.5 * (sess_wall / len(recent))):
+                sess_wall = max(sess_wall, now - float(started_at))
+            sess_audio = float(sum(d for _, d, _ in recent))
+            sess_intervals = len(recent)
         elif len(recent) >= 2 and (recent[-1][0] - recent[0][0]) >= 4.0:
-            wall_span = recent[-1][0] - recent[0][0]
-            audio_done = float(sum(d for _, d in recent[1:]))
-            speed_x = audio_done / wall_span
-            parts_per_sec = (len(recent) - 1) / wall_span
+            sess_wall = recent[-1][0] - recent[0][0]
+            sess_audio = float(sum(d for _, d, _ in recent[1:]))
+            sess_intervals = len(recent) - 1
         else:
             return {
                 "available": False,
@@ -415,6 +513,42 @@ def compute_eta_from_samples(
                 "remaining_hours": rem_hours,
                 "summary_text": "测速中（首个分P完成后显示）",
             }
+
+        # 当本轮已完成场次不足 eff_window 时，用近 72h 历史有效跑批平滑补足至 eff_window 场均值
+        hist_audio = 0.0
+        hist_wall = 0.0
+        hist_intervals = 0
+        need_hist = max(0, eff_window - sess_intervals)
+        if need_hist > 0:
+            prior_cut_hi = recent[0][0] - 0.001
+            prior_samples = [
+                s for s in ordered
+                if (now - 72.0 * 3600.0) <= s[0] < prior_cut_hi
+                and (not recent[0][2] or s[2] != recent[0][2])
+            ]
+            prior_runs = _split_contiguous_runs(prior_samples, max_gap_sec=600.0)
+            hist_audio, hist_wall, hist_intervals = _collect_pooled_run_totals(
+                prior_runs,
+                max_intervals=need_hist,
+                min_run_items=3,
+                min_run_span_sec=10.0,
+            )
+            # 若硬件/引擎发生显著切换（本轮已跑 >=8 场且均值与历史相差 >=2.5 倍），放弃旧基线以紧跟新速率
+            if sess_intervals >= 8 and hist_wall > 0.0 and sess_wall > 0.0:
+                s_spd = sess_audio / sess_wall
+                h_spd = hist_audio / hist_wall
+                if s_spd > 0.0 and h_spd > 0.0:
+                    ratio = max(s_spd, h_spd) / min(s_spd, h_spd)
+                    if ratio >= 2.5:
+                        hist_audio = hist_wall = 0.0
+                        hist_intervals = 0
+
+        tot_wall = max(1.0, sess_wall + hist_wall)
+        tot_audio = sess_audio + hist_audio
+        tot_intervals = sess_intervals + hist_intervals
+        speed_x = tot_audio / tot_wall
+        parts_per_sec = tot_intervals / tot_wall
+        sample_count = tot_intervals
 
         if rem_audio > 0.0 and speed_x > 0.0:
             eta_sec = rem_audio / speed_x
@@ -447,21 +581,23 @@ def compute_eta_from_samples(
             "sample_parts": sample_count,
             "remaining_parts": rem_parts,
             "remaining_hours": rem_hours,
-            "summary_text": f"预计完成：{finish_text}（剩余{rem_text} · 实时 {speed_x:.0f}x）",
+            "summary_text": f"预计完成：{finish_text}（剩余{rem_text} · 近 {sample_count} 场均速 {speed_x:.0f}x）",
         }
 
-    # 空闲状态：若最近 72 小时内有连续跑批记录，给出参考耗时估算（不报具体完成时刻，避免误导）
-    recent_hist = _extract_contiguous_run(
+    # 空闲状态：汇总最近 72 小时内有效连续跑批的最近 eff_window 场均值（与启动后首场无缝衔接）
+    hist_runs = _split_contiguous_runs(
         [s for s in ordered if s[0] >= now - 72.0 * 3600.0],
         max_gap_sec=600.0,
-        max_items=24,
     )
-    if len(recent_hist) >= 3 and (recent_hist[-1][0] - recent_hist[0][0]) >= 10.0:
-        wall_span = recent_hist[-1][0] - recent_hist[0][0]
-        audio_done = float(sum(d for _, d in recent_hist[1:]))
-        parts_done = len(recent_hist) - 1
-        speed_x = audio_done / max(1.0, wall_span)
-        parts_per_sec = parts_done / max(1.0, wall_span)
+    hist_audio, hist_wall, hist_intervals = _collect_pooled_run_totals(
+        hist_runs,
+        max_intervals=eff_window,
+        min_run_items=3,
+        min_run_span_sec=10.0,
+    )
+    if hist_intervals >= 2 and hist_wall >= 10.0:
+        speed_x = hist_audio / max(1.0, hist_wall)
+        parts_per_sec = hist_intervals / max(1.0, hist_wall)
         eta_sec = (rem_audio / speed_x) if (rem_audio > 0.0 and speed_x > 0.0) else (rem_parts / max(1e-6, parts_per_sec))
         eta_sec = max(1.0, min(eta_sec, 30.0 * 86400.0))
         rem_text = _format_eta_duration(eta_sec)
@@ -475,10 +611,10 @@ def compute_eta_from_samples(
             "finish_ts": None,
             "speed_x": round(speed_x, 1),
             "parts_per_hour": round(parts_per_sec * 3600.0, 1),
-            "sample_parts": len(recent_hist),
+            "sample_parts": hist_intervals,
             "remaining_parts": rem_parts,
             "remaining_hours": rem_hours,
-            "summary_text": f"参考耗时：{rem_text}（按近期 {speed_x:.0f}x 估算，启动后实时更新）",
+            "summary_text": f"参考耗时：{rem_text}（按近 {hist_intervals} 场均速 {speed_x:.0f}x 估算，启动后实时更新）",
         }
 
     return {
@@ -1148,15 +1284,10 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
     ext_proc_cache: Dict[str, Tuple[float, int]] = {}
     ext_proc_cache_lock = threading.Lock()
 
-    def _count_external_python_procs(needle: str) -> int:
-        """零子进程检测外部独立运行的 Python 任务（取代每 5s 拉起 powershell.exe 造成的 ~200MB 提交尖峰）."""
-        now = time.monotonic()
-        with ext_proc_cache_lock:
-            cached = ext_proc_cache.get(needle)
-            if cached is not None and (now - cached[0]) < 3.0:
-                return cached[1]
-
-        count = 0
+    def _find_external_python_pids(needle: str) -> List[int]:
+        """零子进程查找外部独立运行的 Python 任务顶层 PID（已去重 Windows .venv 父子成对进程）."""
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return []
         try:
             import psutil
 
@@ -1176,14 +1307,53 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                 if needle in joined:
                     matched_pids.add(pid)
                     matched_ppids[pid] = int(info.get("ppid") or 0)
-            # Windows .venv 启动器会派生同名 python 子进程，去重父子成对进程使计数准确
-            count = sum(1 for pid, ppid in matched_ppids.items() if ppid not in matched_pids)
+            # Windows .venv 启动器会派生同名 python 子进程，去重父子成对进程使计数与查杀精准
+            return [pid for pid, ppid in matched_ppids.items() if ppid not in matched_pids]
         except Exception:
-            count = 0
+            return []
 
+    def _count_external_python_procs(needle: str) -> int:
+        """零子进程检测外部独立运行的 Python 任务（取代每 5s 拉起 powershell.exe 造成的 ~200MB 提交尖峰）."""
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return 0
+        now = time.monotonic()
+        with ext_proc_cache_lock:
+            cached = ext_proc_cache.get(needle)
+            if cached is not None and (now - cached[0]) < 3.0:
+                return cached[1]
+
+        count = len(_find_external_python_pids(needle))
         with ext_proc_cache_lock:
             ext_proc_cache[needle] = (now, count)
         return count
+
+    def _stop_external_python_procs(
+        needle: str,
+        *,
+        exclude_pids: Optional[set[int]] = None,
+    ) -> int:
+        """终止外部托管或后端重启后遗留的独立 Python 任务进程树，并刷新进程缓存."""
+        excluded = exclude_pids or set()
+        pids = [pid for pid in _find_external_python_pids(needle) if pid not in excluded]
+        stopped = 0
+        for pid in pids:
+            try:
+                if sys.platform == "win32":
+                    res = subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(pid)],
+                        capture_output=True,
+                        check=False,
+                    )
+                    if res.returncode == 0:
+                        stopped += 1
+                else:
+                    os.kill(pid, signal.SIGTERM)
+                    stopped += 1
+            except OSError:
+                pass
+        with ext_proc_cache_lock:
+            ext_proc_cache.pop(needle, None)
+        return stopped
 
     def _recent_db_activity_logs(kind: str, limit: int = 15) -> List[str]:
         with db.session() as conn:
@@ -1202,6 +1372,24 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                     f"[{str(r['updated_at'])[11:19]} UTC] ✅ 完成声纹 {r['up_name']} {r['bvid']} P{r['page']} "
                     f"({r['scene_type']}, {r['line_count']}行) | {str(r['title'] or '')[:38]}"
                     for r in reversed(rows)
+                ]
+            log_rows = conn.execute(
+                """
+                SELECT l.created_at, v.up_name, l.bvid, l.page, v.subtitle_lan, v.line_count, v.title, l.detail
+                  FROM ingest_logs l
+                  JOIN videos v ON v.bvid = l.bvid AND v.page = l.page
+                 WHERE l.status = 'ok'
+                   AND l.detail LIKE 'engine=% lan=%'
+                 ORDER BY l.id DESC
+                 LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            if log_rows:
+                return [
+                    f"[{str(r['created_at'])[11:19]} UTC] ✅ 完成{'融合' if 'lan=fused-' in str(r['detail'] or '') else 'ASR'} {r['up_name']} {r['bvid']} P{r['page']} "
+                    f"({r['subtitle_lan']}, {r['line_count']}行) | {str(r['title'] or '')[:38]}"
+                    for r in reversed(log_rows)
                 ]
             rows = conn.execute(
                 """
@@ -1223,51 +1411,107 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         kind: str,
         *,
         lan_like: Optional[str] = None,
-        limit: int = 80,
-    ) -> List[Tuple[float, int]]:
-        """从本地 DB 读取最近完成的分P (updated_at_ts, duration_sec) 样本用于实时速率与 ETA 估算."""
+        limit: int = 120,
+    ) -> List[Tuple[float, int, str]]:
+        """从本地 DB 读取最近完成的分P (completed_at_ts, duration_sec, run_id) 样本用于速率与 ETA 估算.
+
+        重要：ASR/融合优先读取专用 ingest_logs（status='ok' 且 detail 含 engine=... lan=...），
+        彻底避免 videos.updated_at 被声纹标注/场景修正/人工改字幕刷新后污染 ASR 速率；
+        声纹标注则排除由 ASR 融合继承声纹（voiceprint_preserved=true 且 updated_at≈fused_at）造成的交叉污染。
+        """
+        import json as _json
+
+        def _extract_fused_ts(raw_meta: Any) -> Tuple[Optional[float], bool]:
+            if not raw_meta:
+                return None, False
+            try:
+                meta = _json.loads(raw_meta) if isinstance(raw_meta, str) else raw_meta
+                if not isinstance(meta, dict):
+                    return None, False
+                sf = meta.get("subtitle_fusion")
+                if not isinstance(sf, dict):
+                    return None, False
+                return _parse_utc_iso_ts(sf.get("fused_at")), bool(sf.get("voiceprint_preserved"))
+            except Exception:
+                return None, False
+
         with db.session() as conn:
             if kind == "vp":
                 rows = conn.execute(
                     """
-                    SELECT updated_at, duration_sec
+                    SELECT updated_at, duration_sec, extra_meta
                       FROM videos
                      WHERE voiceprint_status = 'ok' AND duration_sec >= 15
                      ORDER BY updated_at DESC
                      LIMIT ?
                     """,
-                    (limit,),
+                    (limit * 2,),
+                ).fetchall()
+                vp_out: List[Tuple[float, int, str]] = []
+                for r in reversed(rows):
+                    ts = _parse_utc_iso_ts(r["updated_at"])
+                    if ts is None:
+                        continue
+                    fused_ts, vp_preserved = _extract_fused_ts(r["extra_meta"])
+                    if vp_preserved and fused_ts is not None and abs(ts - fused_ts) <= 5.0:
+                        continue
+                    vp_out.append((ts, int(r["duration_sec"] or 0), ""))
+                return vp_out[-limit:]
+
+            # ASR / 官方字幕融合：优先读 ingest_logs 专属完成记录，避免被声纹等其他写库操作刷新 updated_at 污染
+            detail_like = f"engine=% lan={lan_like}%" if lan_like else "engine=% lan=%"
+            log_rows = conn.execute(
+                """
+                SELECT l.created_at, v.duration_sec, l.run_id
+                  FROM ingest_logs l
+                  JOIN videos v ON v.bvid = l.bvid AND v.page = l.page
+                 WHERE l.status = 'ok'
+                   AND l.detail LIKE ?
+                   AND v.duration_sec >= 15
+                 ORDER BY l.id DESC
+                 LIMIT ?
+                """,
+                (detail_like, limit),
+            ).fetchall()
+            if log_rows:
+                asr_out: List[Tuple[float, int, str]] = []
+                for r in reversed(log_rows):
+                    ts = _parse_utc_iso_ts(r["created_at"])
+                    if ts is not None:
+                        asr_out.append((ts, int(r["duration_sec"] or 0), str(r["run_id"] or "")))
+                return asr_out
+
+            # 兼容兜底：无 ingest_logs 记录（如极早期库或单测直接写 videos 表）时退回 videos 表
+            if lan_like:
+                rows = conn.execute(
+                    """
+                    SELECT updated_at, duration_sec, extra_meta
+                      FROM videos
+                     WHERE subtitle_status = 'ok' AND subtitle_lan LIKE ? AND duration_sec >= 15
+                     ORDER BY updated_at DESC
+                     LIMIT ?
+                    """,
+                    (lan_like, limit),
                 ).fetchall()
             else:
-                if lan_like:
-                    rows = conn.execute(
-                        """
-                        SELECT updated_at, duration_sec
-                          FROM videos
-                         WHERE subtitle_status = 'ok' AND subtitle_lan LIKE ? AND duration_sec >= 15
-                         ORDER BY updated_at DESC
-                         LIMIT ?
-                        """,
-                        (lan_like, limit),
-                    ).fetchall()
-                else:
-                    rows = conn.execute(
-                        """
-                        SELECT updated_at, duration_sec
-                          FROM videos
-                         WHERE subtitle_status = 'ok'
-                           AND (subtitle_lan LIKE 'asr-%' OR subtitle_lan LIKE 'fused-%')
-                           AND duration_sec >= 15
-                         ORDER BY updated_at DESC
-                         LIMIT ?
-                        """,
-                        (limit,),
-                    ).fetchall()
-        out: List[Tuple[float, int]] = []
+                rows = conn.execute(
+                    """
+                    SELECT updated_at, duration_sec, extra_meta
+                      FROM videos
+                     WHERE subtitle_status = 'ok'
+                       AND (subtitle_lan LIKE 'asr-%' OR subtitle_lan LIKE 'fused-%')
+                       AND duration_sec >= 15
+                     ORDER BY updated_at DESC
+                     LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
+        out: List[Tuple[float, int, str]] = []
         for r in reversed(rows):
-            ts = _parse_utc_iso_ts(r["updated_at"])
+            fused_ts, _ = _extract_fused_ts(r["extra_meta"])
+            ts = fused_ts if (lan_like == "fused-%" and fused_ts is not None) else _parse_utc_iso_ts(r["updated_at"])
             if ts is not None:
-                out.append((ts, int(r["duration_sec"] or 0)))
+                out.append((ts, int(r["duration_sec"] or 0), ""))
         return out
 
     def _estimate_asr_eta(progress: Dict[str, Any], state_copy: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -1275,19 +1519,34 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         started_at = state_copy.get("started_at") if (running and not state_copy.get("external")) else None
         mode = str(state_copy.get("mode") or "")
 
-        # 外部命令行启动时，根据最近一条完成的 subtitle_lan 自动推断当前跑的是融合还是纯 ASR
+        # 外部命令行启动时，优先根据 ingest_logs 最近一条 ASR 完成记录推断当前跑的是融合还是纯 ASR
         eff_mode = mode
         if running and state_copy.get("external"):
+            last_lan = ""
             with db.session() as conn:
-                last_row = conn.execute(
+                log_last = conn.execute(
                     """
-                    SELECT subtitle_lan FROM videos
-                     WHERE subtitle_status = 'ok'
-                       AND (subtitle_lan LIKE 'asr-%' OR subtitle_lan LIKE 'fused-%')
-                     ORDER BY updated_at DESC LIMIT 1
+                    SELECT detail FROM ingest_logs
+                     WHERE status = 'ok' AND detail LIKE 'engine=% lan=%'
+                     ORDER BY id DESC LIMIT 1
                     """
                 ).fetchone()
-            last_lan = str(last_row["subtitle_lan"] or "") if last_row else ""
+                if log_last:
+                    det = str(log_last["detail"] or "")
+                    for tok in det.split():
+                        if tok.startswith("lan="):
+                            last_lan = tok[4:]
+                            break
+                if not last_lan:
+                    last_row = conn.execute(
+                        """
+                        SELECT subtitle_lan FROM videos
+                         WHERE subtitle_status = 'ok'
+                           AND (subtitle_lan LIKE 'asr-%' OR subtitle_lan LIKE 'fused-%')
+                         ORDER BY updated_at DESC LIMIT 1
+                        """
+                    ).fetchone()
+                    last_lan = str(last_row["subtitle_lan"] or "") if last_row else ""
             if last_lan.startswith("fused-"):
                 eff_mode = "official_fuse"
             elif last_lan.startswith("asr-"):
@@ -1679,11 +1938,13 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         threading.Thread(target=_spawn_and_watch, daemon=True).start()
         return {"started": True, "mode": body.mode, "processes": n_procs}
 
-    @router.post("/asr/stop", summary="安全停止由本地后台启动的 GPU ASR 子进程")
+    @router.post("/asr/stop", summary="安全停止由本地后台启动或外部遗留的 GPU ASR 子进程")
     def api_asr_stop() -> Dict[str, Any]:
         stopped = 0
+        managed_pids: set[int] = set()
         with asr_lock:
             for p in asr_procs:
+                managed_pids.add(int(p.pid))
                 if p.poll() is None:
                     if sys.platform == "win32":
                         subprocess.run(
@@ -1694,9 +1955,16 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                     else:
                         p.terminate()
                     stopped += 1
-        if stopped:
-            _asr_log(f"已发送停止信号给 {stopped} 个 GPU ASR 进程树（已写入数据库的分P全部保留）。")
-        return {"stopped": stopped}
+        ext_stopped = _stop_external_python_procs("backfill-asr", exclude_pids=managed_pids)
+        total_stopped = stopped + ext_stopped
+        if ext_stopped and _count_external_python_procs("backfill-asr") == 0:
+            tmp_base = PROJECT_ROOT / "data" / "tmp_asr"
+            for d in tmp_base.glob("zj_asr_*"):
+                shutil.rmtree(d, ignore_errors=True)
+        if total_stopped:
+            ext_note = f"（含外部托管 {ext_stopped} 个）" if ext_stopped else ""
+            _asr_log(f"已发送停止信号给 {total_stopped} 个 GPU ASR 进程树{ext_note}（已写入数据库的分P全部保留）。")
+        return {"stopped": total_stopped, "external_stopped": ext_stopped}
 
     # ── 本地声纹发言人标注控制台（支持断点续跑与多进程并行）──
     vp_lock = threading.Lock()
@@ -1878,8 +2146,10 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
     @router.post("/voiceprint/stop", summary="安全停止声纹发言人标注进程树")
     def api_voiceprint_stop() -> Dict[str, Any]:
         stopped = 0
+        managed_pids: set[int] = set()
         with vp_lock:
             for p in vp_procs:
+                managed_pids.add(int(p.pid))
                 if p.poll() is None:
                     if sys.platform == "win32":
                         subprocess.run(
@@ -1890,9 +2160,23 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                     else:
                         p.terminate()
                     stopped += 1
-        if stopped:
-            _vp_log(f"已安全停止 {stopped} 个声纹标注进程（已写库的分P全部保留，随时可续跑）。")
-        return {"stopped": stopped}
+        ext_stopped = _stop_external_python_procs("run-voiceprint", exclude_pids=managed_pids)
+        total_stopped = stopped + ext_stopped
+        if ext_stopped and _count_external_python_procs("run-voiceprint") == 0:
+            vp_tmp = PROJECT_ROOT / "data" / "tmp_asr" / "zhijiang_vp"
+            if vp_tmp.exists():
+                for f in list(vp_tmp.glob("*")):
+                    try:
+                        if f.is_dir():
+                            shutil.rmtree(f, ignore_errors=True)
+                        else:
+                            f.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        if total_stopped:
+            ext_note = f"（含外部托管 {ext_stopped} 个）" if ext_stopped else ""
+            _vp_log(f"已安全停止 {total_stopped} 个声纹标注进程{ext_note}（已写库的分P全部保留，随时可续跑）。")
+        return {"stopped": total_stopped, "external_stopped": ext_stopped}
 
     # ── 第三方归档补录（飞书早期录播 + 二创计画 10 合集补漏与标签校准）──
     archive_lock = threading.Lock()

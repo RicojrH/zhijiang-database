@@ -2919,6 +2919,269 @@ def test_admin_asr_and_voiceprint_eta_estimation(tmp_path: Path) -> None:
     vp_data = vp_resp.json()
     assert "eta" in vp_data and "status" in vp_data["eta"]
 
+    # 6. 回归测试：声纹标注刷新 videos.updated_at 不应污染 ASR/融合 ETA（应优先读取 ingest_logs + run_id 边界）
+    from datetime import datetime, timedelta, timezone
+    from zhijiang_corpus.db import VideoRecord
+
+    db_iso = CorpusDB(tmp_path / "eta_isolation.db")
+    db_iso.init_db()
+    base_dt = datetime.now(timezone.utc) - timedelta(hours=1)
+    # 写入 4 场已融合分P（每场 3600s，真实 ASR 融合耗时每场 30s -> 真实 120x），
+    # 再模拟声纹标注随后以 1200x（每场 3s）刷新这 4 场的 videos.updated_at，外加 1 场待融合分P（3600s）
+    for i in range(4):
+        bvid = f"BV1FUSE0000{i + 1}"
+        db_iso.save_video_and_subtitles(
+            VideoRecord(
+                bvid=bvid,
+                page=1,
+                up_name="嘉然",
+                title=f"融合测试 {i + 1}",
+                pub_date="2026-12-18",
+                duration_sec=3600,
+                subtitle_lan="fused-qwen3-ai-zh",
+                subtitle_status="ok",
+                line_count=100,
+                scene_type="solo",
+                voiceprint_status="ok",
+            ),
+            [],
+        )
+        asr_t = (base_dt + timedelta(seconds=i * 30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        vp_t = (base_dt + timedelta(minutes=20, seconds=i * 3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with db_iso.session() as conn:
+            conn.execute(
+                "INSERT INTO ingest_logs (run_id, bvid, page, status, detail, created_at) VALUES (?, ?, 1, 'ok', ?, ?)",
+                ("run_fuse_batch", bvid, "engine=qwen3 lan=fused-qwen3-ai-zh prev=ai-zh inserted=100 sec=28.0", asr_t),
+            )
+            conn.execute(
+                "UPDATE videos SET updated_at = ? WHERE bvid = ? AND page = 1",
+                (vp_t, bvid),
+            )
+    # 再写入 1 场孤立单场补录（不同 run_id，间隔 2 分钟），验证不会稀释批量速率或把 idle_ref 清空
+    db_iso.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1FUSE00099",
+            page=1,
+            up_name="嘉然",
+            title="零星单场融合",
+            pub_date="2026-12-19",
+            duration_sec=3600,
+            subtitle_lan="fused-qwen3-ai-zh",
+            subtitle_status="ok",
+            line_count=100,
+            scene_type="solo",
+            voiceprint_status="ok",
+        ),
+        [],
+    )
+    lone_t = (base_dt + timedelta(seconds=3 * 30 + 120)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with db_iso.session() as conn:
+        conn.execute(
+            "INSERT INTO ingest_logs (run_id, bvid, page, status, detail, created_at) VALUES (?, 'BV1FUSE00099', 1, 'ok', ?, ?)",
+            ("run_single_adhoc", "engine=qwen3 lan=fused-qwen3-ai-zh prev=ai-zh inserted=100 sec=29.0", lone_t),
+        )
+    # 写入 1 场尚未融合的官方字幕分P，触发 official_fuse 的 idle_ref 估算
+    db_iso.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1PEND00001",
+            page=1,
+            up_name="嘉然",
+            title="待融合官方字幕",
+            pub_date="2026-12-19",
+            duration_sec=3600,
+            subtitle_lan="ai-zh",
+            subtitle_status="ok",
+            line_count=100,
+            scene_type="solo",
+            voiceprint_status="ok",
+        ),
+        [],
+    )
+
+    iso_client = TestClient(create_app(db_path=db_iso.db_path, enable_admin=True))
+    iso_asr = iso_client.get("/api/v1/admin/asr/status").json()
+    fuse_eta = iso_asr["eta_tracks"]["official_fuse"]
+    assert fuse_eta["available"] is True
+    assert fuse_eta["status"] == "idle_ref"
+    # 必须反映真实 ASR 融合速率 ~120x，而不是被声纹 updated_at 污染后的 1200x，也不被孤立单场稀释
+    assert 115.0 <= fuse_eta["speed_x"] <= 125.0
+
+    # 7. 运行中仅完成 2 个分P且无历史基线时应立刻排除冷启动耗时，按第 1→2 场间隔收敛到真实稳态速率
+    eta_two = compute_eta_from_samples(
+        [(now - 30.0, 3600, "r1"), (now, 3600, "r1")],
+        remaining_parts=10,
+        remaining_audio_sec=10 * 3600.0,
+        running=True,
+        started_at=now - 180.0,  # 模拟 150s 冷启动预取耗时
+        now_ts=now,
+        label="官方字幕融合",
+    )
+    assert eta_two["available"] is True
+    assert 115.0 <= eta_two["speed_x"] <= 125.0
+
+    # 8. 运行初期样本少时与近 72h 历史均值平滑融合，防止单场 240x 安静游戏回把 ETA 剧烈拉偏
+    hist_base = now - 3600.0
+    hist_samples = [(hist_base + i * 30.0, 3600, "r_prev") for i in range(40)]  # 历史稳定 120x
+    spike_samples = hist_samples + [
+        (now - 15.0, 3600, "r_cur"),
+        (now, 3600, "r_cur"),  # 本轮仅完成 1 个 15s (240x) 安静游戏回间隔
+    ]
+    eta_smooth = compute_eta_from_samples(
+        spike_samples,
+        remaining_parts=100,
+        remaining_audio_sec=100 * 3600.0,
+        running=True,
+        started_at=now - 100.0,
+        now_ts=now,
+        label="官方字幕融合",
+    )
+    assert eta_smooth["available"] is True
+    assert eta_smooth["sample_parts"] == 36
+    # 融合后应保持在 ~121x–125x 附近，绝不会跳到 240x
+    assert 118.0 <= eta_smooth["speed_x"] <= 128.0
+
+
+def test_asr_backfill_broken_pipe_and_worker_crash_no_deadlock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """回归测试：stdout 管道断开不打崩 GPU 线程；GPU 线程意外死亡不与预取线程死锁."""
+    import struct
+    import wave
+
+    import zhijiang_corpus.asr_backfill as asr_mod
+    from zhijiang_corpus.asr_backfill import BaseAsrEngine, run_asr_backfill
+    from zhijiang_corpus.cleaner import CleanedSubtitleItem
+    from zhijiang_corpus.config import load_config
+    from zhijiang_corpus.db import CorpusDB, VideoRecord
+
+    wav_file = tmp_path / "dummy.wav"
+    with wave.open(str(wav_file), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(struct.pack("<1600h", *([0] * 1600)))
+
+    class _FakeBiliClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+        def get_audio_stream_urls(self, bvid: str, cid: int):
+            return ["https://example.invalid/audio.m4a"]
+
+        def download_stream_file(self, urls, out_path: Path, bvid: str = ""):
+            out_path.write_bytes(b"fake-m4a")
+            return out_path
+
+    def _fake_convert(inp: Path, out_wav: Path) -> Path:
+        out_wav.write_bytes(wav_file.read_bytes())
+        return out_wav
+
+    monkeypatch.setattr(asr_mod, "BilibiliClient", _FakeBiliClient)
+    monkeypatch.setattr(asr_mod, "convert_to_16k_wav", _fake_convert)
+
+    class _SimpleOkEngine(BaseAsrEngine):
+        engine_name = "qwen3"
+        model_name = "Qwen/Qwen3-ASR-1.7B"
+        device = "cpu"
+        compute_type = "fp32"
+        subtitle_lan = "asr-qwen3-v2-1.7b"
+        subtitle_source = "asr_qwen3"
+
+        def transcribe_file(self, wav_path: Path, **kwargs):
+            return (
+                [CleanedSubtitleItem(start_sec=0.0, end_sec=2.0, content="嘉然今天吃什么")],
+                0.05,
+            )
+
+    # 1) 模拟父进程重启导致 stdout 管道在运行中途断开（BrokenPipeError / OSError(22)）
+    db1 = CorpusDB(tmp_path / "broken_pipe.db")
+    db1.init_db()
+    for i in (1, 2):
+        db1.save_video_and_subtitles(
+            VideoRecord(
+                bvid=f"BV1PIPE0000{i}",
+                page=1,
+                cid=100 + i,
+                up_name="嘉然",
+                title=f"管道断开测试{i}",
+                pub_date="2026-12-19",
+                duration_sec=120,
+                subtitle_lan="",
+                subtitle_status="no_subtitle",
+            ),
+            [],
+        )
+
+    emit_calls = 0
+
+    def _flaky_progress_cb(msg: str) -> None:
+        nonlocal emit_calls
+        emit_calls += 1
+        if emit_calls >= 3:
+            raise BrokenPipeError("[Errno 22] Invalid argument")
+
+    summary1 = run_asr_backfill(
+        db1,
+        load_config(db_path=db1.db_path),
+        engine="qwen3",
+        model_name="1.7b",
+        limit=10,
+        workers=1,
+        prefetch=2,
+        engine_factory=_SimpleOkEngine,
+        progress_cb=_flaky_progress_cb,
+    )
+    assert summary1.parts_ok == 2
+    assert summary1.parts_failed == 0
+    # 触发一次管道异常后即熔断日志回调，不再反复抛错
+    assert emit_calls == 3
+    with db1.session() as conn:
+        ok_logs = conn.execute("SELECT COUNT(*) FROM ingest_logs WHERE status = 'ok'").fetchone()[0]
+    assert ok_logs == 2
+
+    # 2) 模拟 GPU Worker 抛出 BaseException 直接退出，验证不会与满队列预取线程死锁
+    db2 = CorpusDB(tmp_path / "worker_crash.db")
+    db2.init_db()
+    for i in range(1, 5):
+        db2.save_video_and_subtitles(
+            VideoRecord(
+                bvid=f"BV1DEAD0000{i}",
+                page=1,
+                cid=200 + i,
+                up_name="乃琳",
+                title=f"防死锁测试{i}",
+                pub_date="2026-12-19",
+                duration_sec=120,
+                subtitle_lan="",
+                subtitle_status="no_subtitle",
+            ),
+            [],
+        )
+
+    class _FatalCrashEngine(_SimpleOkEngine):
+        def transcribe_file(self, wav_path: Path, **kwargs):
+            raise SystemExit("simulated fatal worker exit")
+
+    summary2 = run_asr_backfill(
+        db2,
+        load_config(db_path=db2.db_path),
+        engine="qwen3",
+        model_name="1.7b",
+        limit=10,
+        workers=1,
+        prefetch=2,
+        engine_factory=_FatalCrashEngine,
+    )
+    assert summary2.wall_sec < 10.0
+    assert summary2.parts_ok == 0
+
+
 
 
 

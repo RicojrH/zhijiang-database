@@ -3,7 +3,7 @@
     [string]$Model = "Qwen/Qwen3-ASR-1.7B",
     [string]$Aligner = "Qwen/Qwen3-ForcedAligner-0.6B",
     [int]$Port = 18923,
-    [double]$GpuMemoryUtilization = 0.44,
+    [double]$GpuMemoryUtilization = 0.56,
     [int]$MaxBatchSize = 128,
     [int]$MaxModelLen = 2048,
     [switch]$SleepRelay,

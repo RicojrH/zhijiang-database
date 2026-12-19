@@ -43,7 +43,10 @@ from .sync_delta import (
 
 
 def _print_json(data: object) -> None:
-    print(json.dumps(data, ensure_ascii=False, indent=2))
+    try:
+        print(json.dumps(data, ensure_ascii=False, indent=2), flush=True)
+    except (BrokenPipeError, OSError):
+        pass
 
 
 def cmd_init_db(args: argparse.Namespace) -> int:

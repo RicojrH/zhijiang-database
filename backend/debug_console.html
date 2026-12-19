@@ -3399,12 +3399,15 @@ function renderEtaBanner(eta) {
   if (!eta) return '';
   const st = eta.status || 'idle';
   const lbl = eta.label ? `（${esc(eta.label)}）` : '';
+  const sampleN = Number(eta.sample_parts || 0);
+  const sampleTag = sampleN > 0 ? `近 ${sampleN} 场均速` : '综合均速';
+  const rateTip = '按最近多场连续入库分P的端到端总耗时（含预取/融合/写库）求滚动均值，平滑不同场次语速密度波动';
   if (st === 'done') {
     return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:12.5px;">✅ 预计完成时间${lbl}：<b>已全部完成</b></div>`;
   }
   if (st === 'running' && eta.available) {
     const rateParts = [];
-    if (eta.speed_x != null && Number(eta.speed_x) > 0) rateParts.push(`实时 <b>${Math.round(Number(eta.speed_x))}x</b>`);
+    if (eta.speed_x != null && Number(eta.speed_x) > 0) rateParts.push(`<span title="${rateTip}">${sampleTag} <b>${Math.round(Number(eta.speed_x))}x</b></span>`);
     if (eta.parts_per_hour != null && Number(eta.parts_per_hour) > 0) rateParts.push(`约 <b>${Math.round(Number(eta.parts_per_hour))}</b> 场/时`);
     const rateStr = rateParts.length ? ` · ${rateParts.join(' · ')}` : '';
     return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:12.5px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
@@ -3417,22 +3420,25 @@ function renderEtaBanner(eta) {
     return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12.5px;">⏱ 预计完成时间${lbl}：<b>测速中</b>（首个分P完成写库后自动计算，剩 ${Number(eta.remaining_parts || 0)} 场 / ${Number(eta.remaining_hours || 0)}h）</div>`;
   }
   if (st === 'idle_ref' && eta.available) {
-    return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#f1f5f9;border:1px solid #cbd5e1;color:#334155;font-size:12.5px;">⏱ 预计耗时参考${lbl}：<b>${esc(eta.remaining_text)}</b>（按近期 ${Math.round(Number(eta.speed_x || 0))}x 推算，启动后实时更新预计完成时刻）</div>`;
+    return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#f1f5f9;border:1px solid #cbd5e1;color:#334155;font-size:12.5px;" title="${rateTip}">⏱ 预计耗时参考${lbl}：<b>${esc(eta.remaining_text)}</b>（按${sampleTag} ${Math.round(Number(eta.speed_x || 0))}x 推算，启动后实时更新预计完成时刻）</div>`;
   }
   return `<div style="margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:#f8fafc;border:1px dashed #cbd5e1;color:var(--muted);font-size:12.5px;">⏱ 预计完成时间${lbl}：空闲（启动任务后按实时速率自动估算）</div>`;
 }
 
 function renderTrackEtaMeta(eta) {
   if (!eta) return '';
+  const sampleN = Number(eta.sample_parts || 0);
+  const sampleTag = sampleN > 0 ? `近 ${sampleN} 场均速` : '均速';
+  const rateTip = '按最近多场连续入库分P的端到端总耗时（含预取/融合/写库）求滚动均值，平滑不同场次语速密度波动';
   if (eta.status === 'done') return `<div style="margin-top:5px;font-size:12px;opacity:0.85;">⏱ 已全部完成</div>`;
   if (eta.status === 'running' && eta.available) {
-    return `<div style="margin-top:5px;font-size:12px;font-weight:600;">⏱ 预计完成：${esc(eta.finish_time_text)}（剩余${esc(eta.remaining_text)} · ${Math.round(Number(eta.speed_x || 0))}x）</div>`;
+    return `<div style="margin-top:5px;font-size:12px;font-weight:600;" title="${rateTip}">⏱ 预计完成：${esc(eta.finish_time_text)}（剩余${esc(eta.remaining_text)} · ${sampleTag} ${Math.round(Number(eta.speed_x || 0))}x）</div>`;
   }
   if (eta.status === 'warming_up') {
     return `<div style="margin-top:5px;font-size:12px;opacity:0.85;">⏱ 测速中，等待首个分P完成...</div>`;
   }
   if (eta.status === 'idle_ref' && eta.available) {
-    return `<div style="margin-top:5px;font-size:12px;opacity:0.85;">⏱ 参考耗时：${esc(eta.remaining_text)}（近期 ${Math.round(Number(eta.speed_x || 0))}x）</div>`;
+    return `<div style="margin-top:5px;font-size:12px;opacity:0.85;" title="${rateTip}">⏱ 参考耗时：${esc(eta.remaining_text)}（${sampleTag} ${Math.round(Number(eta.speed_x || 0))}x）</div>`;
   }
   return '';
 }

@@ -1821,7 +1821,17 @@ def run_voiceprint_batch(
     progress_cb: Optional[ProgressCallback] = None,
 ) -> Dict[str, Any]:
     """后台流水线批量声纹标注（多线程并发预取音频 + GPU 批量推理 + WAL 事务写库 + 立即删临时音频）."""
-    emit = progress_cb or (lambda msg: print(msg, flush=True))
+    raw_emit = progress_cb or (lambda msg: print(msg, flush=True))
+    emit_broken = False
+
+    def emit(msg: str) -> None:
+        nonlocal emit_broken
+        if emit_broken:
+            return
+        try:
+            raw_emit(msg)
+        except (BrokenPipeError, OSError):
+            emit_broken = True
     explicit_cands = parse_voiceprint_candidates(candidates, strict=True) if candidates else []
     if explicit_cands and not [str(b).strip() for b in (bvids or []) if str(b).strip()]:
         raise ValueError("手动指定声纹候选成员 (candidates) 时必须同时指定 --bvid，防止误缩窄全库候选集。")

@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import gc
 import importlib.util
@@ -1803,16 +1804,18 @@ def segment_wav_spans_for_qwen3(
             return []
 
         offset = 0
-        while offset < total_samples:
-            read_n = min(block_frames, total_samples - offset)
-            raw_bytes = wf.readframes(read_n)
-            if not raw_bytes:
-                break
-            block_arr = np.frombuffer(raw_bytes, dtype="<i2").astype(np.float32)
-            del raw_bytes
-            block_arr *= np.float32(1.0 / 32768.0)
-            actual_n = int(len(block_arr))
-            with _VAD_LOCK:
+        # 按整文件粒度串行持有 Silero VAD 锁，避免多路预取线程按 5 分钟块轮转交错导致首批 3 场同时拖延 ~3 倍才喂给 GPU
+        vad_ctx = _VAD_LOCK if use_silero_vad else contextlib.nullcontext()
+        with vad_ctx:
+            while offset < total_samples:
+                read_n = min(block_frames, total_samples - offset)
+                raw_bytes = wf.readframes(read_n)
+                if not raw_bytes:
+                    break
+                block_arr = np.frombuffer(raw_bytes, dtype="<i2").astype(np.float32)
+                del raw_bytes
+                block_arr *= np.float32(1.0 / 32768.0)
+                actual_n = int(len(block_arr))
                 local_spans = _detect_speech_spans_in_block(
                     block_arr,
                     sample_rate=sample_rate,
@@ -1823,10 +1826,10 @@ def segment_wav_spans_for_qwen3(
                     min_silence_duration_ms=min_silence_duration_ms,
                     use_silero_vad=use_silero_vad,
                 )
-            for ls, le in local_spans:
-                raw_spans.append((offset + ls, min(total_samples, offset + le)))
-            del block_arr
-            offset += actual_n
+                for ls, le in local_spans:
+                    raw_spans.append((offset + ls, min(total_samples, offset + le)))
+                del block_arr
+                offset += actual_n
 
         if not raw_spans:
             return []
@@ -3610,11 +3613,20 @@ def run_asr_backfill(
     wall_t0 = time.perf_counter()
 
     emit_lock = threading.Lock()
+    emit_broken = False
 
     def emit(msg: str) -> None:
-        if progress_cb:
+        nonlocal emit_broken
+        if progress_cb and not emit_broken:
             with emit_lock:
-                progress_cb(msg)
+                if emit_broken:
+                    return
+                try:
+                    progress_cb(msg)
+                except (BrokenPipeError, OSError):
+                    # 父进程（如本地 Web 运维台）重启导致 stdout 管道关闭时静默降级，
+                    # 保证后台 GPU 推理与落库继续执行，不被 print/flush 异常打崩。
+                    emit_broken = True
 
     eff_engine = normalize_asr_engine(engine)
     resolved_model = resolve_model_name(eff_engine, model_name)
@@ -3885,6 +3897,11 @@ def run_asr_backfill(
                     if not urls:
                         raise RuntimeError("playurl 未返回可用音频流地址")
 
+                    if idx <= eff_prefetch:
+                        emit(
+                            f"[预取 {idx}/{len(targets)}] 下载并转码中: {cur_up} {cur_bvid} P{cur_page} "
+                            f"({cur_dur/60:.1f}min) | {cur_title[:24]}"
+                        )
                     bili.download_stream_file(urls, raw_audio_path, bvid=cur_bvid)
                     dl_mb = raw_audio_path.stat().st_size / (1024 * 1024)
                     convert_to_16k_wav(raw_audio_path, wav_path)
@@ -4301,11 +4318,22 @@ def run_asr_backfill(
         for t in gpu_threads:
             t.start()
 
-        for t in pf_threads:
-            while t.is_alive():
-                t.join(timeout=0.5)
+        while any(t.is_alive() for t in pf_threads):
+            if not any(t.is_alive() for t in gpu_threads):
+                # 全部 GPU 推理线程均已退出时，立即置位 stop_event 并排空队列，
+                # 唤醒阻塞在 ready_q.put 的预取线程，彻底杜绝僵尸进程死锁。
+                stop_event.set()
+                inference_healthy.set()
+                _drain_ready_queue()
+                break
+            for t in pf_threads:
+                if t.is_alive():
+                    t.join(timeout=0.25)
         for _ in range(eff_workers):
             while not stop_event.is_set():
+                if not any(t.is_alive() for t in gpu_threads):
+                    stop_event.set()
+                    break
                 try:
                     ready_q.put(None, timeout=0.5)
                     break
