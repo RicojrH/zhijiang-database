@@ -332,7 +332,7 @@
             <span>字幕数据从哪来？为什么有不同的来源标签？</span>
           </summary>
           <div class="qa-a">
-            本站线上数据库已不再只是搬运 B 站原始 AI 字幕，而是由站长将本地 <strong>Qwen3-ASR v2（高精度语音识别）</strong>与 <strong>B 站官方 AI 字幕</strong>深度互补融合：以 Qwen3-ASR v2 作为口语主轨（断句更完整、专有名词更准、抗 BGM/外语乱码更强），同时用 B 站官方字幕补全中文演唱段与偶发漏句，合并了官方字幕大量不合理碎裂断句并剔除错误识别，命中卡片标注为<strong>「源：Qwen3 + 官方融合」</strong>。暂缺 B 站官方字幕的早期或近期场次会先用本地 <strong>Qwen3-ASR v2</strong> 补录（标注 <strong>ASR</strong> 来源并附提示，后续官方字幕生成后自动融合升级）；尚未完成融合的场次则暂保留 <strong>B 站官方 AI 字幕</strong>。
+            本站线上数据库已不再只是搬运 B 站原始 AI 字幕，而是由站长将本地 <strong>Qwen3-ASR v2（高精度语音识别）</strong>与 <strong>B 站官方 AI 字幕</strong>深度互补融合：以 Qwen3-ASR v2 作为口语主轨（断句更完整、专有名词更准、抗 BGM/外语乱码更强），同时用 B 站官方字幕补全中文演唱段与偶发漏句，合并了官方字幕大量不合理碎裂断句并剔除错误识别，命中卡片标注为<strong>「源：Qwen3 + 官方融合」</strong>。暂缺 B 站官方字幕的早期或近期场次使用 <strong>Qwen3-ASR v2</strong> 补录（标注 <strong>ASR</strong> 来源并附提示，后续官方字幕生成后自动融合升级）；目前全库近 6 年可抓取场次均已完成 Qwen3-ASR v2 融合升级与声纹标注（仅极少数原片已下架或无声测试片段保留原始官方字幕）。
           </div>
         </details>
 
@@ -342,7 +342,7 @@
             <span>与其他字幕库/数据库项目相比有什么优点？毫秒级检索和「同音/别称模糊扩展」怎么工作？</span>
           </summary>
           <div class="qa-a">
-            <strong>字幕精度与完整度更高：</strong>不同于直接抓取 B 站原始 AI 字幕的传统「字幕库」类网站，本站线上库由站长融合本地 <strong>Qwen3-ASR 语音识别</strong>与 <strong>B 站官方 AI 字幕</strong>精修而成（合并碎裂断句、消除大量错别字与 BGM 幻觉，并补全早期及缺失官方字幕的场次），现阶段与 B 站原始 AI 字幕已有较大差异，识别精度与完整度明显更优。<br />
+            <strong>字幕精度与完整度更高：</strong>不同于直接抓取 B 站原始 AI 字幕的传统「字幕库」类网站，本站线上全库 3,980+ 有效分P（568 万余条精修台词）均已完成 <strong>Qwen3-ASR v2 语音识别</strong>与 <strong>B 站官方 AI 字幕</strong>深度融合精修（合并碎裂断句、消除大量错别字与 BGM 幻觉，并补全早期及缺失官方字幕的场次），识别精度、断句完整度与专有名词准确率显著优于 B 站原始 AI 字幕。<br />
             <strong>检索速度与功能更强：</strong>底层基于 <strong>SQLite FTS5</strong> 全文检索与字符级切分，由服务端直接完成索引查询，区别于以往字幕库使用大量 JSON 或依靠前端下载 SRT 再做本地筛选的模式，大大提高了检索速度，也不再对客户端的性能有所要求；支持<strong>声纹发言人筛选</strong>、单字/短语及<strong>空格分隔多词同时命中</strong>，勾选「同音/别称模糊扩展」后，搜索梗词或昵称会自动联查常见同音字与别名（如搜「小海诺」同步命中「小海螺」），需要严格匹配字面时取消勾选即可。
           </div>
         </details>
@@ -396,13 +396,29 @@
           <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
           <div class="changelog-body">
             <div class="changelog-meta">
+              <time class="changelog-date">2026-12-20</time>
+              <span class="announcement-tag tag-teal">全库完工</span>
+            </div>
+            <h4 class="changelog-title">全库 Qwen3 + 官方字幕融合与声纹补标全部完成</h4>
+            <ul class="changelog-points">
+              <li>覆盖 2020–2026 近 6 年全部可抓取回放（<strong>3,487</strong> 个融合分P + <strong>484</strong> 个纯 Qwen3 v2 补录分P，合计 <strong>568 万+</strong> 条精修台词）均已完成 Qwen3-ASR v2 升级与 <strong>100% 声纹发言人标注</strong>。</li>
+              <li>合并了 B 站原始 AI 字幕的大量碎裂裁切（总条数从 700 万+ 精简提纯至 568 万+），单句上下文更完整，专有名词与团播发言人定位更准确，并消除绝大部分 BGM / 外语乱码。</li>
+              <li>后续新入库回放将持续默认自动执行 Qwen3 + 官方字幕融合与声纹标注。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
               <time class="changelog-date">2026-12-17 ~ 19</time>
               <span class="announcement-tag tag-change">核心升级</span>
             </div>
             <h4 class="changelog-title">Qwen3 + 官方字幕融合上线</h4>
             <ul class="changelog-points">
               <li>不再只依赖 B 站原始 AI 字幕，将本地 <strong>Qwen3-ASR</strong> 识别结果与 <strong>B 站官方 AI 字幕</strong>互补融合：合并了大量碎裂断句，减少常见错别字和 BGM / 外语乱码，同时保留官方字幕中的真实中文演唱段与漏句。</li>
-              <li>新入库回放已默认自动融合，历史回放正在陆续完成融合维护；搜索结果卡片标注 <strong>「源：Qwen3 + 官方融合」</strong>，方便区分字幕来源。</li>
+              <li>搜索结果卡片标注 <strong>「源：Qwen3 + 官方融合」</strong>，方便区分字幕来源。</li>
             </ul>
           </div>
         </article>
