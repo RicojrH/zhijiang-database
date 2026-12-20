@@ -287,6 +287,37 @@
       border: 1px solid #93c5fd;
       font-weight: 700;
     }
+    .vp-member-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .vp-member-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      font-size: 12.5px;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+    }
+    .vp-member-pill input {
+      width: auto;
+      margin: 0;
+      cursor: pointer;
+    }
+    .vp-member-pill:has(input:checked) {
+      background: #ecfdf5;
+      border-color: #059669;
+      color: #065f46;
+      font-weight: 600;
+      box-shadow: 0 0 0 1px rgba(5, 150, 105, 0.25);
+    }
   </style>
 </head>
 <body>
@@ -870,16 +901,16 @@
       <div id="asrLog" class="log-box" style="max-height:240px;">暂无由本后台启动的 GPU 任务日志（若你在外部命令行启动了重录或融合，上方双进度条仍会实时同步数据库进度）。</div>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="vpConsolePanel">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
         <div>
           <h3 style="margin:0;">6. 声纹发言人标注控制台（CAM++ + WeSpeaker 跨时期融合）</h3>
-          <span style="font-size:12px;color:var(--muted);">为多人场与影厅/观影反应回逐行标注实际发言人（嘉然/贝拉/乃琳/向晚/心宜/思诺/双人重叠/其他原声），支持断点续跑。</span>
+          <span style="font-size:12px;color:var(--muted);">为多人场与影厅/观影反应回逐行标注实际发言人（嘉然/贝拉/乃琳/向晚/心宜/思诺/双人重叠/其他原声），支持断点续跑与单场限定候选人重跑。</span>
         </div>
         <button class="btn sec" style="padding:5px 12px;font-size:12.5px;" onclick="pollVpStatus()">刷新声纹进度</button>
       </div>
       <div id="vpProgressBox" style="font-size:13px;margin-bottom:10px;padding:10px 12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">正在读取声纹标注进度...</div>
-      <div class="filters-row" style="margin-top:0;margin-bottom:10px;">
+      <div class="filters-row" style="margin-top:0;margin-bottom:8px;">
         <label>标注范围：
           <select id="vpScope">
             <option value="multi_and_watch" selected>多人场 + 影厅/观影/电台反应回（推荐）</option>
@@ -915,6 +946,19 @@
         </label>
         <button class="btn" onclick="startVpJob()">启动声纹标注（断点续跑）</button>
         <button class="btn sec" style="color:#dc2626;border-color:#fca5a5;" onclick="stopVpJob()">安全停止声纹任务</button>
+      </div>
+      <div class="filters-row" style="margin-top:0;margin-bottom:10px;padding:8px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
+        <span style="font-size:12.5px;font-weight:600;color:var(--text);">限定本场出场发言人（填 BV 号后生效）：</span>
+        <div class="vp-member-group" id="vpConsoleCandidates">
+          <label class="vp-member-pill"><input type="checkbox" value="嘉然" /> 嘉然</label>
+          <label class="vp-member-pill"><input type="checkbox" value="贝拉" /> 贝拉</label>
+          <label class="vp-member-pill"><input type="checkbox" value="乃琳" /> 乃琳</label>
+          <label class="vp-member-pill"><input type="checkbox" value="向晚" /> 向晚</label>
+          <label class="vp-member-pill"><input type="checkbox" value="心宜" /> 心宜</label>
+          <label class="vp-member-pill"><input type="checkbox" value="思诺" /> 思诺</label>
+        </div>
+        <button class="link-btn" onclick="setVpCandidateChecks('#vpConsoleCandidates', [])">清空（自动推断）</button>
+        <span style="font-size:12px;color:var(--muted);">勾选后仅在所选成员中判别声纹，并写入该场次记忆名单供后续复用。</span>
       </div>
       <div id="vpLog" class="log-box" style="max-height:220px;">暂无声纹标注日志。</div>
     </div>
@@ -1121,6 +1165,59 @@
     <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;">
       <button class="btn sec" onclick="closeReplaceModal()">取消</button>
       <button class="btn orange" id="repModalSubmitBtn" onclick="confirmReplaceSource()">确认隐藏旧场次并换源</button>
+    </div>
+  </div>
+</div>
+
+<div id="vpRerunModal" class="modal-mask hidden" onclick="if(event.target===this) closeVpRerunModal()">
+  <div class="modal-card">
+    <h3 style="color:#065f46;">选定本场发言人并重跑声纹</h3>
+    <div id="vpRerunInfo" style="font-size:13px;color:var(--text);line-height:1.6;padding:10px 12px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;"></div>
+    <input type="hidden" id="vpRerunBvid" />
+    <input type="hidden" id="vpRerunPage" />
+    <div class="modal-field">
+      <label style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span>勾选本场实际出场发言人（声纹模型将仅在所选成员中判别）</span>
+        <span style="display:inline-flex;gap:8px;font-weight:400;">
+          <button type="button" class="link-btn" onclick="setVpCandidateChecks('#vpRerunCandidates', ['嘉然','贝拉','乃琳'])">A-SOUL三人</button>
+          <button type="button" class="link-btn" onclick="setVpCandidateChecks('#vpRerunCandidates', ['嘉然','贝拉','乃琳','向晚'])">四人</button>
+          <button type="button" class="link-btn" onclick="setVpCandidateChecks('#vpRerunCandidates', ['心宜','思诺'])">小心思</button>
+          <button type="button" class="link-btn" onclick="setVpCandidateChecks('#vpRerunCandidates', [])">全清</button>
+        </span>
+      </label>
+      <div class="vp-member-group" id="vpRerunCandidates" style="margin-top:6px;">
+        <label class="vp-member-pill"><input type="checkbox" value="嘉然" /> 嘉然</label>
+        <label class="vp-member-pill"><input type="checkbox" value="贝拉" /> 贝拉</label>
+        <label class="vp-member-pill"><input type="checkbox" value="乃琳" /> 乃琳</label>
+        <label class="vp-member-pill"><input type="checkbox" value="向晚" /> 向晚</label>
+        <label class="vp-member-pill"><input type="checkbox" value="心宜" /> 心宜</label>
+        <label class="vp-member-pill"><input type="checkbox" value="思诺" /> 思诺</label>
+      </div>
+      <div id="vpRerunHint" style="margin-top:6px;font-size:12px;color:var(--muted);line-height:1.5;">
+        勾选后会写入该场次的声纹候选记忆名单并强制重跑；若全不勾选则按默认自动推断。
+      </div>
+    </div>
+    <div class="modal-field" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+      <div>
+        <label>重跑范围</label>
+        <select id="vpRerunScope">
+          <option value="part" selected>仅重跑当前分 P</option>
+          <option value="all">重跑该 BV 全部分 P</option>
+        </select>
+      </div>
+      <div>
+        <label>推理设备</label>
+        <select id="vpRerunDevice">
+          <option value="auto" selected>自动优先 CUDA GPU</option>
+          <option value="cpu">纯 CPU 模式（GPU 跑 ASR 时推荐）</option>
+          <option value="cuda">强制 CUDA GPU</option>
+        </select>
+      </div>
+    </div>
+    <div id="vpRerunMsg" style="margin-top:10px;font-size:12.5px;min-height:18px;"></div>
+    <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn sec" onclick="closeVpRerunModal()">取消</button>
+      <button class="btn" style="background:#059669;" id="vpRerunSubmitBtn" onclick="submitVpRerunModal()">确认重跑声纹</button>
     </div>
   </div>
 </div>
@@ -1353,6 +1450,10 @@ async function runSearch(page, options = {}) {
       id: it.id,
       bvid: it.bvid,
       page: it.page,
+      up_name: it.up_name,
+      pub_date: it.pub_date,
+      scene_type: it.scene_type,
+      title: it.title,
       content: it.content,
       start_sec: it.start_sec,
       end_sec: it.end_sec,
@@ -1409,6 +1510,7 @@ async function runSearch(page, options = {}) {
           <button class="link-btn" onclick="openSubtitleEdit(${it.id})">编辑字幕</button>
           <button class="link-btn" onclick="toggleContext(${it.id}, '${esc(it.bvid)}', ${it.page}, ${it.start_sec})">查看前后上下文</button>
           <button class="link-btn" onclick="viewSessionFromSearch('${esc(it.bvid)}')">查本场</button>
+          <button class="link-btn" style="color:#059669;" onclick="openVpRerunModalFromSub(${it.id})">重跑声纹</button>
           <button class="link-btn" id="sub-copy-${it.id}" onclick="copyText(subtitleCache.get(${it.id})?.jump_url || '${esc(it.jump_url)}', this)">复制空降链接</button>
           <a class="link-btn" id="sub-jump-${it.id}" href="${esc(it.jump_url)}" target="_blank" rel="noopener noreferrer" title="若播放器被历史进度覆盖，打开后按 F5 或手动拖至 ${esc(it.start_hms)}">打开 B 站 (${esc(it.start_hms)}) ↗</a>
         </div>
@@ -1803,6 +1905,10 @@ async function loadVideos(page) {
         statusExtra += `<br><span style="font-size:11px;color:var(--ok);font-weight:600;">替代源 ← ${esc(oldList)}</span>`;
       }
     }
+    const vpCands = Array.isArray(v.voiceprint_candidates) ? v.voiceprint_candidates.filter(Boolean) : [];
+    if (vpCands.length) {
+      statusExtra += `<br><span style="font-size:11px;color:#059669;font-weight:600;" title="本场已记忆的声纹候选成员">声纹名单：${esc(vpCands.join('+'))}</span>`;
+    }
     const replaceActionBtn = (repBy && repBy.bvid)
       ? `<button class="link-btn" style="color:var(--ok);" onclick="restoreReplacedVideo('${esc(v.bvid)}', ${v.page})">恢复原场次</button>`
       : `<button class="link-btn" style="color:#d97706;" onclick="openReplaceModal(${idx})">换源</button>`;
@@ -1822,6 +1928,7 @@ async function loadVideos(page) {
         <td style="white-space:nowrap;">
           <button class="link-btn" onclick="searchByBvid('${esc(v.bvid)}')">搜本场</button>
           <button class="link-btn" onclick="openSpeakerModal(${idx})">改发言人</button>
+          <button class="link-btn" style="color:#059669;" onclick="openVpRerunModal(${idx})">重跑声纹</button>
           ${replaceActionBtn}
           <button class="link-btn danger" onclick="openDeleteVideoModal(${idx})">删除</button>
         </td>
@@ -3649,11 +3756,145 @@ async function pollVpStatus() {
   }
 }
 
+const VP_ALL_MEMBERS = ['嘉然', '贝拉', '乃琳', '向晚', '心宜', '思诺'];
+
+function getVpCandidateChecks(selector) {
+  return Array.from(document.querySelectorAll(`${selector} input[type="checkbox"]:checked`))
+    .map(el => el.value)
+    .filter(Boolean);
+}
+
+function setVpCandidateChecks(selector, members) {
+  const chosen = new Set((members || []).map(x => String(x || '').trim()).filter(Boolean));
+  document.querySelectorAll(`${selector} input[type="checkbox"]`).forEach(el => {
+    el.checked = chosen.has(el.value);
+  });
+}
+
+function openVpRerunModalData(meta) {
+  if (!meta || !meta.bvid) return;
+  const bvid = String(meta.bvid).trim();
+  const page = Math.max(1, parseInt(String(meta.page || 1), 10) || 1);
+  const upName = String(meta.up_name || '');
+  const title = String(meta.title || '');
+  const pubDate = String(meta.pub_date || '');
+  const sceneType = String(meta.scene_type || '');
+  const savedCands = Array.isArray(meta.voiceprint_candidates)
+    ? meta.voiceprint_candidates.filter(m => VP_ALL_MEMBERS.includes(m))
+    : [];
+
+  document.getElementById('vpRerunBvid').value = bvid;
+  document.getElementById('vpRerunPage').value = String(page);
+  document.getElementById('vpRerunScope').value = 'part';
+  document.getElementById('vpRerunDevice').value = document.getElementById('vpDevice')?.value || 'auto';
+  document.getElementById('vpRerunInfo').innerHTML =
+    `<b>${esc(upName || '未知直播间')}</b>${pubDate ? ' · ' + esc(pubDate) : ''} · <b>${esc(bvid)} P${page}</b>` +
+    (sceneType ? ` · 场景 <b>${esc(sceneType)}</b>` : '') +
+    (title ? `<br>${esc(title)}` : '');
+
+  let preselect = [];
+  if (savedCands.length) {
+    preselect = savedCands;
+    document.getElementById('vpRerunHint').textContent =
+      `已加载本场已记忆名单（${savedCands.join('+')}）；调整勾选后点击确认将覆盖并强制重跑。`;
+  } else {
+    if (VP_ALL_MEMBERS.includes(upName)) preselect.push(upName);
+    for (const m of VP_ALL_MEMBERS) {
+      if (!preselect.includes(m) && title.includes(m)) preselect.push(m);
+    }
+    document.getElementById('vpRerunHint').textContent =
+      '请勾选本场实际出场发言人（如双播勾选两人）；勾选后会记住该名单并强制重跑声纹。';
+  }
+  setVpCandidateChecks('#vpRerunCandidates', preselect);
+  document.getElementById('vpRerunMsg').textContent = '';
+  document.getElementById('vpRerunModal').classList.remove('hidden');
+}
+
+function openVpRerunModal(idx) {
+  const v = videosPageItems[idx];
+  if (!v) return;
+  openVpRerunModalData(v);
+}
+
+function openVpRerunModalFromSub(subId) {
+  const cached = subtitleCache.get(subId);
+  if (!cached) return;
+  openVpRerunModalData(cached);
+}
+
+function closeVpRerunModal() {
+  document.getElementById('vpRerunModal').classList.add('hidden');
+}
+
+async function submitVpRerunModal() {
+  const bvid = (document.getElementById('vpRerunBvid').value || '').trim();
+  const page = Math.max(1, parseInt(document.getElementById('vpRerunPage').value || '1', 10) || 1);
+  const rerunScope = document.getElementById('vpRerunScope').value || 'part';
+  const device = document.getElementById('vpRerunDevice').value || 'auto';
+  const selected = getVpCandidateChecks('#vpRerunCandidates');
+  const msgEl = document.getElementById('vpRerunMsg');
+  const btn = document.getElementById('vpRerunSubmitBtn');
+  if (!bvid) return;
+
+  btn.disabled = true;
+  msgEl.style.color = 'var(--muted)';
+  msgEl.textContent = '正在启动单场声纹重跑任务...';
+  try {
+    const reqBody = {
+      scope: 'all',
+      device,
+      batch_size: parseInt(document.getElementById('vpBatch')?.value || '128', 10) || 128,
+      processes: 1,
+      threads: 4,
+      bvid,
+      page: rerunScope === 'part' ? page : null,
+      candidates: selected.length ? selected.join(',') : null,
+      force: true,
+      limit: 0
+    };
+    const r = await fetch('/api/v1/admin/voiceprint/start', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(reqBody)
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      msgEl.style.color = '#dc2626';
+      msgEl.textContent = '❌ ' + (data.detail || '启动声纹重跑失败');
+      return;
+    }
+    // 同步控制台表单并跳转查看实时日志
+    if (document.getElementById('vpBvid')) document.getElementById('vpBvid').value = bvid;
+    if (document.getElementById('vpPage')) document.getElementById('vpPage').value = rerunScope === 'part' ? String(page) : '';
+    if (document.getElementById('vpForce')) document.getElementById('vpForce').checked = true;
+    if (document.getElementById('vpDevice')) document.getElementById('vpDevice').value = device;
+    setVpCandidateChecks('#vpConsoleCandidates', selected);
+
+    closeVpRerunModal();
+    switchTab('cloud');
+    const panel = document.getElementById('vpConsolePanel');
+    if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    pollVpStatus();
+    if (vpTimer) clearInterval(vpTimer);
+    vpTimer = setInterval(pollVpStatus, 3000);
+  } catch (err) {
+    msgEl.style.color = '#dc2626';
+    msgEl.textContent = '❌ 请求失败：' + (err && err.message ? err.message : String(err));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function startVpJob() {
   const bvid = (document.getElementById('vpBvid').value || '').trim() || null;
   const pageRaw = (document.getElementById('vpPage').value || '').trim();
   const page = pageRaw ? parseInt(pageRaw, 10) : null;
   const force = !!document.getElementById('vpForce').checked;
+  const selectedCands = getVpCandidateChecks('#vpConsoleCandidates');
+  if (selectedCands.length && !bvid) {
+    alert('限定出场发言人仅对指定场次生效，请先填写「限定 BV 号」。');
+    return;
+  }
   const body = {
     scope: document.getElementById('vpScope').value || 'multi_and_watch',
     device: document.getElementById('vpDevice').value || 'auto',
@@ -3662,6 +3903,7 @@ async function startVpJob() {
     threads: 4,
     bvid,
     page: (page && page > 0) ? page : null,
+    candidates: selectedCands.length ? selectedCands.join(',') : null,
     force,
     limit: 0
   };

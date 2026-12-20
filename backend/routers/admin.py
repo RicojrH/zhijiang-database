@@ -222,7 +222,7 @@ class VoiceprintStartRequest(BaseModel):
     threads: int = Field(default=4, ge=1, le=8)
     bvid: Optional[str] = None
     page: Optional[int] = Field(default=None, ge=1, le=500)
-    candidates: Optional[str] = None
+    candidates: Optional[str | List[str]] = None
     force: bool = False
     limit: int = Field(default=0, ge=0, le=5000)
 
@@ -2009,17 +2009,27 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
 
     @router.post("/voiceprint/start", summary="启动本地批量声纹发言人标注（支持断点续跑）")
     def api_voiceprint_start(body: VoiceprintStartRequest) -> Dict[str, Any]:
-        cand_str = (body.candidates or "").strip()
-        if cand_str:
+        parsed_cands: List[str] = []
+        raw_cands = body.candidates
+        has_cands = bool(raw_cands) if isinstance(raw_cands, list) else bool((raw_cands or "").strip())
+        cand_str = ""
+        if has_cands:
             from zhijiang_corpus.voiceprint import parse_voiceprint_candidates
 
             try:
-                parsed_cands = parse_voiceprint_candidates(cand_str, strict=True)
+                parsed_cands = parse_voiceprint_candidates(raw_cands, strict=True)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             if parsed_cands and not (body.bvid and body.bvid.strip()):
                 raise HTTPException(status_code=400, detail="手动指定候选成员时必须同时指定 bvid")
             cand_str = ",".join(parsed_cands)
+
+        scope_label = body.scope
+        if body.bvid and body.bvid.strip():
+            bvid_disp = body.bvid.strip()
+            if body.page is not None:
+                bvid_disp = f"{bvid_disp} P{body.page}"
+            scope_label = f"{bvid_disp} · {'+'.join(parsed_cands)}" if parsed_cands else bvid_disp
 
         with vp_lock:
             alive = [p for p in vp_procs if p.poll() is None]
@@ -2027,7 +2037,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                 raise HTTPException(status_code=409, detail="当前已有声纹标注任务正在运行")
             vp_procs.clear()
             vp_state["running"] = True
-            vp_state["scope"] = body.scope
+            vp_state["scope"] = scope_label
             vp_state["logs"] = []
             vp_state["started_at"] = time.time()
 
@@ -2055,7 +2065,8 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                 _vp_log(
                     f"启动声纹发言人标注：scope={body.scope}，device={body.device}，"
                     f"batch_size={body.batch_size}，并行进程={n_procs}，每进程并发拉流={prefetch_per_proc}，"
-                    f"bvid={body.bvid or '全部'}，page={body.page or '全部'}，force={body.force}"
+                    f"bvid={body.bvid or '全部'}，page={body.page or '全部'}，"
+                    f"候选成员={','.join(parsed_cands) if parsed_cands else '自动推断'}，force={body.force}"
                 )
                 local_procs: List[subprocess.Popen] = []
                 for idx in range(n_procs):
@@ -2141,7 +2152,12 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
                     vp_state["last_finished_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
 
         threading.Thread(target=_spawn_vp, daemon=True).start()
-        return {"started": True, "scope": body.scope, "processes": n_procs}
+        return {
+            "started": True,
+            "scope": scope_label,
+            "processes": n_procs,
+            "candidates": parsed_cands,
+        }
 
     @router.post("/voiceprint/stop", summary="安全停止声纹发言人标注进程树")
     def api_voiceprint_stop() -> Dict[str, Any]:

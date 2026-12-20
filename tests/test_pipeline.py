@@ -2835,6 +2835,37 @@ def test_voiceprint_explicit_and_saved_candidates(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         run_voiceprint_batch(db, cfg, candidates=["贝拉", "乃琳"])
 
+    # list_videos 应透出已记忆的 voiceprint_candidates 与 voiceprint_status，供运维台弹窗预选
+    vids = SearchService(db).list_videos(q="BV1VPCAND0001")
+    assert vids["total"] == 1
+    assert vids["items"][0]["voiceprint_candidates"] == ["贝拉", "乃琳"]
+    assert "voiceprint_status" in vids["items"][0]
+
+    # /debug 与 /api/v1/admin/voiceprint/start 参数校验
+    from fastapi.testclient import TestClient
+
+    from backend.app import create_app
+
+    app = create_app(db_path=db_path, enable_admin=True)
+    client = TestClient(app)
+    resp_html = client.get("/debug")
+    assert resp_html.status_code == 200
+    assert 'id="vpRerunModal"' in resp_html.text
+    assert 'id="vpConsoleCandidates"' in resp_html.text
+    assert "openVpRerunModal(" in resp_html.text
+
+    # 传 candidates 但未传 bvid 应返回 400
+    r_bad = client.post(
+        "/api/v1/admin/voiceprint/start",
+        json={"scope": "all", "candidates": ["嘉然", "乃琳"], "force": True},
+    )
+    assert r_bad.status_code == 400
+    r_bad2 = client.post(
+        "/api/v1/admin/voiceprint/start",
+        json={"scope": "all", "bvid": "BV1VPCAND0001", "candidates": "嘉然,不存在成员", "force": True},
+    )
+    assert r_bad2.status_code == 400
+
 
 def test_admin_asr_and_voiceprint_eta_estimation(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient

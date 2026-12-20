@@ -455,7 +455,7 @@ class SearchService:
                 SELECT bvid, page, up_name, title, part_title, pub_date, pub_ts,
                        duration_sec, subtitle_lan, subtitle_status, line_count,
                        scene_type, scene_confidence, scene_locked, is_visible,
-                       created_at, updated_at, extra_meta
+                       voiceprint_status, created_at, updated_at, extra_meta
                   FROM videos
                 {where_sql}
                  {order_sql}
@@ -479,6 +479,12 @@ class SearchService:
             d["replaced_by"] = rep_by if isinstance(rep_by, dict) and rep_by.get("bvid") else None
             replaces = meta.get("replaces")
             d["replaces"] = replaces if isinstance(replaces, list) and replaces else []
+            vp_cands = meta.get("voiceprint_candidates")
+            d["voiceprint_candidates"] = (
+                [str(x) for x in vp_cands if str(x).strip()]
+                if isinstance(vp_cands, list) and vp_cands
+                else []
+            )
             out_items.append(d)
         return {
             "total": total,
