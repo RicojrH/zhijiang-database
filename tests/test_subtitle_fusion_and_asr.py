@@ -1345,6 +1345,105 @@ def test_refuse_existing_fused_part_fetches_fresh_official_and_preserves_speaker
     assert all(r["speaker_name"] == "嘉然" for r in rows)
 
 
+def test_member_slogans_not_dropped_by_context_echo_and_hotwords_present():
+    from zhijiang_corpus.asr_backfill import build_qwen3_member_context
+
+    ctx_xinyi = build_qwen3_member_context("心宜", "【2D】杂谈", pub_date="2026-12-20", scene_type="solo")
+    ctx_sinuo = build_qwen3_member_context("思诺", "【2D】歌回", pub_date="2026-12-20", scene_type="solo")
+    for kw in ("心旷神宜", "心宜不是心仪", "Fiona", "闪耀舞台"):
+        assert kw in ctx_xinyi
+    for kw in ("思诺snow", "Gladys", "让风传递", "让海听见", "闪耀舞台"):
+        assert kw in ctx_sinuo
+
+    slogans = [
+        ("心宜", "全宇宙的心球仪们，大家早上好，中午好，晚上好，关注心宜，心旷神宜！"),
+        ("心宜", "关注心宜，心旷神宜，我是来自枝江娱乐的心宜 Fiona。"),
+        ("心宜", "请关注心宜不是心仪的直播间哦！"),
+        ("思诺", "Hello，大家晚上好，让风传递我的思念，让海听见我的声音。"),
+        ("思诺", "我是来自枝江娱乐的思诺 Gladys，大家晚上好呀。"),
+        ("思诺", "请关注思诺snow，谢谢大家！"),
+        ("嘉然", "大家好，这里是 A-SOUL 的嘉然 Diana，关注嘉然，顿顿解馋！"),
+        ("贝拉", "大家好，我是贝拉kira，欢迎贝极星们！"),
+        ("乃琳", "大家晚上好，我是乃琳 Eileen，冬瓜西瓜哈密瓜，关注乃琳多谢啦！"),
+        ("向晚", "大家好，我是向晚大魔王 Ava，顶碗人们晚上好！"),
+    ]
+    for up, text in slogans:
+        solo_ctx = build_qwen3_member_context(up, "单播", pub_date="2026-12-20", scene_type="solo")
+        grp_ctx = build_qwen3_member_context(up, "团播", pub_date="2026-12-20", scene_type="group")
+        assert _is_qwen3_context_echo(text, solo_ctx) is False
+        assert _is_qwen3_context_echo(text, grp_ctx) is False
+
+    assert _is_qwen3_context_echo("小心思、嘉心糖、顶碗人、", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is True
+    assert _is_qwen3_context_echo("贝极星、奶淇琳、小海诺、", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is True
+    assert _is_qwen3_context_echo("拉、乃琳、向晚、心宜、", DEFAULT_ZHIJIANG_QWEN3_CONTEXT) is True
+
+
+def test_slogan_and_official_id_domain_corrections():
+    from zhijiang_corpus.normalizer import apply_domain_corrections
+
+    assert (
+        apply_domain_corrections("关注心宜，心旷神怡。", up_name="心宜", pub_date="2026-12-09")
+        == "关注心宜，心旷神宜。"
+    )
+    assert (
+        apply_domain_corrections(
+            "关注心宜星光声音，我是来自正娱乐的心宜feel呢。", up_name="心宜", pub_date="2026-08-23"
+        )
+        == "关注心宜，心旷神宜，我是来自枝江娱乐的心宜 Fiona。"
+    )
+    assert (
+        apply_domain_corrections("请关注心宜不是心宜直播间哦。", up_name="心宜", pub_date="2026-12-12")
+        == "请关注心宜不是心仪直播间哦。"
+    )
+    # 正常歌词/成语中的 心旷神怡 不误改
+    assert (
+        apply_domain_corrections("我站在草原望北京，青青山岗心旷神怡，", up_name="思诺", pub_date="2026-04-10")
+        == "我站在草原望北京，青青山岗心旷神怡，"
+    )
+    assert (
+        apply_domain_corrections(
+            "暖风传递我的思念，让海听见我的声音。", up_name="思诺", pub_date="2026-12-08"
+        )
+        == "让风传递我的思念，让海听见我的声音。"
+    )
+    assert (
+        apply_domain_corrections(
+            "我是来自浙江娱乐的思诺格拉迪斯，欢迎关注思诺思诺。", up_name="思诺", pub_date="2026-12-01"
+        )
+        == "我是来自枝江娱乐的思诺Gladys，欢迎关注思诺snow。"
+    )
+    assert (
+        apply_domain_corrections(
+            "这里是A-SOUL的嘉然达娜，关注嘉然都能解馋，谢谢。", up_name="嘉然", pub_date="2026-12-12"
+        )
+        == "这里是A-SOUL的嘉然戴安娜，关注嘉然顿顿解馋，谢谢。"
+    )
+    assert (
+        apply_domain_corrections("搜索贝拉K拉进入主页", up_name="贝拉", pub_date="2026-12-04")
+        == "搜索贝拉kira进入主页"
+    )
+    assert (
+        apply_domain_corrections(
+            "群演中的心球仪们，大家早上好，中午好，晚上好，关注心心光声音，", up_name="心宜", pub_date="2026-12-12"
+        )
+        == "全宇宙的心球仪们，大家早上好，中午好，晚上好，关注心宜，心旷神宜，"
+    )
+    assert (
+        apply_domain_corrections(
+            "我是来自枝江娱乐的思诺，各位老师大家晚上好呀。", up_name="思诺", pub_date="2026-12-20"
+        )
+        == "我是来自枝江娱乐的思诺，Gladys大家晚上好呀。"
+    )
+    # 乃琳仅修复 Eileen，保留粤语口音东嘎西嘎/多贼啦
+    assert (
+        apply_domain_corrections(
+            "我是乃琳艾琳哦，东嘎西嘎哈米嘎，关注乃琳多贼啦！", up_name="乃琳", pub_date="2026-12-11"
+        )
+        == "我是乃琳 Eileen哦，东嘎西嘎哈米嘎，关注乃琳多贼啦！"
+    )
+
+
+
 
 
 
