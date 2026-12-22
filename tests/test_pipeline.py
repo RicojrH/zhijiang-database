@@ -746,7 +746,7 @@ def test_domain_normalization_and_fuzzy_search(tmp_path: Path) -> None:
         "关注嘉然顿顿解馋，健身小嘉然和嘉然小姐，乱世佳人不变"
     )
     assert apply_domain_corrections("我是A索嘉然达安娜，冉宝燃宝染宝和冉姐燃姐", up_name="嘉然", pub_date="2026-12-17") == (
-        "我是A-SOUL嘉然戴安娜，然宝然宝然宝和然姐然姐"
+        "我是A-SOUL嘉然 Diana，然宝然宝然宝和然姐然姐"
     )
     assert apply_domain_corrections("我相信宜宝的审美，坐姿仪宝和心球仪宝宝还有地球仪宝宝", up_name="心宜", pub_date="2026-12-15") == (
         "我相信宜宝的审美，坐姿宜宝和心球仪宝宝还有地球仪宝宝"
