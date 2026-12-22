@@ -17,6 +17,19 @@ ENV_FILE_PATH = PROJECT_ROOT / ".env"
 
 VALID_SCENE_TYPES = ("unknown", "solo", "duo", "group", "special")
 
+FEEDBACK_REASON_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("typo", "错别字 / 识别乱码"),
+    ("wrong_speaker", "发言人标错"),
+    ("wrong_scene", "场次标签错误"),
+    ("timeline", "时间轴不同步"),
+    ("wrong_video", "对应回放 / 分P错误"),
+    ("missing_text", "漏词 / 缺失片段"),
+    ("other", "其他"),
+)
+FEEDBACK_REASONS: tuple[str, ...] = tuple(key for key, _ in FEEDBACK_REASON_OPTIONS)
+FEEDBACK_REASON_SET = frozenset(FEEDBACK_REASONS)
+FEEDBACK_REASON_LABELS: Dict[str, str] = dict(FEEDBACK_REASON_OPTIONS)
+
 # 启动时自动加载项目根目录 .env（如存在）
 load_dotenv(ENV_FILE_PATH, override=False)
 

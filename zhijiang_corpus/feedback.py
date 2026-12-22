@@ -22,17 +22,15 @@ from typing import Any, Deque, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import Request
 
-from .config import PROJECT_ROOT
+from .config import (
+    FEEDBACK_REASON_LABELS,
+    FEEDBACK_REASON_OPTIONS,
+    FEEDBACK_REASON_SET,
+    FEEDBACK_REASONS,
+    PROJECT_ROOT,
+)
 from .db import CorpusDB, ensure_subtitle_feedback_schema
 
-FEEDBACK_REASONS: Tuple[str, ...] = (
-    "typo",
-    "timeline",
-    "wrong_video",
-    "missing_text",
-    "other",
-)
-FEEDBACK_REASON_SET = frozenset(FEEDBACK_REASONS)
 FEEDBACK_STATUSES = (0, 1, 2)
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -525,6 +523,7 @@ class FeedbackService:
         *,
         status: Optional[int] = None,
         is_accurate: Optional[int] = None,
+        reason: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
     ) -> Dict[str, Any]:
@@ -536,6 +535,13 @@ class FeedbackService:
         if is_accurate is not None:
             clauses.append("f.is_accurate = ?")
             params.append(int(is_accurate))
+        if reason is not None:
+            cleaned_reason = str(reason).strip().lower()
+            if cleaned_reason:
+                if cleaned_reason not in FEEDBACK_REASON_SET:
+                    raise ValueError("reason 不在预设白名单内")
+                clauses.append("f.reason = ?")
+                params.append(cleaned_reason)
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
         with self.db.session() as conn:

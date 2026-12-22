@@ -132,7 +132,10 @@ CREATE TABLE IF NOT EXISTS subtitle_feedback (
     search_query     TEXT    NOT NULL DEFAULT '',
     is_accurate      INTEGER NOT NULL DEFAULT 0 CHECK (is_accurate IN (0, 1)),
     reason           TEXT             CHECK (
-        reason IS NULL OR reason IN ('typo', 'timeline', 'wrong_video', 'missing_text', 'other')
+        reason IS NULL OR reason IN (
+            'typo', 'wrong_speaker', 'wrong_scene',
+            'timeline', 'wrong_video', 'missing_text', 'other'
+        )
     ),
     client_ip        TEXT    NOT NULL,
     status           INTEGER NOT NULL DEFAULT 0 CHECK (status IN (0, 1, 2)),

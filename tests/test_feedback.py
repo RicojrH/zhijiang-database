@@ -867,3 +867,168 @@ def test_admin_locate_subtitle_in_session_and_hotspot_ui_wiring(
     assert "feedback-located-card" in html
     assert "row.appendChild(td);" in html
 
+
+def test_new_feedback_reasons_migration_and_admin_reason_filter(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_file, subtitle_id = _seed_db(tmp_path)
+    config_path = tmp_path / "feedback.json"
+    _write_config(config_path, enabled=True)
+    _configure(monkeypatch, config_path)
+
+    # 模拟旧库：存在旧版 5 项 reason CHECK 约束 + 一条历史反馈记录
+    with CorpusDB(db_file).session() as conn:
+        sub = conn.execute(
+            "SELECT bvid, page, pub_date, start_sec, end_sec, up_name, content FROM subtitles WHERE id = ?",
+            (subtitle_id,),
+        ).fetchone()
+        assert sub is not None
+        conn.execute("DROP TABLE subtitle_feedback")
+        conn.execute(
+            """
+            CREATE TABLE subtitle_feedback (
+                id               INTEGER PRIMARY KEY AUTOINCREMENT,
+                subtitle_id      INTEGER NOT NULL,
+                search_query     TEXT    NOT NULL DEFAULT '',
+                is_accurate      INTEGER NOT NULL DEFAULT 0 CHECK (is_accurate IN (0, 1)),
+                reason           TEXT             CHECK (
+                    reason IS NULL OR reason IN ('typo', 'timeline', 'wrong_video', 'missing_text', 'other')
+                ),
+                client_ip        TEXT    NOT NULL,
+                status           INTEGER NOT NULL DEFAULT 0 CHECK (status IN (0, 1, 2)),
+                bvid             TEXT    NOT NULL DEFAULT '',
+                page             INTEGER NOT NULL DEFAULT 1,
+                pub_date         TEXT    NOT NULL DEFAULT '',
+                start_sec        REAL    NOT NULL DEFAULT 0.0,
+                end_sec          REAL    NOT NULL DEFAULT 0.0,
+                up_name          TEXT    NOT NULL DEFAULT '',
+                subtitle_content TEXT    NOT NULL DEFAULT '',
+                created_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+                updated_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO subtitle_feedback (
+                id, subtitle_id, search_query, is_accurate, reason, client_ip, status,
+                bvid, page, pub_date, start_sec, end_sec, up_name, subtitle_content
+            ) VALUES (42, ?, '历史错词', 0, 'wrong_video', '198.51.100.10', 0,
+                      ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                subtitle_id,
+                sub["bvid"],
+                sub["page"],
+                sub["pub_date"],
+                sub["start_sec"],
+                sub["end_sec"],
+                sub["up_name"],
+                sub["content"],
+            ),
+        )
+
+    # 公网提交新增原因时，应自动无损迁移旧 CHECK 约束并保留历史记录与主键序列
+    public = TestClient(create_app(db_path=db_file, enable_admin=False))
+    speaker_resp = public.post(
+        "/api/v1/feedback/subtitle",
+        json={
+            "subtitle_id": subtitle_id,
+            "search_query": "声纹测试",
+            "is_accurate": 0,
+            "reason": "wrong_speaker",
+        },
+        headers={"User-Agent": _BROWSER_UA, "X-Forwarded-For": "198.51.100.11"},
+    )
+    assert speaker_resp.status_code == 200
+    assert speaker_resp.json()["id"] > 42
+
+    # 通过服务层用另一个 IP 再写入 wrong_scene
+    svc = FeedbackService(CorpusDB(db_file))
+    scene_res = svc.submit(
+        subtitle_id=subtitle_id,
+        search_query="场次测试",
+        is_accurate=0,
+        reason="wrong_scene",
+        client_ip="198.51.100.12",
+    )
+    assert scene_res["duplicate"] is False
+
+    admin = TestClient(create_app(db_path=db_file, enable_admin=True))
+    all_res = admin.get("/api/v1/admin/feedback", params={"status": 0})
+    assert all_res.status_code == 200
+    all_body = all_res.json()
+    assert all_body["total"] == 3
+    reason_map = {item["value"]: item["label"] for item in all_body["reasons"]}
+    assert reason_map["wrong_speaker"] == "发言人标错"
+    assert reason_map["wrong_scene"] == "场次标签错误"
+    assert reason_map["wrong_video"] == "对应回放 / 分P错误"
+
+    # 按错误类型筛选
+    by_speaker = admin.get("/api/v1/admin/feedback", params={"status": 0, "reason": "wrong_speaker"})
+    assert by_speaker.status_code == 200
+    assert by_speaker.json()["total"] == 1
+    assert by_speaker.json()["items"][0]["reason"] == "wrong_speaker"
+
+    by_scene = admin.get("/api/v1/admin/feedback", params={"status": 0, "reason": "wrong_scene"})
+    assert by_scene.status_code == 200
+    assert by_scene.json()["total"] == 1
+    assert by_scene.json()["items"][0]["reason"] == "wrong_scene"
+
+    # 历史数据保留原 id=42 和旧 key wrong_video
+    by_video = admin.get("/api/v1/admin/feedback", params={"status": 0, "reason": "wrong_video"})
+    assert by_video.status_code == 200
+    assert by_video.json()["total"] == 1
+    assert by_video.json()["items"][0]["id"] == 42
+
+    # 非法 reason 筛选直接拒绝
+    bad_filter = admin.get("/api/v1/admin/feedback", params={"reason": "not_a_reason"})
+    assert bad_filter.status_code == 400
+
+    # 热点聚合正常包含新原因并按预设顺序排列
+    hot = admin.get("/api/v1/admin/feedback/hotspots").json()["items"]
+    assert len(hot) == 1
+    assert hot[0]["reasons"] == ["wrong_speaker", "wrong_scene", "wrong_video"]
+
+    # 前端与管理台文案接线校验
+    script = (PROJECT_ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+    assert '"wrong_speaker"' in script and "发言人标错" in script
+    assert '"wrong_scene"' in script and "场次标签错误" in script
+    assert "对应回放 / 分P错误" in script
+    assert "对应影片 / 集数错误" not in script
+
+    html = (PROJECT_ROOT / "backend" / "debug_console.html").read_text(encoding="utf-8")
+    assert 'id="feedbackReasonFilter"' in html
+    assert "wrong_speaker: '发言人标错'" in html
+    assert "wrong_scene: '场次标签错误'" in html
+    assert "对应回放 / 分P错误" in html
+    assert "对应影片 / 集数错误" not in html
+
+
+def test_cloud_feedback_bridge_forwards_reason_filter(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[str] = []
+
+    class FakeClient:
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(cloud_ops, "_open_ssh_client", lambda *a, **kw: FakeClient())
+
+    def fake_exec(client, cmd, *, timeout=300):
+        commands.append(cmd)
+        return 0, json.dumps({"total": 0, "items": [], "counts": {}}), ""
+
+    monkeypatch.setattr(cloud_ops, "_exec_remote", fake_exec)
+    conf = {"cloud_host": "root@example.test", "cloud_app_dir": "/opt/zhijiang"}
+    cloud_ops.fetch_cloud_feedback_list(
+        conf,
+        status=0,
+        is_accurate=0,
+        reason="wrong_speaker",
+        limit=50,
+        offset=0,
+    )
+    assert "reason='wrong_speaker'" in commands[-1]
+
+

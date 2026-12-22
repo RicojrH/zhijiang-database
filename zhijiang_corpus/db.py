@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-from .config import VALID_SCENE_TYPES
+from .config import FEEDBACK_REASONS, VALID_SCENE_TYPES
 from .tokenizer import tokenize_for_fts
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
@@ -35,8 +35,76 @@ def _normalize_feedback_text(raw: Any) -> str:
     return _FEEDBACK_COMPARE_STRIP_RE.sub("", str(raw or "").lower())
 
 
+def _subtitle_feedback_needs_reason_migration(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'subtitle_feedback'"
+    ).fetchone()
+    if not row or not row["sql"]:
+        return False
+    ddl = str(row["sql"])
+    if "CHECK" not in ddl.upper() or "reason" not in ddl.lower():
+        return False
+    return any(f"'{reason}'" not in ddl for reason in FEEDBACK_REASONS)
+
+
+def _rebuild_subtitle_feedback_for_reasons(conn: sqlite3.Connection) -> None:
+    """无损重建 subtitle_feedback 以放宽 reason CHECK 约束，完整保留存量记录与主键序列."""
+    reason_literals = ", ".join(f"'{reason}'" for reason in FEEDBACK_REASONS)
+    conn.execute("DROP TABLE IF EXISTS subtitle_feedback__new")
+    conn.execute(
+        f"""
+        CREATE TABLE subtitle_feedback__new (
+            id               INTEGER PRIMARY KEY AUTOINCREMENT,
+            subtitle_id      INTEGER NOT NULL,
+            search_query     TEXT    NOT NULL DEFAULT '',
+            is_accurate      INTEGER NOT NULL DEFAULT 0 CHECK (is_accurate IN (0, 1)),
+            reason           TEXT             CHECK (
+                reason IS NULL OR reason IN ({reason_literals})
+            ),
+            client_ip        TEXT    NOT NULL,
+            status           INTEGER NOT NULL DEFAULT 0 CHECK (status IN (0, 1, 2)),
+            bvid             TEXT    NOT NULL DEFAULT '',
+            page             INTEGER NOT NULL DEFAULT 1,
+            pub_date         TEXT    NOT NULL DEFAULT '',
+            start_sec        REAL    NOT NULL DEFAULT 0.0,
+            end_sec          REAL    NOT NULL DEFAULT 0.0,
+            up_name          TEXT    NOT NULL DEFAULT '',
+            subtitle_content TEXT    NOT NULL DEFAULT '',
+            created_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+            updated_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        )
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO subtitle_feedback__new (
+            id, subtitle_id, search_query, is_accurate, reason,
+            client_ip, status,
+            bvid, page, pub_date, start_sec, end_sec, up_name, subtitle_content,
+            created_at, updated_at
+        )
+        SELECT id, subtitle_id, search_query, is_accurate, reason,
+               client_ip, status,
+               bvid, page, pub_date, start_sec, end_sec, up_name, subtitle_content,
+               created_at, updated_at
+          FROM subtitle_feedback
+        """
+    )
+    conn.execute("DROP TABLE subtitle_feedback")
+    conn.execute("ALTER TABLE subtitle_feedback__new RENAME TO subtitle_feedback")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_status ON subtitle_feedback (status, created_at DESC)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_subtitle ON subtitle_feedback (subtitle_id, is_accurate)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_ip_time ON subtitle_feedback (client_ip, created_at DESC)"
+    )
+
+
 def ensure_subtitle_feedback_schema(conn: sqlite3.Connection) -> bool:
-    """无损迁移 subtitle_feedback 快照字段，并对存量仍关联有效字幕的记录自动回填."""
+    """无损迁移 subtitle_feedback 快照字段与 reason 约束，并对存量仍关联有效字幕的记录自动回填."""
     exists = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'subtitle_feedback'"
     ).fetchone()
@@ -65,6 +133,10 @@ def ensure_subtitle_feedback_schema(conn: sqlite3.Connection) -> bool:
                AND EXISTS (SELECT 1 FROM subtitles s WHERE s.id = subtitle_feedback.subtitle_id)
             """
         )
+
+    if _subtitle_feedback_needs_reason_migration(conn):
+        _rebuild_subtitle_feedback_for_reasons(conn)
+
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_subtitle_feedback_bvid_page ON subtitle_feedback (bvid, page)"
     )

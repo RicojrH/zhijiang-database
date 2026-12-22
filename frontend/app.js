@@ -41,8 +41,10 @@
   };
   const FEEDBACK_REASONS = [
     { value: "typo", label: "错别字 / 识别乱码" },
+    { value: "wrong_speaker", label: "发言人标错" },
+    { value: "wrong_scene", label: "场次标签错误" },
     { value: "timeline", label: "时间轴不同步" },
-    { value: "wrong_video", label: "对应影片 / 集数错误" },
+    { value: "wrong_video", label: "对应回放 / 分P错误" },
     { value: "missing_text", label: "漏词 / 缺失片段" },
     { value: "other", label: "其他" }
   ];

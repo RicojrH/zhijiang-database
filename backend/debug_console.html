@@ -987,10 +987,22 @@
             </select>
           </label>
           <label style="font-size:12.5px;">判定：
-            <select id="feedbackAccuracyFilter" onchange="loadFeedbackList(1)" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+            <select id="feedbackAccuracyFilter" onchange="onFeedbackAccuracyFilterChange()" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
               <option value="" selected>全部判定</option>
               <option value="0">仅不准确</option>
               <option value="1">仅准确</option>
+            </select>
+          </label>
+          <label style="font-size:12.5px;">错误类型：
+            <select id="feedbackReasonFilter" onchange="onFeedbackReasonFilterChange()" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12.5px;">
+              <option value="" selected>全部类型</option>
+              <option value="typo">错别字 / 识别乱码</option>
+              <option value="wrong_speaker">发言人标错</option>
+              <option value="wrong_scene">场次标签错误</option>
+              <option value="timeline">时间轴不同步</option>
+              <option value="wrong_video">对应回放 / 分P错误</option>
+              <option value="missing_text">漏词 / 缺失片段</option>
+              <option value="other">其他</option>
             </select>
           </label>
           <button class="btn orange" id="feedbackMasterToggleBtn" style="padding:5px 12px;font-size:12.5px;" onclick="toggleFeedbackFeature()">一键关闭反馈</button>
@@ -2643,12 +2655,52 @@ async function loadCloudPanel() {
 
 const FEEDBACK_REASON_LABELS = {
   typo: '错别字 / 识别乱码',
+  wrong_speaker: '发言人标错',
+  wrong_scene: '场次标签错误',
   timeline: '时间轴不同步',
-  wrong_video: '对应影片 / 集数错误',
+  wrong_video: '对应回放 / 分P错误',
   missing_text: '漏词 / 缺失片段',
   other: '其他',
 };
 const FEEDBACK_STATUS_LABELS = { 0: '待核实', 1: '已处理', 2: '已忽略' };
+
+function onFeedbackAccuracyFilterChange() {
+  const accuracyEl = document.getElementById('feedbackAccuracyFilter');
+  const reasonEl = document.getElementById('feedbackReasonFilter');
+  if (accuracyEl && accuracyEl.value === '1' && reasonEl && reasonEl.value) {
+    reasonEl.value = '';
+  }
+  loadFeedbackList(1);
+}
+
+function onFeedbackReasonFilterChange() {
+  const accuracyEl = document.getElementById('feedbackAccuracyFilter');
+  const reasonEl = document.getElementById('feedbackReasonFilter');
+  if (reasonEl && reasonEl.value && accuracyEl && accuracyEl.value === '1') {
+    accuracyEl.value = '';
+  }
+  loadFeedbackList(1);
+}
+
+function syncFeedbackReasonFilterOptions(reasons) {
+  if (!Array.isArray(reasons) || !reasons.length) return;
+  reasons.forEach(item => {
+    if (item && item.value && item.label) {
+      FEEDBACK_REASON_LABELS[item.value] = item.label;
+    }
+  });
+  const select = document.getElementById('feedbackReasonFilter');
+  if (!select) return;
+  const currentValue = select.value;
+  select.innerHTML =
+    '<option value="">全部类型</option>' +
+    reasons
+      .map(item => `<option value="${esc(item.value)}">${esc(item.label)}</option>`)
+      .join('');
+  if (reasons.some(item => item.value === currentValue)) {
+    select.value = currentValue;
+  }
+}
 
 function formatFeedbackTime(raw) {
   if (!raw) return '—';
@@ -2669,6 +2721,7 @@ async function loadFeedbackList(page) {
 
   const statusValue = document.getElementById('feedbackStatusFilter')?.value ?? '0';
   const accuracyValue = document.getElementById('feedbackAccuracyFilter')?.value ?? '';
+  const reasonValue = document.getElementById('feedbackReasonFilter')?.value ?? '';
   const sourceValue = document.getElementById('feedbackSourceFilter')?.value || 'local';
   const limit = 50;
   const requestedPage = Math.max(1, Number(page) || 1);
@@ -2679,12 +2732,14 @@ async function loadFeedbackList(page) {
   });
   if (statusValue !== '') params.set('status', statusValue);
   if (accuracyValue !== '') params.set('is_accurate', accuracyValue);
+  if (reasonValue !== '') params.set('reason', reasonValue);
 
   tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);text-align:center;padding:24px;">正在读取字幕反馈...</td></tr>';
   try {
     const r = await fetch('/api/v1/admin/feedback?' + params.toString(), { cache: 'no-store' });
     const data = await r.json();
     if (!r.ok) throw new Error(data.detail || '读取失败');
+    syncFeedbackReasonFilterOptions(data.reasons);
 
     const counts = data.counts || {};
     const total = Number(data.total || 0);

@@ -46,6 +46,7 @@ from zhijiang_corpus.cloud_ops import (
 from zhijiang_corpus.config import PROJECT_ROOT, VALID_SCENE_TYPES, load_config, save_cookie_to_env
 from zhijiang_corpus.db import CorpusDB
 from zhijiang_corpus.feedback import (
+    FEEDBACK_REASON_OPTIONS,
     FEEDBACK_REASON_SET,
     FeedbackNotFoundError,
     FeedbackService,
@@ -2515,15 +2516,24 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
         source: str = Query(default="local", pattern="^(cloud|local)$"),
         status: Optional[int] = Query(default=None, ge=0, le=2),
         is_accurate: Optional[int] = Query(default=None, ge=0, le=1),
+        reason: Optional[str] = Query(default=None, description="可选：按不准确原因筛选"),
         limit: int = Query(default=50, ge=1, le=200),
         offset: int = Query(default=0, ge=0),
     ) -> Dict[str, Any]:
+        cleaned_reason: Optional[str] = None
+        if reason is not None:
+            candidate = str(reason).strip().lower()
+            if candidate:
+                if candidate not in FEEDBACK_REASON_SET:
+                    raise HTTPException(status_code=400, detail="reason 不在预设白名单内")
+                cleaned_reason = candidate
         if source == "cloud":
             try:
                 result = fetch_cloud_feedback_list(
                     load_cloud_config(),
                     status=status,
                     is_accurate=is_accurate,
+                    reason=cleaned_reason,
                     limit=limit,
                     offset=offset,
                 )
@@ -2533,6 +2543,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             result = feedback_service.list_feedback(
                 status=status,
                 is_accurate=is_accurate,
+                reason=cleaned_reason,
                 limit=limit,
                 offset=offset,
             )
@@ -2543,13 +2554,7 @@ def build_admin_router(db: CorpusDB) -> APIRouter:
             result["source"] = "local"
         result["reasons"] = [
             {"value": key, "label": label}
-            for key, label in (
-                ("typo", "错别字 / 识别乱码"),
-                ("timeline", "时间轴不同步"),
-                ("wrong_video", "对应影片 / 集数错误"),
-                ("missing_text", "漏词 / 缺失片段"),
-                ("other", "其他"),
-            )
+            for key, label in FEEDBACK_REASON_OPTIONS
             if key in FEEDBACK_REASON_SET
         ]
         return result

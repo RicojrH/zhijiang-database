@@ -1043,6 +1043,7 @@ def fetch_cloud_feedback_list(
     *,
     status: Optional[int] = None,
     is_accurate: Optional[int] = None,
+    reason: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
     password: Optional[str] = None,
@@ -1054,12 +1055,15 @@ def fetch_cloud_feedback_list(
     app_dir = str(conf.get("cloud_app_dir") or "/opt/zhijiang").strip()
     client = _open_ssh_client(cloud_host, password=password)
     try:
+        cleaned_reason = str(reason or "").strip().lower() or None
+        reason_kwarg = f"reason={cleaned_reason!r}, " if cleaned_reason is not None else ""
         py_code = (
             "import json, os; "
             "from zhijiang_corpus.db import CorpusDB; "
             "from zhijiang_corpus.feedback import FeedbackService, load_feedback_settings; "
             "svc = FeedbackService(CorpusDB('data/zhijiang_subtitles.db')); "
             f"res = svc.list_feedback(status={status!r}, is_accurate={is_accurate!r}, "
+            f"{reason_kwarg}"
             f"limit={max(1, min(200, int(limit)))}, offset={max(0, int(offset))}); "
             "res['settings'] = load_feedback_settings(); "
             "res['settings']['envOverride'] = bool(os.getenv('ZJ_ENABLE_FEEDBACK', '').strip()); "
