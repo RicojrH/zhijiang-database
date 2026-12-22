@@ -154,7 +154,7 @@ _GROUP_CONTEXT_TITLE_RE = re.compile(
 )
 
 _MULTILINGUAL_TITLE_RE = re.compile(
-    r"歌回|弹唱|唱歌|点歌|KTV|英文|英语|外语|日语|日文|韩语|韩文|粤语|翻唱|唱见|演唱会|音乐会|声乐",
+    r"歌回|歌舞|唱跳|歌会|歌友会|K歌|歌曲|歌手|弹唱|唱歌|听歌|点歌|KTV|英文|英语|外语|日语|日文|韩语|韩文|粤语|港乐|翻唱|唱见|演唱会|音乐会|音乐节|声乐",
     re.IGNORECASE,
 )
 

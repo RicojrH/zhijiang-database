@@ -24,8 +24,10 @@ FUSED_SUBTITLE_LAN = "fused-qwen3-ai-zh"
 FUSED_SUBTITLE_SOURCE = "fused_qwen3_official"
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_KANA_RE = re.compile(r"[\u3040-\u30ff]")
+_HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
 _LATIN_RE = re.compile(r"[A-Za-z]")
-_NORM_RE = re.compile(r"[^\u4e00-\u9fff0-9a-zA-Z]+")
+_NORM_RE = re.compile(r"[^\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af0-9a-zA-Z]+")
 
 # 枝江核心专有名词（按长度降序匹配，用于融合阶段衡量 Qwen3 与官方字幕的热词准确度，
 # 防止 B 站官方无热词 AI 字幕覆盖掉 Qwen3 已经识别正确的专有名词）
@@ -158,6 +160,7 @@ class FusionStats:
     official_gap_filled: int = 0
     official_singing_kept: int = 0
     official_music_dropped: int = 0
+    official_foreign_music_dropped: int = 0
     singing_regions: int = 0
     speakers_inherited: int = 0
     speakers_unlabeled: int = 0
@@ -169,6 +172,42 @@ class FusionStats:
 
 def _cjk_lat_counts(text: str) -> Tuple[int, int]:
     return len(_CJK_RE.findall(text or "")), len(_LATIN_RE.findall(text or ""))
+
+
+def _foreign_script_counts(text: str) -> Tuple[int, int]:
+    """统计日语假名与韩语谚文字符数，用于识别外语演唱并拦截 B 站 ai-zh 的纯汉字空耳乱码."""
+    s = text or ""
+    return len(_KANA_RE.findall(s)), len(_HANGUL_RE.findall(s))
+
+
+def _is_foreign_singing_line(text: str) -> bool:
+    """判定单条 Qwen3 字幕是否为日/韩外语演唱句（不把中文流行歌里的英文词如 Honey/Happy 误判为外语歌）."""
+    s = text or ""
+    kana, hangul = _foreign_script_counts(s)
+    if kana >= 2 or hangul >= 2:
+        return True
+    cjk, _ = _cjk_lat_counts(s)
+    if kana == 1 and cjk <= 8:
+        return True
+    return False
+
+
+def _cjk_char_overlap_ratio(text_a: str, text_b: str) -> float:
+    """衡量两段中文文本的汉字多重集重合率（用于判断 Qwen3 与官方歌词是否确实在唱同一段中文歌词）."""
+    chars_a = _CJK_RE.findall(text_a or "")
+    chars_b = _CJK_RE.findall(text_b or "")
+    if not chars_a or not chars_b:
+        return 0.0
+    counts_b: Dict[str, int] = {}
+    for ch in chars_b:
+        counts_b[ch] = counts_b.get(ch, 0) + 1
+    matched = 0
+    for ch in chars_a:
+        rem = counts_b.get(ch, 0)
+        if rem > 0:
+            matched += 1
+            counts_b[ch] = rem - 1
+    return matched / min(len(chars_a), len(chars_b))
 
 
 def _norm_text(text: str) -> str:
@@ -237,16 +276,126 @@ def fuse_qwen3_and_official_subtitles(
     valid_music_idx: set[int] = set()
     singing_regions: List[Tuple[float, float]] = []
 
+    # 1.1 先统计每个 ♪ 簇的字符分布及重叠 Qwen3 语种特征，识别“外语演唱（日/韩/英）”簇，
+    #     防止 B 站官方中文单语 ai-zh 把整首日语/韩语歌唱成纯汉字空耳乱码后反向覆盖 Qwen3 主轨。
+    cluster_infos: List[Dict[str, Any]] = []
     for cl in m_clusters:
         txt = " ".join(str(o_list[i]["content"]).replace("♪", "").strip() for i in cl)
         cjk, lat = _cjk_lat_counts(txt)
+        o_kana, o_hangul = _foreign_script_counts(txt)
         total = cjk + lat
         cjk_ratio = (cjk / total) if total > 0 else 0.0
         s0 = float(o_list[cl[0]]["start_sec"])
         e0 = float(o_list[cl[-1]]["end_sec"])
 
         q_in = [q for q in q_list if float(q["end_sec"]) > s0 and float(q["start_sec"]) < e0]
+        q_near = [
+            q for q in q_list if float(q["end_sec"]) > (s0 - 3.0) and float(q["start_sec"]) < (e0 + 3.0)
+        ]
         q_cjk = sum(_cjk_lat_counts(str(q["content"]))[0] for q in q_in)
+        q_kana = sum(_foreign_script_counts(str(q["content"]))[0] for q in q_near)
+        q_hangul = sum(_foreign_script_counts(str(q["content"]))[1] for q in q_near)
+        q_foreign_lines = sum(1 for q in q_near if _is_foreign_singing_line(str(q["content"])))
+        q_effective = q_cjk + sum(sum(_foreign_script_counts(str(q["content"]))) for q in q_in)
+
+        q_in_txt = " ".join(str(q["content"]) for q in q_in)
+        zh_consensus = (
+            q_kana == 0
+            and q_hangul == 0
+            and q_cjk >= 12
+            and _cjk_char_overlap_ratio(q_in_txt, txt) >= 0.30
+        )
+        direct_foreign = (
+            (q_kana >= 3 or q_hangul >= 3)
+            or q_foreign_lines >= 2
+            or (q_kana >= 1 and (q_kana + q_hangul) >= 2 and q_cjk < 25)
+            or (o_kana + o_hangul >= 2)
+        )
+        cluster_infos.append(
+            {
+                "cl": cl,
+                "s0": s0,
+                "e0": e0,
+                "cjk": cjk,
+                "lat": lat,
+                "cjk_ratio": cjk_ratio,
+                "q_in": q_in,
+                "q_cjk": q_cjk,
+                "q_kana": q_kana,
+                "q_hangul": q_hangul,
+                "q_foreign_lines": q_foreign_lines,
+                "q_effective": q_effective,
+                "zh_consensus": zh_consensus,
+                "is_foreign": bool(direct_foreign and not zh_consensus),
+            }
+        )
+
+    # 1.2 同一首歌的多个 ♪ 簇（中间仅隔 <=45s 纯伴奏间奏、无连续中文口语聊天）联动判定：
+    #     若其中任意段落已确认属于日/韩/外语演唱，则将同曲其余无中文共识的间奏前后簇一并判为外语空耳并拦截。
+    song_groups: List[List[int]] = []
+    for c_idx, info in enumerate(cluster_infos):
+        if song_groups:
+            prev_info = cluster_infos[song_groups[-1][-1]]
+            gap_s = info["s0"] - prev_info["e0"]
+            if gap_s <= 45.0:
+                mid_spoken_o = [
+                    o
+                    for o in o_list
+                    if "♪" not in str(o.get("content") or "")
+                    and float(o["start_sec"]) >= prev_info["e0"]
+                    and float(o["end_sec"]) <= info["s0"]
+                ]
+                mid_spoken_q = [
+                    q
+                    for q in q_list
+                    if not _is_foreign_singing_line(str(q.get("content") or ""))
+                    and float(q["start_sec"]) >= prev_info["e0"]
+                    and float(q["end_sec"]) <= info["s0"]
+                ]
+                mid_zh_chars = max(
+                    sum(_cjk_lat_counts(str(x["content"]))[0] for x in mid_spoken_o),
+                    sum(_cjk_lat_counts(str(x["content"]))[0] for x in mid_spoken_q),
+                )
+                mid_zh_lines = max(len(mid_spoken_o), len(mid_spoken_q))
+                if mid_zh_chars < 20 and mid_zh_lines <= 2:
+                    song_groups[-1].append(c_idx)
+                    continue
+        song_groups.append([c_idx])
+
+    for grp in song_groups:
+        grp_s0 = cluster_infos[grp[0]]["s0"]
+        grp_e0 = cluster_infos[grp[-1]]["e0"]
+        # 联合检查整首歌跨度 [grp_s0 - 1.5s, grp_e0 + 1.5s] 内的 Qwen3 字幕（含落在两个 ♪ 簇间奏缝隙中的日语/韩语行，
+        # 同时控制边界仅 ±1.5s，避免歌前/歌后随口说的“ありがとう”误伤紧邻中文歌）
+        grp_q = [
+            q
+            for q in q_list
+            if float(q["end_sec"]) > (grp_s0 - 1.5) and float(q["start_sec"]) < (grp_e0 + 1.5)
+        ]
+        grp_kana = sum(_foreign_script_counts(str(q["content"]))[0] for q in grp_q)
+        grp_hangul = sum(_foreign_script_counts(str(q["content"]))[1] for q in grp_q)
+        grp_foreign_lines = sum(1 for q in grp_q if _is_foreign_singing_line(str(q["content"])))
+        grp_foreign = any(cluster_infos[k]["is_foreign"] for k in grp) or (
+            (grp_kana >= 3 or grp_hangul >= 3) or grp_foreign_lines >= 2
+        )
+        if grp_foreign and ((grp_kana + grp_hangul) >= 3 or grp_foreign_lines >= 2 or any(cluster_infos[k]["is_foreign"] for k in grp)):
+            for k in grp:
+                if not cluster_infos[k]["zh_consensus"]:
+                    cluster_infos[k]["is_foreign"] = True
+
+    # 1.3 逐簇决定是否采纳官方中文演唱轨，并剔除簇内单字残片与间奏边缘短幻觉（如 `♪ 声东 ♪`）
+    for info in cluster_infos:
+        cl = info["cl"]
+        cjk = info["cjk"]
+        cjk_ratio = info["cjk_ratio"]
+        s0, e0 = info["s0"], info["e0"]
+        q_in = info["q_in"]
+        q_effective = info["q_effective"]
+
+        if info["is_foreign"]:
+            stats.official_music_dropped += len(cl)
+            stats.official_foreign_music_dropped += len(cl)
+            continue
 
         is_valid_zh_music = (cjk >= 6 and cjk_ratio >= 0.72) or (
             len(cl) >= 2 and cjk >= 10 and cjk_ratio >= 0.65
@@ -256,12 +405,32 @@ def fuse_qwen3_and_official_subtitles(
             is_valid_zh_music
             and len(cl) >= 3
             and cjk >= 25
-            and (cjk >= q_cjk * 1.15 or (q_cjk < 40 and cjk >= 60))
+            and (cjk >= q_effective * 1.15 or (q_effective < 40 and cjk >= 60))
         )
 
         if is_valid_zh_music:
-            for i in cl:
+            for pos, i in enumerate(cl):
+                os_i = float(o_list[i]["start_sec"])
+                oe_i = float(o_list[i]["end_sec"])
                 lc, ll = _cjk_lat_counts(str(o_list[i]["content"]))
+                gaps_neighbor: List[float] = []
+                if pos > 0:
+                    gaps_neighbor.append(max(0.0, os_i - float(o_list[cl[pos - 1]]["end_sec"])))
+                if pos + 1 < len(cl):
+                    gaps_neighbor.append(max(0.0, float(o_list[cl[pos + 1]]["start_sec"]) - oe_i))
+                min_gap = min(gaps_neighbor) if gaps_neighbor else float("inf")
+
+                # 拦截间奏边缘孤立的 1~2 字幻觉行（如贝斯 Solo 中的 `♪ 声东 ♪`）及孤立单字残片（如 `♪ 为 ♪`）
+                if lc <= 1 and (ll > 0 or min_gap > 0.5):
+                    stats.official_music_dropped += 1
+                    continue
+                if lc <= 2 and min_gap >= 5.0:
+                    has_q_ov = any(
+                        float(q["end_sec"]) > os_i and float(q["start_sec"]) < oe_i for q in q_in
+                    )
+                    if not has_q_ov:
+                        stats.official_music_dropped += 1
+                        continue
                 if lc >= 2 or (lc >= 1 and ll == 0):
                     valid_music_idx.add(i)
                 else:
@@ -314,18 +483,23 @@ def fuse_qwen3_and_official_subtitles(
                 # 歌间插话未被官方 ♪ 行覆盖：保留 Qwen3 更高精度口语
                 pass
             else:
-                q_cleaned = clean_subtitle_text(
-                    str(q.get("content") or ""),
-                    up_name=up_name,
-                    pub_date=pub_date,
-                )
-                q_hot = _count_domain_hotwords(q_cleaned)
-                m_hot_total = sum(m_hot for _, _, m_hot in ov_music)
-                if q_hot > m_hot_total:
-                    # Qwen3 命中了官方未识出的专有名词热词：绝不被官方错词覆盖
-                    stats.qwen_hotword_protected += 1
+                q_raw_content = str(q.get("content") or "")
+                if _is_foreign_singing_line(q_raw_content):
+                    # Qwen3 识别出真实日/韩/英文外语歌词：绝不被官方中文音译 ♪ 行覆盖
+                    pass
                 else:
-                    continue
+                    q_cleaned = clean_subtitle_text(
+                        q_raw_content,
+                        up_name=up_name,
+                        pub_date=pub_date,
+                    )
+                    q_hot = _count_domain_hotwords(q_cleaned)
+                    m_hot_total = sum(m_hot for _, _, m_hot in ov_music)
+                    if q_hot > m_hot_total:
+                        # Qwen3 命中了官方未识出的专有名词热词：绝不被官方错词覆盖
+                        stats.qwen_hotword_protected += 1
+                    else:
+                        continue
         item = dict(q)
         item["source"] = FUSED_SUBTITLE_SOURCE
         item["_origin"] = "qwen3"

@@ -1668,6 +1668,161 @@ def test_v15_deep_internal_memes_and_live_slang():
         assert must_include in expanded.get(term, []), f"{term} fuzzy expansion missing {must_include}: {expanded}"
 
 
+def test_fusion_blocks_foreign_song_cjk_soramimi_and_preserves_japanese_kanji():
+    """复现 BV1WmUrzwEhc《雪の華》场景：官方 ai-zh 把日语歌唱成纯汉字空耳，绝不能覆盖 Qwen3 日语轨或跨间奏残留."""
+    qwen = [
+        # Verse 1 (2720-2806s): Qwen3 识别出部分日语歌词（含假名与日语汉字）
+        {"start_sec": 2772.3, "end_sec": 2775.2, "content": "季節が来る。", "speaker_name": "心宜", "speaker_conf": 0.9},
+        {"start_sec": 2776.0, "end_sec": 2780.2, "content": "今年、最初の雪の華を", "speaker_name": "心宜", "speaker_conf": 0.9},
+        {"start_sec": 2798.4, "end_sec": 2801.3, "content": "ただ、君を愛してる", "speaker_name": "心宜", "speaker_conf": 0.9},
+        {"start_sec": 2802.2, "end_sec": 2806.5, "content": "心からそう思った。", "speaker_name": "心宜", "speaker_conf": 0.9},
+        # Verse 2 (2819-2860s): 隔了 13s 间奏，该段 Qwen3 仅识别出一条无假名短句，但属于同一首日语歌
+        {"start_sec": 2827.3, "end_sec": 2829.5, "content": "那样的気持", "speaker_name": "心宜", "speaker_conf": 0.8},
+        # Chorus 3 (2976-2982s): Qwen3 再次识别出日语假名
+        {"start_sec": 2976.8, "end_sec": 2979.3, "content": "真っ白な雪の華、", "speaker_name": "心宜", "speaker_conf": 0.9},
+    ]
+    official = [
+        # Verse 1 官方 100% 汉字空耳乱码
+        {"start_sec": 2720.9, "end_sec": 2729.4, "content": "♪ 努比的歌给我或者和你那的别有一米诺 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 2729.4, "end_sec": 2733.9, "content": "♪ 那个我给你多一点的 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 2738.8, "end_sec": 2744.0, "content": "♪ 我知道搜把你的大脑了 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 2757.8, "end_sec": 2760.3, "content": "♪ 你有一个习大 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 2762.2, "end_sec": 2766.3, "content": "♪ 索罗嗦都可起 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 2781.1, "end_sec": 2787.6, "content": "♪ 我到底有你说的那个没第一的 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 2787.6, "end_sec": 2793.0, "content": "♪ 可能都给你夕阳 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        # Verse 2 (隔 13s 间奏，无中文口语聊天) 官方纯汉字空耳乱码
+        {"start_sec": 2819.2, "end_sec": 2825.5, "content": "♪ 给你个一律多但哪个多寂寞 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 2832.5, "end_sec": 2838.6, "content": "♪ 可不能一比格因此马代莫记得此子亦的刻孤独 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 2841.6, "end_sec": 2845.5, "content": "♪ 我一诺我的一理由 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        # Chorus 3 官方纯汉字空耳乱码
+        {"start_sec": 2959.0, "end_sec": 2966.7, "content": "♪ 一得得KIMI都自动婆罗麻麻衣衣袖泥 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 2966.7, "end_sec": 2967.5, "content": "♪ 意大利 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 2984.2, "end_sec": 2987.3, "content": "♪ 我记得我一个朋友 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+    ]
+
+    fused, stats = fuse_qwen3_and_official_subtitles(
+        qwen, official, up_name="心宜", pub_date="2026-12-22", scene_type="solo"
+    )
+    texts = [r["content"] for r in fused]
+
+    # 全部 13 条官方日语空耳乱码（含间奏后无假名的 Verse 2）均应被拦截
+    assert stats.official_foreign_music_dropped == len(official)
+    assert stats.official_singing_kept == 0
+    for bad in ("努比的歌", "搜把你的大脑", "习大", "索罗嗦", "马代莫", "自动婆罗", "意大利"):
+        assert not any(bad in t for t in texts), f"Leaked soramimi {bad!r} in {texts}"
+
+    # Qwen3 日语行应 100% 保留，且保留原汁原味日语汉字（不被 zhconv 改成 爱/华）
+    assert "今年、最初の雪の華を" in texts
+    assert "ただ、君を愛してる" in texts
+    assert "真っ白な雪の華、" in texts
+
+
+def test_fusion_drops_isolated_instrumental_hallucination_and_keeps_zh_chorus():
+    """复现《冷雨夜》贝斯 Solo 中 7.68s 外孤立的 `♪ 声东 ♪` 及孤立单字 `♪ 为 ♪` 拦截，同时保留正常中文/粤语演唱."""
+    qwen = [
+        {"start_sec": 1999.3, "end_sec": 2002.2, "content": "冷雨夜我在你身边，", "speaker_name": "心宜", "speaker_conf": 0.9},
+        {"start_sec": 2003.0, "end_sec": 2004.5, "content": "盼望你会知。", "speaker_name": "心宜", "speaker_conf": 0.9},
+    ]
+    official = [
+        # 贝斯 Solo 间奏里距离副歌 7.68s 的孤立 2 字幻觉（无 Qwen3 重叠）-> 应丢弃
+        {"start_sec": 1989.36, "end_sec": 1991.64, "content": "♪ 声东 ♪", "speaker_name": "心宜", "speaker_conf": 0.5},
+        # 紧邻副歌正常演唱 -> 应保留（且与 Qwen3 无重叠的句补入）
+        {"start_sec": 1999.32, "end_sec": 2002.20, "content": "♪ 冷雨夜我在你身边 ♪", "speaker_name": "心宜", "speaker_conf": 0.8},
+        {"start_sec": 2005.42, "end_sec": 2007.10, "content": "♪ 可知道我的心 ♪", "speaker_name": "心宜", "speaker_conf": 0.8},
+        {"start_sec": 2008.22, "end_sec": 2010.06, "content": "♪ 比当初已改变 ♪", "speaker_name": "心宜", "speaker_conf": 0.8},
+        # 孤立单字残片（距离上一句 > 0.5s）-> 应丢弃
+        {"start_sec": 2012.00, "end_sec": 2013.20, "content": "♪ 为 ♪", "speaker_name": "心宜", "speaker_conf": 0.5},
+    ]
+
+    fused, stats = fuse_qwen3_and_official_subtitles(
+        qwen, official, up_name="心宜", pub_date="2026-12-22", scene_type="solo"
+    )
+    texts = [r["content"] for r in fused]
+
+    assert not any("声东" in t for t in texts)
+    assert not any(t.strip() == "♪ 为 ♪" for t in texts)
+    assert "♪ 可知道我的心 ♪" in texts
+    assert "♪ 比当初已改变 ♪" in texts
+    assert stats.official_music_dropped >= 2
+
+
+def test_multilingual_title_routing_and_cleaner_japanese_kanji_preservation():
+    from zhijiang_corpus.asr_backfill import pick_qwen3_language_for_title
+    from zhijiang_corpus.cleaner import clean_subtitle_text
+
+    # 3D歌舞 / 歌舞会 / 歌友会 / K歌 等均应自动切换为多语种自适应识别 (None)
+    assert pick_qwen3_language_for_title("【直播回放】【3D歌舞】今日宜取暖 2026年12月22日19点场") is None
+    assert pick_qwen3_language_for_title("【直播回放】【3D】特摄歌舞回2.0") is None
+    assert pick_qwen3_language_for_title("【直播回放】【2D】来看鸣潮歌友会！") is None
+    assert pick_qwen3_language_for_title("【直播回放】【3D】不准跑！！的K歌时间") is None
+    assert pick_qwen3_language_for_title("【直播回放】【3D】港乐专场") is None
+    # 普通杂谈/游戏场仍锁定中文
+    assert pick_qwen3_language_for_title("【直播回放】【2D】21日~ 2026年12月21日17点场") == "zh"
+    assert pick_qwen3_language_for_title("【直播回放】【2D】和然然糕糕三角洲！^ ^") == "zh"
+
+    # 日语假名句保留原始日语汉字（不被 zhconv 改写为简体）
+    assert clean_subtitle_text("ただ、君を愛してる") == "ただ、君を愛してる"
+    assert clean_subtitle_text("今年、最初の雪の華を") == "今年、最初の雪の華を"
+    assert clean_subtitle_text("僕が笑顔へと変えてあげる") == "僕が笑顔へと変えてあげる"
+    # 粤语/繁体中文（无假名）仍正常繁转简
+    assert clean_subtitle_text("藍色街燈漸露，只牽強地相處。") == "蓝色街灯渐露，只牵强地相处。"
+
+
+def test_fusion_bilingual_medley_keeps_chinese_verse_with_consensus():
+    """中日串烧护栏：日语段空耳被拦截，紧随其后的真实中文段（Qwen3 与官方存在中文重合）仍正常保留."""
+    qwen = [
+        {"start_sec": 100.0, "end_sec": 105.0, "content": "今年、最初の雪の華を", "speaker_name": "心宜", "speaker_conf": 0.9},
+        {"start_sec": 106.0, "end_sec": 110.0, "content": "ただ、君を愛してる", "speaker_name": "心宜", "speaker_conf": 0.9},
+        # 15s 后切到中文副歌：Qwen3 识别出部分真实中文歌词，与官方中文歌词一致
+        {"start_sec": 125.0, "end_sec": 129.0, "content": "当冬夜渐暖当大海也不再那么蓝", "speaker_name": "心宜", "speaker_conf": 0.9},
+    ]
+    official = [
+        {"start_sec": 100.0, "end_sec": 105.0, "content": "♪ 努比的歌给我或者和你那的别有一米诺 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 105.0, "end_sec": 110.0, "content": "♪ 我知道搜把你的大脑了 ♪", "speaker_name": "心宜", "speaker_conf": 0.7},
+        {"start_sec": 125.0, "end_sec": 129.0, "content": "♪ 当冬夜渐暖当大海也不再那么蓝 ♪", "speaker_name": "心宜", "speaker_conf": 0.8},
+        {"start_sec": 129.0, "end_sec": 134.0, "content": "♪ 当月色的纯白变得阴暗那只是代表快乐不再那么简单 ♪", "speaker_name": "心宜", "speaker_conf": 0.8},
+        {"start_sec": 134.0, "end_sec": 140.0, "content": "♪ 当回忆老去的痕迹斑斑那只是因为悲伤从来都不会有答案 ♪", "speaker_name": "心宜", "speaker_conf": 0.8},
+    ]
+
+    fused, stats = fuse_qwen3_and_official_subtitles(
+        qwen, official, up_name="心宜", pub_date="2026-12-22", scene_type="solo"
+    )
+    texts = [r["content"] for r in fused]
+
+    assert stats.official_foreign_music_dropped == 2
+    assert not any("努比的歌" in t for t in texts)
+    assert "今年、最初の雪の華を" in texts
+    assert "ただ、君を愛してる" in texts
+    assert "♪ 当回忆老去的痕迹斑斑那只是因为悲伤从来都不会有答案 ♪" in texts
+
+
+def test_fusion_keeps_chinese_song_with_english_hooks_and_drops_pure_music_tags():
+    """回归护栏：中文流行歌穿插英文词（如 Honey/Happy）绝不误判为外语空耳；`♪ 音乐 ♪` 占位标签必须丢弃."""
+    qwen = [
+        {"start_sec": 100.0, "end_sec": 102.0, "content": "Honey honey", "speaker_name": "乃琳", "speaker_conf": 0.9},
+        {"start_sec": 103.0, "end_sec": 105.0, "content": "Happy, happy, happy.", "speaker_name": "乃琳", "speaker_conf": 0.9},
+    ]
+    official = [
+        {"start_sec": 95.0, "end_sec": 98.0, "content": "♪ 音乐 ♪", "speaker_name": "其他/原声", "speaker_conf": 0.0},
+        {"start_sec": 106.0, "end_sec": 110.0, "content": "♪ 金色的一抹睫毛上轻佻 ♪", "speaker_name": "乃琳", "speaker_conf": 0.8},
+        {"start_sec": 110.0, "end_sec": 114.0, "content": "♪ 让我再一次放下琐碎烦恼 ♪", "speaker_name": "乃琳", "speaker_conf": 0.8},
+        {"start_sec": 114.0, "end_sec": 118.0, "content": "♪ 享受此刻的美好 ♪", "speaker_name": "乃琳", "speaker_conf": 0.8},
+    ]
+
+    fused, stats = fuse_qwen3_and_official_subtitles(
+        qwen, official, up_name="乃琳", pub_date="2026-12-09", scene_type="solo"
+    )
+    texts = [r["content"] for r in fused]
+
+    assert stats.official_foreign_music_dropped == 0
+    assert not any("音乐" in t for t in texts)
+    assert "♪ 金色的一抹睫毛上轻佻 ♪" in texts
+    assert "♪ 享受此刻的美好 ♪" in texts
+
+
+
+
+
 
 
 

@@ -15,12 +15,17 @@ except ImportError:
 # 零宽字符与不可见控制字符
 _INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\x00-\x08\x0b\x0c\x0e-\x1f]")
 _MULTISPACE_RE = re.compile(r"\s+")
+_JAPANESE_KANA_RE = re.compile(r"[\u3040-\u30ff]")
+_CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
 # 仅含标点/空白/音乐符号等无语义噪声行
 _NOISE_ONLY_RE = re.compile(
     r"^[\s\.,!?~`@#$%^&*()_\-+=\[\]{};:'\"<>/\\|，。！？、；：（）【】《》“”‘’…—·♪♫～]+$"
 )
-# 纯音频占位标签，如 [音乐]、(掌声)
-_PURE_TAG_RE = re.compile(r"^[\[\(（【]\s*(音乐|掌声|笑声|鼓掌|bgm|music)\s*[\]\)）】]$", re.I)
+# 纯音频占位标签，如 [音乐]、(掌声)、♪ 音乐 ♪
+_PURE_TAG_RE = re.compile(
+    r"^(?:[\[\(（【]\s*(?:音乐|掌声|笑声|鼓掌|bgm|music)\s*[\]\)）】]|[♪♫\s]+(?:音乐|掌声|笑声|鼓掌|bgm|music)[♪♫\s]+)$",
+    re.I,
+)
 
 _SRT_TIME_RE = re.compile(
     r"(?P<sh>\d{1,2}):(?P<sm>\d{2}):(?P<ss>\d{2})[,\.](?P<sms>\d{1,3})\s*-->\s*"
@@ -35,6 +40,18 @@ class CleanedSubtitleItem:
     content: str
 
 
+def _is_japanese_text(text: str) -> bool:
+    """判定文本是否含日语假名（日语歌词/口语），避免 zhconv 繁转简破坏日语汉字（如 愛/華/顔/僕）."""
+    if not text:
+        return False
+    kana = len(_JAPANESE_KANA_RE.findall(text))
+    if kana >= 2:
+        return True
+    if kana == 1:
+        return len(_CJK_CHAR_RE.findall(text)) <= 6
+    return False
+
+
 def clean_subtitle_text(
     raw: str,
     *,
@@ -43,14 +60,14 @@ def clean_subtitle_text(
     up_name: str | None = None,
     pub_date: str | None = None,
 ) -> str:
-    """清洗单条字幕文本：繁转简 + 去除脏字符 + 枝江专有名词自动纠错."""
+    """清洗单条字幕文本：繁转简（跳过日语假名句）+ 去除脏字符 + 枝江专有名词自动纠错."""
     if not raw:
         return ""
     text = html.unescape(str(raw))
     text = _INVISIBLE_RE.sub("", text)
     text = text.replace("\r", " ").replace("\n", " ")
     text = _MULTISPACE_RE.sub(" ", text).strip()
-    if to_simplified and text and _zhconv is not None:
+    if to_simplified and text and _zhconv is not None and not _is_japanese_text(text):
         text = _zhconv.convert(text, "zh-cn")
     if apply_corrections and text:
         from .normalizer import apply_domain_corrections
