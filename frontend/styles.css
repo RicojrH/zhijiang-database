@@ -2462,6 +2462,35 @@ mark {
   margin: 0;
 }
 
+.modal-callout {
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--accent-bg);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  border-left: 3.5px solid var(--accent);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.modal-callout-title {
+  display: inline-block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent-ink);
+  margin-bottom: 3px;
+}
+
+.modal-callout p {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+.modal-callout strong {
+  color: var(--ink);
+}
+
 /* 精简 Q&A 弹窗 */
 .qa-modal-card {
   max-width: 600px;
