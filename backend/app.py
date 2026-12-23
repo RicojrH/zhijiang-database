@@ -124,6 +124,7 @@ def create_app(
         "no",
     )
     index_html = FRONTEND_DIR / "index.html"
+    annual_html = FRONTEND_DIR / "annual-2026.html"
     if serve_frontend and index_html.exists():
         @app.get("/", include_in_schema=False)
         def public_frontend() -> FileResponse:
@@ -131,6 +132,16 @@ def create_app(
                 str(index_html),
                 headers={"Cache-Control": "no-cache, must-revalidate"},
             )
+
+        if annual_html.exists():
+            @app.get("/annual-2026", include_in_schema=False)
+            @app.get("/annual-2026/", include_in_schema=False)
+            @app.get("/annual-2026.html", include_in_schema=False)
+            def annual_report_2026() -> FileResponse:
+                return FileResponse(
+                    str(annual_html),
+                    headers={"Cache-Control": "no-cache, must-revalidate"},
+                )
 
         for asset_name in (
             "styles.css",

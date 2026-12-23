@@ -337,6 +337,19 @@ body {
   color: var(--ink);
 }
 
+.annual-btn {
+  border-color: color-mix(in srgb, var(--c-jiaran) 52%, var(--border));
+  background: var(--c-jiaran-bg);
+  color: var(--c-jiaran-ink);
+  font-weight: 600;
+}
+
+.annual-btn:hover {
+  border-color: var(--c-jiaran);
+  background: color-mix(in srgb, var(--c-jiaran) 18%, var(--c-jiaran-bg));
+  color: var(--c-jiaran-ink);
+}
+
 .theme-btn,
 .qa-btn,
 .changelog-btn {

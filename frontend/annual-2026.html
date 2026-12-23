@@ -1,0 +1,685 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="description" content="2026 枝江年度报告：基于 1,084 场直播、202 万句成员真实发言整理的 4 张全团总榜 + 拉·然·琳·心·思五位成员 15 张个人数据长图。" />
+  <title>2026 年度报告 · 枝江字幕检索</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem("zj_theme") || "auto";
+        if (mode !== "light" && mode !== "dark" && mode !== "auto") mode = "auto";
+        var isDark = mode === "dark" || (mode === "auto" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.themeMode = mode;
+        document.documentElement.dataset.theme = isDark ? "dark" : "light";
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css?v=20261223annual" />
+  <style>
+    .annual-wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+    .annual-hero {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+      padding: 24px 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 20px;
+    }
+    .annual-eyebrow {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+    }
+    .annual-title {
+      font-size: 28px;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.25;
+      margin: 0 0 8px;
+    }
+    .annual-title .yr {
+      color: var(--c-beila-ink);
+      margin-right: 6px;
+    }
+    html[data-theme="dark"] .annual-title .yr {
+      color: var(--c-jiaran);
+    }
+    .annual-desc {
+      font-size: 14px;
+      color: var(--ink-secondary);
+      margin: 0;
+      line-height: 1.6;
+    }
+    .annual-stats {
+      display: flex;
+      gap: 20px;
+      flex-shrink: 0;
+    }
+    .annual-stat {
+      text-align: right;
+    }
+    .annual-stat-val {
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.2;
+    }
+    .annual-stat-key {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+    .annual-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 22px;
+      position: sticky;
+      top: 68px;
+      z-index: 20;
+      padding: 10px 14px;
+      background: var(--header-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+    .annual-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--chip-idle-bg);
+      color: var(--ink-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .annual-tab:hover {
+      border-color: var(--border-strong);
+      color: var(--ink);
+    }
+    .annual-tab .tab-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .annual-tab .tab-cnt {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      opacity: 0.72;
+    }
+    .annual-tab.active {
+      background: var(--tab-active-bg, var(--accent-bg));
+      border-color: var(--tab-active-border, var(--accent));
+      color: var(--tab-active-ink, var(--accent-ink));
+    }
+    .annual-section {
+      margin-bottom: 32px;
+    }
+    .annual-sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      margin-bottom: 14px;
+      padding-left: 12px;
+      border-left: 4px solid var(--sec-col, var(--accent));
+    }
+    .annual-sec-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0;
+    }
+    .annual-sec-sub {
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+    .annual-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .annual-grid.cols-4 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .report-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+      display: flex;
+      flex-direction: column;
+    }
+    .report-card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+      border-color: var(--border-strong);
+    }
+    .report-thumb-wrap {
+      background: #f7f5f0;
+      position: relative;
+      overflow: hidden;
+      border-bottom: 1px solid var(--divider);
+    }
+    .report-thumb {
+      display: block;
+      width: 100%;
+      height: auto;
+      transition: transform 0.25s ease;
+    }
+    .report-card:hover .report-thumb {
+      transform: scale(1.012);
+    }
+    .report-meta {
+      padding: 13px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .report-meta-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.35;
+    }
+    .report-meta-sub {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+    .report-zoom-hint {
+      font-size: 12px;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+    }
+
+    /* Fullscreen Lightbox */
+    .lb-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: rgba(12, 14, 20, 0.90);
+      backdrop-filter: blur(8px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 20px;
+    }
+    .lb-backdrop.hidden { display: none; }
+    .lb-bar {
+      width: 100%;
+      max-width: 1120px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      color: #f4f2ec;
+      flex-shrink: 0;
+    }
+    .lb-title {
+      font-size: 15px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .lb-idx {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      color: rgba(244, 242, 236, 0.65);
+      margin-left: 8px;
+    }
+    .lb-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .lb-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.10);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .lb-btn:hover { background: rgba(255, 255, 255, 0.20); }
+    .lb-stage {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      margin: 12px 0;
+      overflow: auto;
+    }
+    .lb-stage.zoomed {
+      align-items: flex-start;
+    }
+    .lb-img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 10px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+      cursor: zoom-in;
+      transition: max-height 0.18s ease;
+    }
+    .lb-stage.zoomed .lb-img {
+      max-height: none;
+      width: min(920px, 96vw);
+      cursor: zoom-out;
+    }
+    .lb-nav {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(16, 18, 24, 0.72);
+      color: #ffffff;
+      font-size: 22px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 210;
+    }
+    .lb-nav:hover { background: rgba(255, 255, 255, 0.20); }
+    .lb-prev { left: 18px; }
+    .lb-next { right: 18px; }
+    .lb-hint {
+      font-size: 12px;
+      color: rgba(244, 242, 236, 0.58);
+      text-align: center;
+    }
+
+    @media (max-width: 900px) {
+      .annual-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .annual-hero { flex-direction: column; align-items: flex-start; }
+      .annual-stats { width: 100%; justify-content: flex-start; }
+      .annual-stat { text-align: left; }
+    }
+    @media (max-width: 640px) {
+      .annual-wrap { padding: 16px 12px 48px; }
+      .annual-hero { padding: 18px 16px; }
+      .annual-title { font-size: clamp(17.5px, 4.8vw, 22px); }
+      .annual-grid, .annual-grid.cols-4 { grid-template-columns: 1fr; gap: 14px; }
+      .annual-tabs { top: 56px; padding: 8px 10px; gap: 6px; }
+      .annual-tab { height: 30px; padding: 0 11px; font-size: 12px; }
+      .lb-nav { width: 38px; height: 38px; font-size: 18px; }
+      .lb-prev { left: 8px; }
+      .lb-next { right: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="spectrum-bar" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" style="text-decoration:none; color:inherit;" title="返回枝江字幕检索">
+        <div class="brand-mark" aria-hidden="true">
+          <span style="background:var(--c-jiaran)"></span>
+          <span style="background:var(--c-beila)"></span>
+          <span style="background:var(--c-nailin)"></span>
+          <span style="background:var(--c-xiangwan)"></span>
+          <span style="background:var(--c-xinyi)"></span>
+          <span style="background:var(--c-sinuo)"></span>
+        </div>
+        <div>
+          <h1 class="brand-title">枝江字幕检索</h1>
+          <span class="brand-sub">2026 年度热词与个人数据报告</span>
+        </div>
+      </a>
+
+      <nav class="header-nav" aria-label="年度报告导航">
+        <a class="nav-btn" href="/">
+          <span>← 返回字幕检索</span>
+        </a>
+        <button type="button" class="nav-btn theme-btn" id="themeToggleBtn" title="切换浅色/深色主题">
+          <span class="theme-icon" id="themeIcon" aria-hidden="true"></span>
+          <span id="themeLabel">浅色</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="annual-wrap">
+    <section class="annual-hero">
+      <div>
+        <div class="annual-eyebrow">2026.01 — 2026.12 · 剔除原声与歌词的真实口语统计</div>
+        <h2 class="annual-title"><span class="yr">2026</span>枝江年度热词与五人数据报告</h2>
+        <p class="annual-desc">收录 4 张全团年度榜单与贝拉、嘉然、乃琳、心宜、思诺五位成员共 15 张个人年度档案，点击任意卡片可查看大图或保存原图。</p>
+      </div>
+      <div class="annual-stats">
+        <div class="annual-stat">
+          <div class="annual-stat-val">1,084</div>
+          <div class="annual-stat-key">2026 全年直播场次</div>
+        </div>
+        <div class="annual-stat">
+          <div class="annual-stat-val">202<span style="font-size:15px;font-family:var(--font-sans);margin-left:2px;font-weight:600">万</span></div>
+          <div class="annual-stat-key">成员有效发言句数</div>
+        </div>
+        <div class="annual-stat">
+          <div class="annual-stat-val">19<span style="font-size:15px;font-family:var(--font-sans);margin-left:2px;font-weight:600">张</span></div>
+          <div class="annual-stat-key">高清年度数据图</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="annual-tabs" id="annualTabs" role="tablist" aria-label="按成员或总榜筛选"></div>
+    <div id="annualGallery"></div>
+  </main>
+
+  <div class="lb-backdrop hidden" id="lightbox" role="dialog" aria-modal="true" aria-label="高清大图预览">
+    <div class="lb-bar">
+      <div class="lb-title"><span id="lbTitle"></span><span class="lb-idx" id="lbIdx"></span></div>
+      <div class="lb-actions">
+        <button type="button" class="lb-btn" id="lbZoomBtn">放大/还原</button>
+        <a class="lb-btn" id="lbDownload" download>保存原图</a>
+        <button type="button" class="lb-btn" id="lbClose">关闭</button>
+      </div>
+    </div>
+    <div class="lb-stage" id="lbStage">
+      <img class="lb-img" id="lbImg" alt="" />
+    </div>
+    <button type="button" class="lb-nav lb-prev" id="lbPrev" aria-label="上一张">‹</button>
+    <button type="button" class="lb-nav lb-next" id="lbNext" aria-label="下一张">›</button>
+    <div class="lb-hint">点击图片可放大/还原 · 支持方向键 ← → 切换 · Esc 关闭</div>
+  </div>
+
+  <script>
+    (function () {
+      const IMG_BASE = "/assets/annual-2026/";
+      const SECTIONS = [
+        {
+          id: "group",
+          label: "全团总榜",
+          color: "var(--accent)",
+          bg: "var(--accent-bg)",
+          ink: "var(--accent-ink)",
+          sub: "视频同款 TOP 10 + T0「幸福」、全生态综合榜、五人专属词与热门节目飙升榜",
+          colsClass: "cols-4",
+          items: [
+            { file: "card_01_video_top10.webp",     title: "2026 枝江年度十大热词 + T0「幸福」", sub: "按 2026 实际提及次数排序 · 含领跑成员" },
+            { file: "card_02_ecosystem_top10.webp", title: "2026 全生态综合热词 TOP 10",         sub: "不限梗词：游戏、栏目、口癖与社区现象" },
+            { file: "card_03_members_words.webp",   title: "五位成员 2026 个人专属高频词",        sub: "按 拉·然·琳·心·思 顺序精选高辨识度词" },
+            { file: "card_04_programs_rising.webp", title: "2026 热门节目/游戏 & 飙升新梗榜",     sub: "专题回放场次排行 + 同比跃升黑马 TOP 8" },
+          ],
+        },
+        {
+          id: "beila",
+          label: "贝拉",
+          color: "var(--c-beila)",
+          bg: "var(--c-beila-bg)",
+          ink: "var(--c-beila-ink)",
+          sub: "全团开播时长第一（633.0h）· 51 场战双长跑 · 最长单场 11.59h",
+          items: [
+            { file: "beila_01_overview.webp", title: "贝拉 2026 年度直播全记录",       sub: "224 场 / 633.0 小时 / 35.5 万句发言" },
+            { file: "beila_02_hotwords.webp", title: "贝拉 2026 高频梗词 & 口癖榜",    sub: "指挥官 1,987 · 空中花园 883 · 怪兽 487" },
+            { file: "beila_03_warmth.webp",   title: "贝拉 2026「爱与陪伴」暖心榜",    sub: "3,960 次贝极星 · 真实暖心原话" },
+          ],
+        },
+        {
+          id: "jiaran",
+          label: "嘉然",
+          color: "var(--c-jiaran)",
+          bg: "var(--c-jiaran-bg)",
+          ink: "var(--c-jiaran-ink)",
+          sub: "四项年度热词全团第一（抽象/爆了/懂你意思/只有我知道）· 6,703 声宝宝",
+          items: [
+            { file: "jiaran_01_overview.webp", title: "嘉然 2026 年度直播全记录",       sub: "225 场 / 606.9 小时 / 36.6 万句发言" },
+            { file: "jiaran_02_hotwords.webp", title: "嘉然 2026 高频梗词 & 口癖榜",    sub: "哇塞 1,503（22.4×）· 四项全团第一" },
+            { file: "jiaran_03_warmth.webp",   title: "嘉然 2026「爱与陪伴」暖心榜",    sub: "6,703 次宝宝 · 2,358 次嘉心糖/糖糖" },
+          ],
+        },
+        {
+          id: "nailin",
+          label: "乃琳",
+          color: "var(--c-nailin)",
+          bg: "var(--c-nailin-bg)",
+          ink: "var(--c-nailin-ink)",
+          sub: "全团开播场次第一（228 场）& 单场最长纪录（12.64h）· 68 场鸣潮",
+          items: [
+            { file: "nailin_01_overview.webp", title: "乃琳 2026 年度直播全记录",       sub: "228 场 / 600.1 小时 / 39.3 万句发言" },
+            { file: "nailin_02_hotwords.webp", title: "乃琳 2026 高频梗词 & 口癖榜",    sub: "破防/没招了全团第一 · 白面馒头占比 90%" },
+            { file: "nailin_03_warmth.webp",   title: "乃琳 2026「爱与陪伴」暖心榜",    sub: "3,100 次奶淇琳 · 六年提及全团第一" },
+          ],
+        },
+        {
+          id: "xinyi",
+          label: "心宜",
+          color: "var(--c-xinyi)",
+          bg: "var(--c-xinyi-bg)",
+          ink: "var(--c-xinyi-ink)",
+          sub: "「包的」&「谢谢（3,233 次）」全团第一 · 31 场放映室 · 咋办 13.7×",
+          items: [
+            { file: "xinyi_01_overview.webp", title: "心宜 2026 年度直播全记录",       sub: "203 场 / 516.0 小时 / 37.3 万句发言" },
+            { file: "xinyi_02_hotwords.webp", title: "心宜 2026 高频梗词 & 口癖榜",    sub: "包的 80（全团第一）· 咋办 1,396 · 妈呀 1,122" },
+            { file: "xinyi_03_warmth.webp",   title: "心宜 2026「爱与陪伴」暖心榜",    sub: "3,233 次谢谢全团第一 · 559 次幸福" },
+          ],
+        },
+        {
+          id: "sinuo",
+          label: "思诺",
+          color: "var(--c-sinuo)",
+          bg: "var(--c-sinuo-bg)",
+          ink: "var(--c-sinuo-ink)",
+          sub: "全团发言句数第一（44.3 万句）· 幸福/贴贴/明天见/力竭/喜欢五项全团第一",
+          items: [
+            { file: "sinuo_01_overview.webp", title: "思诺 2026 年度直播全记录",       sub: "211 场 / 566.7 小时 / 44.3 万句发言" },
+            { file: "sinuo_02_hotwords.webp", title: "思诺 2026 高频梗词 & 口癖榜",    sub: "幸福/贴贴/明天见/力竭 四项全团第一" },
+            { file: "sinuo_03_warmth.webp",   title: "思诺 2026「爱与陪伴」暖心榜",    sub: "6,513 次小螺 · 4,037 次喜欢 · 744 次幸福" },
+          ],
+        },
+      ];
+
+      const ALL_ITEMS = SECTIONS.flatMap((sec) =>
+        sec.items.map((it) => ({ ...it, secId: sec.id, secLabel: sec.label }))
+      );
+
+      let activeTab = "all";
+      let visibleItems = ALL_ITEMS;
+      let lbIndex = 0;
+
+      const tabsEl = document.getElementById("annualTabs");
+      const galleryEl = document.getElementById("annualGallery");
+      const lbEl = document.getElementById("lightbox");
+      const lbStage = document.getElementById("lbStage");
+      const lbImg = document.getElementById("lbImg");
+      const lbTitle = document.getElementById("lbTitle");
+      const lbIdx = document.getElementById("lbIdx");
+      const lbDownload = document.getElementById("lbDownload");
+
+      function renderTabs() {
+        const tabs = [{ id: "all", label: "全部", count: ALL_ITEMS.length, color: null, bg: null, ink: null }].concat(
+          SECTIONS.map((s) => ({ id: s.id, label: s.label, count: s.items.length, color: s.color, bg: s.bg, ink: s.ink }))
+        );
+        tabsEl.innerHTML = tabs
+          .map((t) => {
+            const isActive = t.id === activeTab;
+            const style =
+              isActive && t.color
+                ? `style="--tab-active-border:${t.color}; --tab-active-bg:${t.bg}; --tab-active-ink:${t.ink}"`
+                : "";
+            const dot = t.color ? `<span class="tab-dot" style="background:${t.color}"></span>` : "";
+            return `<button type="button" class="annual-tab ${isActive ? "active" : ""}" data-tab="${t.id}" ${style} role="tab" aria-selected="${isActive}">${dot}<span>${t.label}</span><span class="tab-cnt">${t.count}</span></button>`;
+          })
+          .join("");
+      }
+
+      function renderGallery() {
+        const secs = activeTab === "all" ? SECTIONS : SECTIONS.filter((s) => s.id === activeTab);
+        visibleItems = secs.flatMap((sec) => sec.items.map((it) => ({ ...it, secId: sec.id, secLabel: sec.label })));
+        let flatIdx = 0;
+        galleryEl.innerHTML = secs
+          .map((sec) => {
+            const cardsHtml = sec.items
+              .map((it) => {
+                const idx = flatIdx++;
+                return `
+                  <article class="report-card" data-idx="${idx}" tabindex="0" role="button" aria-label="查看大图：${it.title}">
+                    <div class="report-thumb-wrap">
+                      <img class="report-thumb" src="${IMG_BASE}${it.file}" alt="${it.title}" loading="lazy" decoding="async" />
+                    </div>
+                    <div class="report-meta">
+                      <div>
+                        <div class="report-meta-title">${it.title}</div>
+                        <div class="report-meta-sub">${it.sub}</div>
+                      </div>
+                      <span class="report-zoom-hint">查看大图</span>
+                    </div>
+                  </article>`;
+              })
+              .join("");
+            const gridCls = activeTab === "all" && sec.colsClass ? `annual-grid ${sec.colsClass}` : "annual-grid";
+            return `
+              <section class="annual-section" id="sec-${sec.id}">
+                <div class="annual-sec-head" style="--sec-col:${sec.color}">
+                  <h3 class="annual-sec-title">${sec.label}</h3>
+                  <span class="annual-sec-sub">${sec.sub}</span>
+                </div>
+                <div class="${gridCls}">${cardsHtml}</div>
+              </section>`;
+          })
+          .join("");
+      }
+
+      function openLightbox(idx) {
+        lbIndex = (idx + visibleItems.length) % visibleItems.length;
+        const item = visibleItems[lbIndex];
+        lbStage.classList.remove("zoomed");
+        lbImg.src = IMG_BASE + item.file;
+        lbImg.alt = item.title;
+        lbTitle.textContent = item.title;
+        lbIdx.textContent = `${lbIndex + 1} / ${visibleItems.length}`;
+        lbDownload.href = IMG_BASE + item.file;
+        lbDownload.download = item.file;
+        lbEl.classList.remove("hidden");
+        document.body.style.overflow = "hidden";
+      }
+
+      function closeLightbox() {
+        lbEl.classList.add("hidden");
+        document.body.style.overflow = "";
+      }
+
+      tabsEl.addEventListener("click", (e) => {
+        const btn = e.target.closest(".annual-tab");
+        if (!btn) return;
+        activeTab = btn.dataset.tab;
+        if (history.replaceState) {
+          history.replaceState(null, "", activeTab === "all" ? location.pathname : `#${activeTab}`);
+        }
+        renderTabs();
+        renderGallery();
+      });
+
+      galleryEl.addEventListener("click", (e) => {
+        const card = e.target.closest(".report-card");
+        if (card) openLightbox(Number(card.dataset.idx));
+      });
+      galleryEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          const card = e.target.closest(".report-card");
+          if (card) { e.preventDefault(); openLightbox(Number(card.dataset.idx)); }
+        }
+      });
+
+      document.getElementById("lbClose").addEventListener("click", closeLightbox);
+      document.getElementById("lbPrev").addEventListener("click", () => openLightbox(lbIndex - 1));
+      document.getElementById("lbNext").addEventListener("click", () => openLightbox(lbIndex + 1));
+      document.getElementById("lbZoomBtn").addEventListener("click", () => lbStage.classList.toggle("zoomed"));
+      lbImg.addEventListener("click", () => lbStage.classList.toggle("zoomed"));
+      lbEl.addEventListener("click", (e) => {
+        if (e.target === lbEl || e.target === lbStage) closeLightbox();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (lbEl.classList.contains("hidden")) return;
+        if (e.key === "Escape") closeLightbox();
+        else if (e.key === "ArrowLeft") openLightbox(lbIndex - 1);
+        else if (e.key === "ArrowRight") openLightbox(lbIndex + 1);
+      });
+
+      // Touch swipe inside lightbox on mobile
+      let touchX = 0;
+      lbStage.addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+      lbStage.addEventListener("touchend", (e) => {
+        const dx = e.changedTouches[0].clientX - touchX;
+        if (!lbStage.classList.contains("zoomed") && Math.abs(dx) > 50) {
+          openLightbox(dx > 0 ? lbIndex - 1 : lbIndex + 1);
+        }
+      }, { passive: true });
+
+      // Theme toggle synced with main site (localStorage zj_theme)
+      const themeBtn = document.getElementById("themeToggleBtn");
+      const themeIcon = document.getElementById("themeIcon");
+      const themeLbl = document.getElementById("themeLabel");
+      const SUN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>';
+      const MOON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>';
+      function syncThemeLabel() {
+        const cur = document.documentElement.dataset.theme || "light";
+        themeLbl.textContent = cur === "dark" ? "深色" : "浅色";
+        themeIcon.innerHTML = cur === "dark" ? MOON_SVG : SUN_SVG;
+      }
+      themeBtn.addEventListener("click", () => {
+        const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+        document.documentElement.dataset.theme = next;
+        document.documentElement.dataset.themeMode = next;
+        try { localStorage.setItem("zj_theme", next); } catch (e) {}
+        syncThemeLabel();
+      });
+      syncThemeLabel();
+
+      // Support direct hash links like /annual-2026#jiaran
+      const initHash = (location.hash || "").replace(/^#/, "");
+      if (SECTIONS.some((s) => s.id === initHash)) activeTab = initHash;
+      renderTabs();
+      renderGallery();
+    })();
+  </script>
+</body>
+</html>
