@@ -338,13 +338,25 @@
 
     .annual-footer {
       margin-top: 12px;
-      padding: 16px 20px;
+      padding: 18px 22px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
       font-size: 13px;
-      line-height: 1.65;
+      line-height: 1.7;
       color: var(--ink-muted);
+    }
+    .annual-footer-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0 0 8px;
+    }
+    .annual-footer-list {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 4px;
     }
     .annual-footer strong {
       color: var(--ink-secondary);
@@ -411,7 +423,7 @@
   <main class="annual-wrap">
     <section class="annual-hero">
       <div>
-        <div class="annual-eyebrow">数据来源：枝江字幕检索数据库（zjdb.mprlzy.top）· 统计时间：2026.01.01 — 2026.12.23 14:00</div>
+        <div class="annual-eyebrow">统计时间：2026.01.01 — 2026.12.23 14:00 · 基于库内回放元数据与融合字幕计算（详见页底统计口径）</div>
         <h2 class="annual-title"><span class="yr">2026</span>枝江年度热词与五人数据报告</h2>
         <p class="annual-desc">收录 4 张全员年度榜单与贝拉、嘉然、乃琳、心宜、思诺五位成员共 15 张个人年度档案，点击任意卡片可查看大图或保存原图。</p>
       </div>
@@ -435,7 +447,13 @@
     <div id="annualGallery"></div>
 
     <footer class="annual-footer">
-      <strong>数据来源：</strong><a href="/">枝江字幕检索数据库（zjdb.mprlzy.top）</a> · 基于 <strong>Qwen3-ASR v2 与 B 站官方 AI 字幕互补融合 + 声纹发言人标注</strong>语料整理，统计范围为 <strong>2026.01.01 — 2026.12.23 14:00</strong> 的 1,084 场直播回放（已剔除原声与歌词，保留成员真实口语发言）。欢迎转载或二创引用，请注明数据来源。
+      <div class="annual-footer-title">统计口径与数据说明（2026.01.01 — 2026.12.23 14:00）</div>
+      <ul class="annual-footer-list">
+        <li><strong>直播场次</strong>：取自库内 2026 年可见直播回放（同一场次多 P 按 BV 去重计为 1 场，共 1,084 场）；个人卡片按对应成员主账号归属回放统计。</li>
+        <li><strong>开播时长</strong>：汇总各回放分 P 的 B 站视频时长（<code>duration_sec</code>）累加换算为小时；单场最长纪录按同一 BV 下所有分 P 时长之和计算。</li>
+        <li><strong>有效发言句数</strong>：统计 <strong>Qwen3-ASR v2 与 B 站官方 AI 字幕互补融合</strong>后的字幕中，经声纹识别归属成员本人的语句，已剔除游戏/动画原声、他人发言及歌唱/BGM 歌词（全员合计约 202 万句）。</li>
+        <li><strong>热词频次与同比</strong>：按成员本人有效发言计算 2026 年实际提及次数、覆盖场次及对比 2025 年的同比倍数。受语音识别与声纹模型精度影响，少数词条可能存在轻微误差，仅供娱乐与社区参考。</li>
+      </ul>
     </footer>
   </main>
 
