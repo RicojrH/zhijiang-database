@@ -336,6 +336,27 @@
       text-align: center;
     }
 
+    .annual-footer {
+      margin-top: 12px;
+      padding: 16px 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      line-height: 1.65;
+      color: var(--ink-muted);
+    }
+    .annual-footer strong {
+      color: var(--ink-secondary);
+    }
+    .annual-footer a {
+      color: var(--accent-ink);
+      text-decoration: none;
+    }
+    .annual-footer a:hover {
+      text-decoration: underline;
+    }
+
     @media (max-width: 900px) {
       .annual-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .annual-hero { flex-direction: column; align-items: flex-start; }
@@ -390,7 +411,7 @@
   <main class="annual-wrap">
     <section class="annual-hero">
       <div>
-        <div class="annual-eyebrow">统计时间：2026.01.01 — 2026.12.23 14:00 · 剔除原声与歌词的真实口语统计</div>
+        <div class="annual-eyebrow">数据来源：枝江字幕检索数据库（zjdb.mprlzy.top）· 统计时间：2026.01.01 — 2026.12.23 14:00</div>
         <h2 class="annual-title"><span class="yr">2026</span>枝江年度热词与五人数据报告</h2>
         <p class="annual-desc">收录 4 张全员年度榜单与贝拉、嘉然、乃琳、心宜、思诺五位成员共 15 张个人年度档案，点击任意卡片可查看大图或保存原图。</p>
       </div>
@@ -412,6 +433,10 @@
 
     <div class="annual-tabs" id="annualTabs" role="tablist" aria-label="按成员或总榜筛选"></div>
     <div id="annualGallery"></div>
+
+    <footer class="annual-footer">
+      <strong>数据来源：</strong><a href="/">枝江字幕检索数据库（zjdb.mprlzy.top）</a> · 基于 <strong>Qwen3-ASR v2 与 B 站官方 AI 字幕互补融合 + 声纹发言人标注</strong>语料整理，统计范围为 <strong>2026.01.01 — 2026.12.23 14:00</strong> 的 1,084 场直播回放（已剔除原声与歌词，保留成员真实口语发言）。欢迎转载或二创引用，请注明数据来源。
+    </footer>
   </main>
 
   <div class="lb-backdrop hidden" id="lightbox" role="dialog" aria-modal="true" aria-label="高清大图预览">
