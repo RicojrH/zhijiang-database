@@ -20,7 +20,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261224desktop4" />
+  <link rel="stylesheet" href="./styles.css?v=20261224export5" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -98,6 +98,7 @@
   </header>
 
   <main class="main-wrap">
+    <div class="desktop-left-col">
     <section class="search-panel" aria-label="字幕检索条件">
       <div class="desktop-sidebar-head" aria-label="检索筛选工具栏">
         <div class="desktop-sidebar-title-group">
@@ -257,6 +258,45 @@
       </div>
     </section>
 
+    <!-- 桌面端结果页左下角独立卡片：本地勾选并导出 CSV（零额外服务端流量） -->
+    <section class="desktop-export-panel" id="desktopExportPanel" aria-label="批量选择并导出检索结果">
+      <div class="export-idle-view" id="exportIdleView">
+        <button type="button" class="export-trigger-btn" id="exportStartBtn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span id="exportStartBtnLabel">选择并导出结果</span>
+        </button>
+        <div class="export-idle-hint">本地生成 CSV · 单次最多 100 条 · 可跨页勾选</div>
+      </div>
+
+      <div class="export-active-view hidden" id="exportActiveView">
+        <div class="export-progress-track" aria-hidden="true">
+          <div class="export-progress-fill" id="exportProgressFill" style="width:0%;"></div>
+        </div>
+        <div class="export-active-toolbar">
+          <span class="export-count-pill" id="exportCountPill"><strong id="exportCountText">0</strong>/100</span>
+          <div class="export-quick-actions">
+            <button type="button" class="export-mini-btn" id="exportSelectPageBtn">全选当页</button>
+            <button type="button" class="export-mini-btn" id="exportClearSelBtn" disabled>清空</button>
+            <button type="button" class="export-mini-btn export-exit-btn" id="exportExitBtn" title="退出批量选择模式">退出</button>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary export-download-btn" id="exportDownloadBtn" disabled>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span id="exportDownloadLabel">导出 CSV</span>
+        </button>
+        <div class="export-status-msg hidden" id="exportStatusMsg" role="status" aria-live="polite"></div>
+      </div>
+    </section>
+    </div>
+
     <!-- 默认首页总览态（不展示全量字幕，避免加载卡顿） -->
     <section class="landing-board" id="landingBoard" aria-label="语料库总览与快捷入口">
       <div class="announcement-card hidden" id="announcementCard" aria-label="站点公告与更新动态">
@@ -317,7 +357,7 @@
         </span>
         <div class="desktop-tip-body">
           <div class="desktop-tip-title">推荐使用电脑桌面端访问</div>
-          <div class="desktop-tip-desc">大屏可同屏展开全部筛选与前后文，找台词、对比切词更顺手。</div>
+          <div class="desktop-tip-desc">大屏支持左侧筛选 + 右侧看结果，并可勾选批量导出 CSV（最多 100 条）。</div>
         </div>
         <button type="button" class="desktop-tip-close" id="dismissDesktopTipBtn" aria-label="关闭提示" title="本次会话不再显示">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
@@ -363,6 +403,7 @@
           <span class="desktop-sidebar-badge hidden" id="desktopExpandCountBadge">0</span>
         </button>
         <span class="desktop-collapsed-summary" id="desktopCollapsedSummary"></span>
+        <button type="button" class="desktop-collapsed-export-btn hidden" id="desktopCollapsedExportBtn">导出 CSV</button>
       </div>
 
       <div class="session-mode-bar hidden" id="sessionModeBar" role="status"></div>
@@ -370,6 +411,23 @@
       <div class="result-summary-bar">
         <span id="resultSummaryText">—</span>
         <span id="expandedHint" class="expanded-hint hidden"></span>
+      </div>
+
+      <div class="mobile-export-tip" id="mobileExportTip" role="note" aria-label="电脑端导出提示">
+        <span class="mobile-export-tip-icon" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+        </span>
+        <span class="mobile-export-tip-text">需要批量勾选导出 CSV？请前往<strong>电脑端</strong>操作（单次最多本地导出 100 条）</span>
+        <button type="button" class="mobile-export-tip-close" id="dismissMobileExportTipBtn" aria-label="关闭导出提示">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
       </div>
 
       <div class="pager-bar hidden" id="pagerTop" aria-label="顶部翻页导航"></div>
@@ -511,11 +569,11 @@
               <time class="changelog-date">2026-12-24</time>
               <span class="announcement-tag tag-purple">界面优化</span>
             </div>
-            <h4 class="changelog-title">电脑端结果页双栏工作台、手机端 UI 全面重构与全站跟手动效</h4>
+            <h4 class="changelog-title">电脑端双栏工作台与本地导出 CSV、手机端减负重构、跟手动效及反爬加固</h4>
             <ul class="changelog-points">
-              <li><strong>电脑端左侧筛选工作台</strong>：检索出结果后自动切换为宽屏双栏，搜索框与全部筛选条件吸顶固定在左侧，右侧同步浏览台词结果；支持已选计数、「清空筛选」（保留关键词重查）与一键收起/展开侧栏，结果统计栏与「B站原片」主按钮同步精修。</li>
-              <li><strong>手机端全面减负与独立横滑轨道</strong>：双层顶栏保留全部入口；「直播间 / 发言人」改为左侧固定标签 + 右侧独立横滑胶囊轨道（不再重合或截断），进阶筛选收进底部抽屉；首页升级单行公告、一体化 Bento 统计面板与桌面端访问提示，结果卡改为台词正文优先。</li>
-              <li><strong>全站轻量跟手动效</strong>：为按钮、胶囊与卡片补齐即时按压反馈，手机端抽屉与弹窗支持完整进出场及 <strong>1:1 下拉拖关手势</strong>，结果卡片、前后上下文与回顶部按钮平滑过渡，兼顾顺手手感与检索效率。</li>
+              <li><strong>电脑端左侧工作台 &amp; 本地导出 CSV</strong>：检索出结果后切换为宽屏双栏，搜索与筛选固定在左侧、右侧同步浏览台词；筛选区下方新增独立导出卡片，支持跨页勾选最多 <strong>100 条</strong>（含「全选当页」），纯浏览器本地生成 UTF-8 CSV（含直播间、发言人、BV 号、台词正文与跳转时间/链接），零额外服务器带宽消耗。</li>
+              <li><strong>手机端全面减负与独立横滑轨道</strong>：双层顶栏保留全部入口；「直播间 / 发言人」改为左侧固定标签 + 右侧独立横滑轨道（不再重合或截断），进阶筛选收进底部抽屉；结果卡改为台词正文优先、准确度反馈收至 BV 号同行右侧，并补充电脑端导出引导。</li>
+              <li><strong>全站轻量跟手动效 &amp; 公网防扒库加固</strong>：补齐全局即时按压回弹、手机端抽屉/弹窗 <strong>1:1 下拉拖关手势</strong>与平滑进出场；后端同步升级可信代理防 IP 伪造、无感会话校验、深分页与 24 小时拉取行数预算保护，守住公益站点稳定访问。</li>
             </ul>
           </div>
         </article>
@@ -769,6 +827,6 @@
   </button>
 
   <script src="./config.js?v=20261217feedback9"></script>
-  <script src="./app.js?v=20261224desktop4"></script>
+  <script src="./app.js?v=20261224export6"></script>
 </body>
 </html>

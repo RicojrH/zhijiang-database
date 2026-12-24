@@ -6,7 +6,12 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from backend.anti_scrape import AntiScrapeConfig, RateQuota, SlidingWindowLimiter
+from backend.anti_scrape import (
+    AntiScrapeConfig,
+    RateQuota,
+    SlidingWindowLimiter,
+    extract_ip_from_headers,
+)
 from backend.app import create_app
 from zhijiang_corpus.db import CorpusDB
 from zhijiang_corpus.ingest import seed_demo_data
@@ -93,7 +98,8 @@ def test_scraper_ua_blocking_on_data_endpoints(tmp_path: Path) -> None:
         == 200
     )
 
-    # 正常浏览器访问数据接口正常放行
+    # 正常浏览器先访问首页获得无感会话 Cookie 后，数据接口正常放行
+    assert client.get("/", headers=_BROWSER_HEADERS).status_code == 200
     r_ok = client.get("/api/v1/search", params={"q": "小作文"}, headers=_BROWSER_HEADERS)
     assert r_ok.status_code == 200
     assert r_ok.json()["pagination"]["total"] == 5
@@ -103,6 +109,8 @@ def test_public_parameter_guards_vs_local_mode(tmp_path: Path) -> None:
     db_file = _seed_db(tmp_path)
     cfg = AntiScrapeConfig(
         enabled=True,
+        disable_public_videos=False,
+        require_session_token=False,
         max_search_limit=2,
         max_search_offset=2,
         max_session_offset=10,
@@ -193,8 +201,10 @@ def test_public_parameter_guards_vs_local_mode(tmp_path: Path) -> None:
     assert r_win.status_code == 200
     assert len(r_win.json()["items"]) <= 3
 
-    # 5. 默认公网配置不限制搜索翻页深度（用户可以正常翻到第 1000+ 页看早期记录）
+    # 5. 默认公网配置：关闭 /api/v1/videos 列表，不限制关键词搜索翻页深度
     default_pub_client = TestClient(create_app(db_path=db_file, enable_admin=False))
+    assert default_pub_client.get("/", headers=_BROWSER_HEADERS).status_code == 200
+    assert default_pub_client.get("/api/v1/videos", headers=_BROWSER_HEADERS).status_code == 404
     r_deep = default_pub_client.get(
         "/api/v1/search",
         params={"q": "小作文", "offset": 20000},
@@ -203,9 +213,10 @@ def test_public_parameter_guards_vs_local_mode(tmp_path: Path) -> None:
     assert r_deep.status_code == 200
     assert "capped" not in r_deep.json()["pagination"]
 
-    # 6. 本地运维模式不受以上限制
+    # 6. 本地运维模式不受以上限制（含 /api/v1/videos 与无窗口字幕）
     loc_client = TestClient(create_app(db_path=db_file, enable_admin=True))
     assert loc_client.get("/api/v1/search").status_code == 200
+    assert loc_client.get("/api/v1/videos").status_code == 200
     assert (
         loc_client.get("/api/v1/videos/BV1DEMO000001/subtitles", params={"page": 1}).status_code
         == 200
@@ -216,6 +227,7 @@ def test_rate_limiting_and_cors_on_429(tmp_path: Path) -> None:
     db_file = _seed_db(tmp_path)
     cfg = AntiScrapeConfig(
         enabled=True,
+        require_session_token=False,
         search_quota=RateQuota(per_minute=2, per_hour=10),
         strike_threshold=2,
         ban_seconds=120,
@@ -277,3 +289,193 @@ def test_sliding_window_limiter_strike_ban_and_recovery() -> None:
     # 封禁到期后恢复正常
     now[0] += 120.0
     assert limiter.check("1.2.3.4", "search").allowed is True
+
+
+def test_ip_spoofing_protection_and_right_to_left_xff() -> None:
+    # 1. 非可信直连对端伪造 X-Forwarded-For / CF-Connecting-IP=127.0.0.1 一律忽略
+    spoof_headers = {
+        "x-forwarded-for": "127.0.0.1",
+        "cf-connecting-ip": "127.0.0.1",
+        "x-real-ip": "127.0.0.1",
+    }
+    assert extract_ip_from_headers(spoof_headers, "203.0.113.88") == "203.0.113.88"
+
+    # 2. 经过本机反代 (127.0.0.1) 时，攻击者前置伪造 "127.0.0.1, 198.51.100.99" -> 从右向左取真实攻击者 IP
+    proxied_spoof = {
+        "x-forwarded-for": "127.0.0.1, 198.51.100.99",
+        "cf-connecting-ip": "127.0.0.1",
+    }
+    assert extract_ip_from_headers(proxied_spoof, "127.0.0.1") == "198.51.100.99"
+
+    # 3. 只有显式开启 trust_cf_header 且经过可信反代时才信任 CF-Connecting-IP
+    assert (
+        extract_ip_from_headers(
+            {"cf-connecting-ip": "198.51.100.66"},
+            "127.0.0.1",
+            trust_cf_header=True,
+        )
+        == "198.51.100.66"
+    )
+    assert (
+        extract_ip_from_headers(
+            {"cf-connecting-ip": "198.51.100.66"},
+            "203.0.113.88",
+            trust_cf_header=True,
+        )
+        == "203.0.113.88"
+    )
+
+
+def test_public_blocks_context_amplification_and_date_only_dump(tmp_path: Path) -> None:
+    db_file = _seed_db(tmp_path)
+    cfg = AntiScrapeConfig(
+        enabled=True,
+        require_session_token=False,
+        max_search_context_lines=0,
+        max_date_only_offset=2,
+    )
+    pub_client = TestClient(
+        create_app(db_path=db_file, enable_admin=False, anti_scrape_config=cfg)
+    )
+
+    # 1. 公网 /search 传 context_lines=10 被归零，无法靠上下文放大 21 倍拖库
+    r_ctx = pub_client.get(
+        "/api/v1/search",
+        params={"q": "小作文", "context_lines": 10},
+        headers=_BROWSER_HEADERS,
+    )
+    assert r_ctx.status_code == 200
+    items = r_ctx.json()["items"]
+    assert items
+    for it in items:
+        assert not it.get("context")
+
+    # 2. 纯日期范围（无关键词、无 BV 号）超过 max_date_only_offset 被拦截
+    assert (
+        pub_client.get(
+            "/api/v1/search",
+            params={"date_from": "2020-01-01", "offset": 0},
+            headers=_BROWSER_HEADERS,
+        ).status_code
+        == 200
+    )
+    assert (
+        pub_client.get(
+            "/api/v1/search",
+            params={"date_from": "2020-01-01", "offset": 3},
+            headers=_BROWSER_HEADERS,
+        ).status_code
+        == 400
+    )
+
+
+def test_daily_item_budget_deep_search_quota_and_escalating_ban(tmp_path: Path) -> None:
+    db_file = _seed_db(tmp_path)
+
+    # 1. 单 IP 24 小时拉取行数预算防慢速拖库
+    cfg_budget = AntiScrapeConfig(
+        enabled=True,
+        require_session_token=False,
+        max_items_per_day=4,
+        search_quota=RateQuota(per_minute=100, per_hour=500, per_day=1000),
+    )
+    client_budget = TestClient(
+        create_app(db_path=db_file, enable_admin=False, anti_scrape_config=cfg_budget)
+    )
+    h1 = {**_BROWSER_HEADERS, "X-Forwarded-For": "198.51.100.101"}
+    r1 = client_budget.get("/api/v1/search", params={"q": "小作文", "limit": 5}, headers=h1)
+    assert r1.status_code == 200
+    assert len(r1.json()["items"]) >= 4
+    # 已超 24 小时行数预算 -> 下一次数据请求直接 429
+    r2 = client_budget.get("/api/v1/search", params={"q": "小作文", "limit": 1}, headers=h1)
+    assert r2.status_code == 429
+    assert "今日浏览数据量已达保护上限" in r2.json()["detail"]
+
+    # 2. 深分页单独限流（不影响正常浅页检索）
+    cfg_deep = AntiScrapeConfig(
+        enabled=True,
+        require_session_token=False,
+        deep_offset_threshold=100,
+        search_quota=RateQuota(per_minute=20, per_hour=200),
+        deep_search_quota=RateQuota(per_minute=1, per_hour=5),
+    )
+    client_deep = TestClient(
+        create_app(db_path=db_file, enable_admin=False, anti_scrape_config=cfg_deep)
+    )
+    h2 = {**_BROWSER_HEADERS, "X-Forwarded-For": "198.51.100.102"}
+    assert client_deep.get("/api/v1/search", params={"q": "小作文", "offset": 200}, headers=h2).status_code == 200
+    r_deep_block = client_deep.get("/api/v1/search", params={"q": "小作文", "offset": 300}, headers=h2)
+    assert r_deep_block.status_code == 429
+    assert "深度翻页" in r_deep_block.json()["detail"]
+
+    # 3. 阶梯封禁升级（1x -> 3x）
+    now = [1000.0]
+    limiter = SlidingWindowLimiter(
+        AntiScrapeConfig(
+            enabled=True,
+            search_quota=RateQuota(per_minute=1, per_hour=10),
+            strike_threshold=1,
+            ban_seconds=100,
+        ),
+        clock=lambda: now[0],
+    )
+    assert limiter.check("9.9.9.9", "search").allowed is True
+    b1 = limiter.check("9.9.9.9", "search")
+    assert b1.banned is True and b1.retry_after == 100
+    now[0] += 105.0
+    assert limiter.check("9.9.9.9", "search").allowed is True
+    b2 = limiter.check("9.9.9.9", "search")
+    assert b2.banned is True and b2.retry_after == 300
+
+
+def test_session_token_blocks_bare_api_scripts_and_allows_browser_flow(tmp_path: Path) -> None:
+    db_file = _seed_db(tmp_path)
+    pub_app = create_app(db_path=db_file, enable_admin=False)
+    bare_client = TestClient(pub_app)
+
+    # 1. 未访问页面直接裸调 /search（即便伪造浏览器 UA）-> 403 session_expired
+    r_bare = bare_client.get("/api/v1/search", params={"q": "小作文"}, headers=_BROWSER_HEADERS)
+    assert r_bare.status_code == 403
+    assert r_bare.json().get("code") == "session_expired"
+
+    # 2. 伪造假签名 Cookie / Header -> 仍被 403 拦截
+    r_fake = bare_client.get(
+        "/api/v1/search",
+        params={"q": "小作文"},
+        headers={**_BROWSER_HEADERS, "X-ZJ-Token": "9999999999.abcd1234.000000000000000000000000"},
+    )
+    assert r_fake.status_code == 403
+
+    # 3. 爬虫 UA 访问 /api/v1/config 不下发 X-ZJ-Token 与 zj_sid Cookie
+    r_bot_cfg = bare_client.get(
+        "/api/v1/config",
+        headers={"User-Agent": "python-requests/2.31.0", "X-Forwarded-For": "198.51.100.44"},
+    )
+    assert r_bot_cfg.status_code == 200
+    assert not r_bot_cfg.headers.get("x-zj-token")
+    assert "zj_sid=" not in (r_bot_cfg.headers.get("set-cookie") or "")
+
+    # 4. 正常浏览器访问 /api/v1/config 拿 X-ZJ-Token 响应头（即使禁用 Cookie 也能通过 Header 放行，且不污染 JSON 结构）
+    r_cfg = bare_client.get("/api/v1/config", headers=_BROWSER_HEADERS)
+    assert r_cfg.status_code == 200
+    assert "sessionToken" not in r_cfg.json()
+    tok = r_cfg.headers.get("x-zj-token", "")
+    assert tok and tok.count(".") == 2
+
+    no_cookie_client = TestClient(pub_app)
+    r_hdr = no_cookie_client.get(
+        "/api/v1/search",
+        params={"q": "小作文"},
+        headers={**_BROWSER_HEADERS, "X-ZJ-Token": tok},
+    )
+    assert r_hdr.status_code == 200
+    assert r_hdr.json()["pagination"]["total"] == 5
+
+    # 5. 正常浏览器访问首页获取 HttpOnly Cookie 后，无需手传 Header 即可直接检索
+    cookie_client = TestClient(pub_app)
+    r_home = cookie_client.get("/", headers=_BROWSER_HEADERS)
+    assert r_home.status_code == 200
+    assert "zj_sid=" in (r_home.headers.get("set-cookie") or "")
+    r_cookie = cookie_client.get("/api/v1/search", params={"q": "小作文"}, headers=_BROWSER_HEADERS)
+    assert r_cookie.status_code == 200
+    assert r_cookie.json()["pagination"]["total"] == 5

@@ -25,7 +25,7 @@ from zhijiang_corpus.feedback import (
 from zhijiang_corpus.metrics import SiteMetricsDB
 from zhijiang_corpus.search import SearchQuery, SearchService
 
-from ..anti_scrape import AntiScrapeConfig, extract_client_ip
+from ..anti_scrape import AntiScrapeConfig, SlidingWindowLimiter, extract_client_ip
 
 
 class SubtitleFeedbackRequest(BaseModel):
@@ -130,6 +130,7 @@ def build_public_router(
     cfg: AppConfig,
     *,
     anti_scrape_cfg: Optional[AntiScrapeConfig] = None,
+    anti_scrape_limiter: Optional[SlidingWindowLimiter] = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/v1", tags=["Public API"])
     search_svc = SearchService(db)
@@ -293,6 +294,7 @@ def build_public_router(
         offset: int = Query(default=0, ge=0),
     ) -> Dict[str, Any]:
         effective_limit = limit
+        effective_context_lines = context_lines
         effective_max_offset: Optional[int] = None
         if guard.enabled:
             has_q = bool(q and q.strip())
@@ -304,9 +306,13 @@ def build_public_router(
                     detail="请至少输入关键词、BV号或日期范围后再进行检索。",
                 )
             effective_limit = min(limit, guard.max_search_limit)
-            raw_max_offset = (
-                guard.max_session_offset if has_bvid else guard.max_search_offset
-            )
+            effective_context_lines = min(context_lines, guard.max_search_context_lines)
+            if has_bvid:
+                raw_max_offset = guard.max_session_offset
+            elif has_q:
+                raw_max_offset = guard.max_search_offset
+            else:
+                raw_max_offset = guard.max_date_only_offset
             if raw_max_offset > 0:
                 effective_max_offset = raw_max_offset
                 if offset > effective_max_offset:
@@ -334,12 +340,19 @@ def build_public_router(
             include_hidden=False,  # 公网接口始终只返回 is_visible=1
             fuzzy=fuzzy,
             speaker_filter=speaker_filter,
-            context_lines=context_lines,
+            context_lines=effective_context_lines,
             sort=sort,
             limit=effective_limit,
             offset=offset,
         )
         result = search_svc.search(req)
+        if guard.enabled and anti_scrape_limiter is not None:
+            returned_items = result.get("items") or []
+            if returned_items:
+                anti_scrape_limiter.record_items(
+                    extract_client_ip(request, config=guard),
+                    len(returned_items),
+                )
         if effective_max_offset is not None:
             pg = result.get("pagination")
             if isinstance(pg, dict):
@@ -373,6 +386,11 @@ def build_public_router(
     ) -> Dict[str, Any]:
         effective_limit = limit
         if guard.enabled:
+            if guard.disable_public_videos:
+                raise HTTPException(
+                    status_code=404,
+                    detail="公网接口已关闭视频列表遍历。",
+                )
             effective_limit = min(limit, guard.max_videos_limit)
             if offset > guard.max_videos_offset:
                 raise HTTPException(
@@ -394,6 +412,7 @@ def build_public_router(
 
     @router.get("/videos/{bvid}/subtitles", summary="按时间窗口读取某场直播的连续上下文字幕")
     def video_subtitles(
+        request: Request,
         bvid: str,
         page: int = Query(default=1, ge=1),
         start_sec: Optional[float] = Query(default=None, ge=0.0),
@@ -419,12 +438,20 @@ def build_public_router(
                         detail=f"单次上下文时间窗口不能超过 {int(guard.max_subtitle_window_sec)} 秒。",
                     )
             effective_limit = min(limit, guard.max_subtitle_window_limit)
-        return search_svc.get_subtitle_window(
+        result = search_svc.get_subtitle_window(
             bvid=bvid,
             page=page,
             start_sec=start_sec,
             end_sec=end_sec,
             limit=effective_limit,
         )
+        if guard.enabled and anti_scrape_limiter is not None:
+            returned_items = result.get("items") or []
+            if returned_items:
+                anti_scrape_limiter.record_items(
+                    extract_client_ip(request, config=guard),
+                    len(returned_items),
+                )
+        return result
 
     return router

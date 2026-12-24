@@ -50,6 +50,7 @@
   ];
 
   const EXTRA_MEMBERS = new Set(["向晚"]);
+  const MAX_EXPORT_ITEMS = 100;
 
   const state = {
     selectedUps: new Set(),
@@ -62,6 +63,9 @@
     pageLimit: 20,
     hasSearched: false,
     sidebarCollapsed: false,
+    exportMode: false,
+    exportSelected: new Map(),
+    currentItems: [],
     announcementsExpanded: false,
     prevSearchState: null,
     activeSessionMeta: null,
@@ -77,7 +81,8 @@
       enabled: CFG.ENABLE_FEEDBACK === true,
       bilibiliUid: String(CFG.BILIBILI_UID || "").replace(/\D+/g, ""),
       submitting: new Set()
-    }
+    },
+    sessionToken: ""
   };
 
   const $ = (id) => document.getElementById(id);
@@ -100,6 +105,44 @@
     if (payload.bilibiliUid != null) {
       state.feedback.bilibiliUid = String(payload.bilibiliUid).replace(/\D+/g, "");
     }
+    if (typeof payload.sessionToken === "string" && payload.sessionToken.trim()) {
+      state.sessionToken = payload.sessionToken.trim();
+    }
+  }
+
+  function captureSessionHeader(resp) {
+    if (!resp || !resp.headers) return;
+    const tok = (resp.headers.get("X-ZJ-Token") || "").trim();
+    if (tok) state.sessionToken = tok;
+  }
+
+  function buildDataHeaders() {
+    return state.sessionToken ? { "X-ZJ-Token": state.sessionToken } : {};
+  }
+
+  async function refreshSessionToken() {
+    try {
+      const cRes = await fetch(`${API_BASE}/api/v1/config`, { cache: "no-store" });
+      if (cRes.ok) {
+        captureSessionHeader(cRes);
+        applyFeedbackConfig(await cRes.json());
+        return Boolean(state.sessionToken);
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  async function fetchProtectedApi(url) {
+    let resp = await fetch(url, { headers: buildDataHeaders() });
+    if (resp.status === 403) {
+      let body = null;
+      try { body = await resp.clone().json(); } catch (_) {}
+      if (body && body.code === "session_expired") {
+        await refreshSessionToken();
+        resp = await fetch(url, { headers: buildDataHeaders() });
+      }
+    }
+    return resp;
   }
 
   function feedbackControlHtml(it) {
@@ -354,9 +397,10 @@
     state.hasSearched = false;
     $("landingBoard").classList.remove("hidden");
     $("resultsSection").classList.add("hidden");
-    document.body.classList.remove("is-results-view", "is-desktop-sidebar-collapsed");
+    document.body.classList.remove("is-results-view", "is-desktop-sidebar-collapsed", "is-export-mode");
     updateSearchPlaceholder();
     updateDesktopSidebarState();
+    syncExportUI();
   }
 
   function showResultsMode() {
@@ -365,8 +409,245 @@
     $("resultsSection").classList.remove("hidden");
     document.body.classList.add("is-results-view");
     document.body.classList.toggle("is-desktop-sidebar-collapsed", state.sidebarCollapsed);
+    document.body.classList.toggle("is-export-mode", state.exportMode && !isMobileViewport());
     updateSearchPlaceholder();
     updateDesktopSidebarState();
+    syncExportUI();
+  }
+
+  function showExportStatus(message, kind = "", autoHideMs = 0) {
+    const el = $("exportStatusMsg");
+    if (!el) return;
+    clearTimeout(el._timer);
+    if (!message) {
+      el.className = "export-status-msg hidden";
+      el.textContent = "";
+      return;
+    }
+    el.className = `export-status-msg${kind ? ` ${kind}` : ""}`;
+    el.textContent = message;
+    if (autoHideMs > 0) {
+      el._timer = setTimeout(() => {
+        if (el.textContent === message) {
+          el.className = "export-status-msg hidden";
+          el.textContent = "";
+        }
+      }, autoHideMs);
+    }
+  }
+
+  function pulseExportLimitPill() {
+    const pill = $("exportCountPill");
+    if (!pill) return;
+    pill.classList.remove("is-limit");
+    void pill.offsetWidth;
+    pill.classList.add("is-limit");
+    clearTimeout(pill._limitTimer);
+    pill._limitTimer = setTimeout(() => {
+      if (state.exportSelected.size < MAX_EXPORT_ITEMS) {
+        pill.classList.remove("is-limit");
+      }
+    }, 900);
+  }
+
+  function setExportMode(enabled) {
+    state.exportMode = Boolean(enabled);
+    document.body.classList.toggle("is-export-mode", state.exportMode && state.hasSearched && !isMobileViewport());
+    if (!state.exportMode) {
+      showExportStatus("");
+    }
+    syncExportUI();
+  }
+
+  function syncExportUI() {
+    const idleView = $("exportIdleView");
+    const activeView = $("exportActiveView");
+    const startLabel = $("exportStartBtnLabel");
+    const countText = $("exportCountText");
+    const countPill = $("exportCountPill");
+    const progressFill = $("exportProgressFill");
+    const selectPageBtn = $("exportSelectPageBtn");
+    const clearSelBtn = $("exportClearSelBtn");
+    const downloadBtn = $("exportDownloadBtn");
+    const downloadLabel = $("exportDownloadLabel");
+    const collapsedExportBtn = $("desktopCollapsedExportBtn");
+
+    const count = state.exportSelected.size;
+    const active = state.exportMode && state.hasSearched && !isMobileViewport();
+
+    if (idleView) idleView.classList.toggle("hidden", active);
+    if (activeView) activeView.classList.toggle("hidden", !active);
+    if (startLabel) {
+      startLabel.textContent = count > 0 ? `继续选择并导出（已选 ${count} 条）` : "选择并导出结果";
+    }
+    if (countText) countText.textContent = String(count);
+    if (countPill) countPill.classList.toggle("is-limit", count >= MAX_EXPORT_ITEMS);
+    if (progressFill) {
+      progressFill.style.width = `${Math.min(100, (count / MAX_EXPORT_ITEMS) * 100)}%`;
+    }
+
+    const pageIds = state.currentItems.map((it) => Number(it.id));
+    const allPageSelected = pageIds.length > 0 && pageIds.every((id) => state.exportSelected.has(id));
+    if (selectPageBtn) {
+      selectPageBtn.disabled = pageIds.length === 0;
+      selectPageBtn.textContent = allPageSelected ? "取消当页" : "全选当页";
+    }
+    if (clearSelBtn) {
+      clearSelBtn.disabled = count === 0;
+    }
+    if (downloadBtn) {
+      downloadBtn.disabled = count === 0;
+    }
+    if (downloadLabel) {
+      downloadLabel.textContent = count > 0 ? `导出 CSV（${count} 条）` : "导出 CSV";
+    }
+    if (collapsedExportBtn) {
+      collapsedExportBtn.classList.toggle("hidden", !(active && count > 0));
+      collapsedExportBtn.textContent = `导出 CSV（${count} 条）`;
+    }
+    const mobileExportTip = $("mobileExportTip");
+    if (mobileExportTip) {
+      mobileExportTip.classList.toggle("is-empty", state.currentItems.length === 0);
+    }
+
+    document.querySelectorAll(".hit-card[data-sub-id]").forEach((card) => {
+      const id = Number(card.dataset.subId);
+      const checked = state.exportSelected.has(id);
+      card.classList.toggle("is-selected", checked);
+      const cb = card.querySelector(".hit-select-checkbox");
+      if (cb && cb.checked !== checked) cb.checked = checked;
+      const txt = card.querySelector(".hit-select-text");
+      if (txt) txt.textContent = checked ? "已选" : "选择";
+    });
+  }
+
+  function toggleExportItem(subId) {
+    const id = Number(subId);
+    if (!Number.isFinite(id)) return false;
+    if (state.exportSelected.has(id)) {
+      state.exportSelected.delete(id);
+      if (state.exportSelected.size < MAX_EXPORT_ITEMS) {
+        showExportStatus("");
+      }
+      syncExportUI();
+      return true;
+    }
+    if (state.exportSelected.size >= MAX_EXPORT_ITEMS) {
+      pulseExportLimitPill();
+      showExportStatus(`单次最多选择 ${MAX_EXPORT_ITEMS} 条，请先取消部分条目或直接导出`, "is-warn", 3200);
+      syncExportUI();
+      return false;
+    }
+    const item = state.currentItems.find((it) => Number(it.id) === id);
+    if (!item) return false;
+    state.exportSelected.set(id, item);
+    syncExportUI();
+    return true;
+  }
+
+  function toggleSelectCurrentPage() {
+    if (!state.currentItems.length) return;
+    const allSelected = state.currentItems.every((it) => state.exportSelected.has(Number(it.id)));
+    if (allSelected) {
+      state.currentItems.forEach((it) => state.exportSelected.delete(Number(it.id)));
+      showExportStatus("");
+      syncExportUI();
+      return;
+    }
+    let added = 0;
+    let skipped = 0;
+    for (const it of state.currentItems) {
+      const id = Number(it.id);
+      if (state.exportSelected.has(id)) continue;
+      if (state.exportSelected.size >= MAX_EXPORT_ITEMS) {
+        skipped += 1;
+        continue;
+      }
+      state.exportSelected.set(id, it);
+      added += 1;
+    }
+    if (skipped > 0) {
+      pulseExportLimitPill();
+      const msg = added > 0
+        ? `已达 ${MAX_EXPORT_ITEMS} 条上限，已自动选中当页前 ${added} 条`
+        : `已达 ${MAX_EXPORT_ITEMS} 条上限，请先取消部分条目或直接导出`;
+      showExportStatus(msg, "is-warn", 3400);
+    } else {
+      showExportStatus("");
+    }
+    syncExportUI();
+  }
+
+  function clearExportSelection() {
+    if (state.exportSelected.size === 0) return;
+    state.exportSelected.clear();
+    showExportStatus("");
+    syncExportUI();
+  }
+
+  function csvCell(val) {
+    const s = String(val == null ? "" : val).replace(/\r\n|\r|\n/g, " ");
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+
+  function formatExportRoom(it) {
+    const isUnattr = !it.up_name || it.up_name === "A-SOUL" || it.up_name === "unknown" || it.up_name === "未知";
+    return isUnattr ? "未区分直播间" : it.up_name;
+  }
+
+  function formatExportSpeaker(it) {
+    if (it.speaker_name) return it.speaker_name;
+    if (it.scene_type === "solo" && it.up_name) return `${it.up_name} (单播默认)`;
+    return "未标注";
+  }
+
+  function exportSelectedToCsv() {
+    const items = Array.from(state.exportSelected.values());
+    if (!items.length) return;
+
+    const header = ["直播间", "发言人", "发布日期", "场次(BV号)", "分P", "场次标题", "字幕内容", "跳转时间", "跳转链接"];
+    const lines = [header.map(csvCell).join(",")];
+
+    for (const it of items) {
+      const links = buildJumpLinks(it);
+      const titleText = it.part_title && it.part_title !== it.title
+        ? `${it.title || ""} · ${it.part_title}`
+        : (it.title || "");
+      const timeRange = it.end_hms ? `${it.start_hms || ""} ~ ${it.end_hms}` : (it.start_hms || "");
+      lines.push([
+        formatExportRoom(it),
+        formatExportSpeaker(it),
+        it.pub_date || "",
+        it.bvid || "",
+        `P${Number(it.page || 1)}`,
+        titleText,
+        it.content || "",
+        timeRange,
+        links.copyUrl
+      ].map(csvCell).join(","));
+    }
+
+    const csvContent = "\uFEFF" + lines.join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+    const rawTag = ($("qInput") && $("qInput").value.trim()) || ($("bvidFilter") && $("bvidFilter").value.trim()) || "检索结果";
+    const safeTag = rawTag.replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 24) || "检索结果";
+    const filename = `枝江字幕_${safeTag}_${stamp}_${items.length}条.csv`;
+
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+
+    showExportStatus(`已在本地生成并导出 ${items.length} 条至 CSV`, "is-success", 2800);
   }
 
   function getAllMembers() {
@@ -1414,7 +1695,7 @@
 
     try {
       const t0 = performance.now();
-      const resp = await fetch(`${API_BASE}/api/v1/search?${params.toString()}`);
+      const resp = await fetchProtectedApi(`${API_BASE}/api/v1/search?${params.toString()}`);
       if (!resp.ok) {
         let detail = "";
         try {
@@ -1465,6 +1746,8 @@
       renderSessionModeBar(bv, data.items || [], data.redirected_from || null);
 
       if (!data.items || !data.items.length) {
+        state.currentItems = [];
+        syncExportUI();
         $("hitList").innerHTML = `
           <div class="state-box">
             没有找到匹配的字幕条目。可以尝试缩短关键词、开启“同音/别称模糊扩展”或切换至“全部直播间”与“全部发言人”。
@@ -1472,6 +1755,8 @@
         `;
         return;
       }
+
+      state.currentItems = data.items;
 
       $("hitList").innerHTML = data.items.map((it, idx) => {
         const t = getTheme(it.up_name);
@@ -1567,8 +1852,18 @@
               title="查看本场直播全部字幕（清空关键词并锁定此 BV 号）">
               查本场
             </button>`;
+        const isChecked = state.exportSelected.has(Number(it.id));
         return `
-          <article class="hit-card" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};--i:${Math.min(idx, 6)};">
+          <article class="hit-card${isChecked ? " is-selected" : ""}" data-sub-id="${Number(it.id)}" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};--i:${Math.min(idx, 6)};">
+            <label class="hit-select-control" title="勾选此条用于本地导出 CSV">
+              <input type="checkbox" class="hit-select-checkbox" data-select-id="${Number(it.id)}" ${isChecked ? "checked" : ""} aria-label="选择此条字幕用于导出" />
+              <span class="hit-select-box" aria-hidden="true">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+              </span>
+              <span class="hit-select-text">${isChecked ? "已选" : "选择"}</span>
+            </label>
             <div class="hit-meta">
               <div class="hit-meta-primary">
                 <span class="badge badge-member" title="${esc(roomTitle)}">
@@ -1584,6 +1879,7 @@
                 <span class="badge badge-scene">${esc(sceneName)}</span>
                 ${sourceBadge}
                 <span class="hit-meta-bvid">${esc(it.bvid)} · P${it.page}</span>
+                ${feedbackControlHtml(it)}
               </div>
             </div>
             <div class="hit-content">${highlightText(it.content, q, data.fuzzy_expanded)}</div>
@@ -1609,7 +1905,6 @@
                 </a>
               </div>
             </div>
-            ${feedbackControlHtml(it)}
             <div class="ctx-drawer hidden" id="ctx-${it.id}"></div>
           </article>
         `;
@@ -1702,6 +1997,24 @@
         });
       });
 
+      $("hitList").querySelectorAll(".hit-select-checkbox").forEach((cb) => {
+        cb.addEventListener("click", (e) => e.stopPropagation());
+        cb.addEventListener("change", () => {
+          toggleExportItem(Number(cb.dataset.selectId));
+        });
+      });
+
+      $("hitList").querySelectorAll(".hit-card[data-sub-id]").forEach((card) => {
+        card.addEventListener("click", (e) => {
+          if (!state.exportMode || isMobileViewport()) return;
+          if (e.target.closest("a, button, input, label, .ctx-drawer, .hit-feedback-row, .badge-source")) return;
+          const sel = window.getSelection ? window.getSelection().toString() : "";
+          if (sel) return;
+          toggleExportItem(Number(card.dataset.subId));
+        });
+      });
+
+      syncExportUI();
       renderPager("pagerTop", "top");
       renderPager("pagerBottom", "bottom");
 
@@ -1714,6 +2027,8 @@
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
     } catch (err) {
+      state.currentItems = [];
+      syncExportUI();
       $("hitList").innerHTML = `<div class="state-box">检索提示：${esc(err.message)}</div>`;
     }
   }
@@ -1865,7 +2180,7 @@
         end_sec: String(startSec + 25),
         limit: "30"
       });
-      const r = await fetch(`${API_BASE}/api/v1/videos/${encodeURIComponent(bvid)}/subtitles?${qs.toString()}`);
+      const r = await fetchProtectedApi(`${API_BASE}/api/v1/videos/${encodeURIComponent(bvid)}/subtitles?${qs.toString()}`);
       if (!r.ok) {
         let detail = "";
         try {
@@ -1971,6 +2286,9 @@
     state.prevSearchState = null;
     state.activeSessionMeta = null;
     state.sidebarCollapsed = false;
+    state.exportMode = false;
+    state.exportSelected.clear();
+    state.currentItems = [];
     state.selectedUps.clear();
     state.selectedSpeakers.clear();
     state.selectedScenes.clear();
@@ -2045,6 +2363,43 @@
     if ($("desktopSidebarExpandBtn")) {
       $("desktopSidebarExpandBtn").addEventListener("click", () => setDesktopSidebarCollapsed(false));
     }
+    if ($("exportStartBtn")) {
+      $("exportStartBtn").addEventListener("click", () => setExportMode(true));
+    }
+    if ($("exportExitBtn")) {
+      $("exportExitBtn").addEventListener("click", () => setExportMode(false));
+    }
+    if ($("exportSelectPageBtn")) {
+      $("exportSelectPageBtn").addEventListener("click", toggleSelectCurrentPage);
+    }
+    if ($("exportClearSelBtn")) {
+      $("exportClearSelBtn").addEventListener("click", clearExportSelection);
+    }
+    if ($("exportDownloadBtn")) {
+      $("exportDownloadBtn").addEventListener("click", exportSelectedToCsv);
+    }
+    if ($("desktopCollapsedExportBtn")) {
+      $("desktopCollapsedExportBtn").addEventListener("click", exportSelectedToCsv);
+    }
+    const mobileExportTipEl = $("mobileExportTip");
+    const dismissMobileExportTipBtn = $("dismissMobileExportTipBtn");
+    if (mobileExportTipEl) {
+      try {
+        if (sessionStorage.getItem("zj_hide_mobile_export_tip") === "1") {
+          mobileExportTipEl.classList.add("hidden");
+        }
+      } catch (_) {}
+      if (dismissMobileExportTipBtn) {
+        dismissMobileExportTipBtn.addEventListener("click", () => {
+          try { sessionStorage.setItem("zj_hide_mobile_export_tip", "1"); } catch (_) {}
+          mobileExportTipEl.classList.add("is-dismissing");
+          setTimeout(() => {
+            mobileExportTipEl.classList.add("hidden");
+            mobileExportTipEl.classList.remove("is-dismissing");
+          }, 160);
+        });
+      }
+    }
     if ($("mobileResetBtn")) {
       $("mobileResetBtn").addEventListener("click", resetAll);
     }
@@ -2111,6 +2466,8 @@
     if (mobileMq && mobileMq.addEventListener) {
       mobileMq.addEventListener("change", () => {
         if (!isMobileViewport()) setMobileFiltersOpen(false);
+        document.body.classList.toggle("is-export-mode", state.exportMode && state.hasSearched && !isMobileViewport());
+        syncExportUI();
         updateSearchPlaceholder();
         if (state.stats) renderAnnouncements(state.stats.announcements);
       });
@@ -2276,6 +2633,7 @@
         fetch(`${API_BASE}/api/v1/config`, { cache: "no-store" })
       ]);
       if (mRes.ok) {
+        captureSessionHeader(mRes);
         const mData = await mRes.json();
         state.members = mData.members || [];
         if (mData.site) {
@@ -2283,10 +2641,12 @@
         }
       }
       if (sRes.ok) {
+        captureSessionHeader(sRes);
         state.stats = await sRes.json();
         lastStatsFetchAt = Date.now();
       }
       if (cRes.ok) {
+        captureSessionHeader(cRes);
         applyFeedbackConfig(await cRes.json());
       }
     } catch (err) {

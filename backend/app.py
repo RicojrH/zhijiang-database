@@ -31,6 +31,9 @@ from .anti_scrape import (
     ROBOTS_TXT_CONTENT,
     AntiScrapeConfig,
     AntiScrapeMiddleware,
+    SessionTokenManager,
+    SlidingWindowLimiter,
+    load_or_create_session_secret,
 )
 from .routers.public import build_public_router
 
@@ -88,13 +91,24 @@ def create_app(
     )
 
     # 先挂反爬虫/限流中间件，再挂 CORSMiddleware（后挂的在最外层，保证 429/403 响应同样带有 CORS 头）
-    app.add_middleware(AntiScrapeMiddleware, config=anti_scrape_cfg)
+    anti_scrape_limiter = SlidingWindowLimiter(anti_scrape_cfg)
+    session_manager = SessionTokenManager(
+        load_or_create_session_secret(cfg.db_path.parent / ".session_secret"),
+        ttl_seconds=anti_scrape_cfg.session_token_ttl_seconds,
+    )
+    app.add_middleware(
+        AntiScrapeMiddleware,
+        config=anti_scrape_cfg,
+        limiter=anti_scrape_limiter,
+        session_manager=session_manager,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_parse_cors_origins(),
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] if enable_admin else ["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
+        expose_headers=["X-ZJ-Token"],
     )
 
     @app.get("/robots.txt", include_in_schema=False)
@@ -102,7 +116,14 @@ def create_app(
         return PlainTextResponse(ROBOTS_TXT_CONTENT, media_type="text/plain; charset=utf-8")
 
     # 1. 公网检索 API 与唯一受限点击反馈入口（始终挂载）
-    app.include_router(build_public_router(db, cfg, anti_scrape_cfg=anti_scrape_cfg))
+    app.include_router(
+        build_public_router(
+            db,
+            cfg,
+            anti_scrape_cfg=anti_scrape_cfg,
+            anti_scrape_limiter=anti_scrape_limiter,
+        )
+    )
 
     # 2. 本地私有管理 API 与运维调试台（仅本地模式挂载，云端部署默认彻底关闭且不加载 admin 依赖）
     if enable_admin:

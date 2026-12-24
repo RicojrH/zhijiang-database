@@ -969,6 +969,7 @@ def test_room_and_speaker_independent_search(tmp_path: Path) -> None:
 
     pub_app = create_app(db_path=db.db_path, enable_admin=False)
     client = TestClient(pub_app)
+    assert client.get("/").status_code == 200
 
     # A. 仅限直播间=嘉然（不过滤发言人）-> 嘉然直播间全部 5 条（含乃琳、合唱、原声、单播）
     r_room = client.get("/api/v1/search", params={"q": "火锅", "up_name": "嘉然"}).json()
@@ -1796,6 +1797,7 @@ def test_hot_searches_recording_dedup_blocklist_and_nginx_backfill(tmp_path: Pat
 
     h1 = {"User-Agent": "Mozilla/5.0 Chrome/120", "X-Forwarded-For": "203.0.113.1"}
     h2 = {"User-Agent": "Mozilla/5.0 Firefox/121", "X-Forwarded-For": "203.0.113.2"}
+    assert client.get("/", headers=h1).status_code == 200
     assert client.get("/api/v1/search", params={"q": "小作文"}, headers=h1).status_code == 200
     assert client.get("/api/v1/search", params={"q": "小作文", "offset": 20}, headers=h1).status_code == 200
     assert client.get("/api/v1/search", params={"q": "小作文"}, headers=h2).status_code == 200
@@ -2675,6 +2677,7 @@ def test_admin_patch_single_subtitle_content_fts_and_delta(tmp_path: Path) -> No
     apply_delta(cloud_db, edit_patch)
 
     cloud_client = TestClient(create_app(db_path=cloud_path, enable_admin=False))
+    assert cloud_client.get("/").status_code == 200
     cloud_old = cloud_client.get("/api/v1/search", params={"q": "骑手", "fuzzy": "false"}).json()
     assert cloud_old["pagination"]["total"] == 0
     cloud_new = cloud_client.get("/api/v1/search", params={"q": "起手", "fuzzy": "false"}).json()
