@@ -61,6 +61,7 @@
     totalHits: 0,
     pageLimit: 20,
     hasSearched: false,
+    sidebarCollapsed: false,
     announcementsExpanded: false,
     prevSearchState: null,
     activeSessionMeta: null,
@@ -274,12 +275,16 @@
     updateSearchPlaceholder();
   }
 
+  function isDesktopSidebarViewport() {
+    return window.innerWidth >= 960;
+  }
+
   function updateSearchPlaceholder() {
     const input = $("qInput");
     if (!input) return;
     const ups = Array.from(state.selectedUps);
     const speakers = Array.from(state.selectedSpeakers);
-    if (isMobileViewport()) {
+    if (isMobileViewport() || (state.hasSearched && isDesktopSidebarViewport())) {
       if (ups.length > 0 && speakers.length > 0) {
         input.placeholder = `在${ups.join("/")}搜 ${speakers.join("/")} 发言…`;
       } else if (speakers.length > 0) {
@@ -287,7 +292,9 @@
       } else if (ups.length > 0) {
         input.placeholder = `在 ${ups.join("、")}直播间 搜台词…`;
       } else {
-        input.placeholder = "搜台词、热梗、名场面…";
+        input.placeholder = isMobileViewport()
+          ? "搜台词、热梗、名场面…"
+          : "搜台词、热梗…（空格分隔多词）";
       }
       return;
     }
@@ -334,16 +341,32 @@
     return Boolean(q || bvid || df || dt);
   }
 
+  function setDesktopSidebarCollapsed(collapsed) {
+    state.sidebarCollapsed = Boolean(collapsed);
+    document.body.classList.toggle("is-desktop-sidebar-collapsed", state.sidebarCollapsed && state.hasSearched);
+    const collapseBtn = $("desktopSidebarCollapseBtn");
+    if (collapseBtn) {
+      collapseBtn.setAttribute("aria-expanded", state.sidebarCollapsed ? "false" : "true");
+    }
+  }
+
   function showLandingMode() {
     state.hasSearched = false;
     $("landingBoard").classList.remove("hidden");
     $("resultsSection").classList.add("hidden");
+    document.body.classList.remove("is-results-view", "is-desktop-sidebar-collapsed");
+    updateSearchPlaceholder();
+    updateDesktopSidebarState();
   }
 
   function showResultsMode() {
     state.hasSearched = true;
     $("landingBoard").classList.add("hidden");
     $("resultsSection").classList.remove("hidden");
+    document.body.classList.add("is-results-view");
+    document.body.classList.toggle("is-desktop-sidebar-collapsed", state.sidebarCollapsed);
+    updateSearchPlaceholder();
+    updateDesktopSidebarState();
   }
 
   function getAllMembers() {
@@ -380,16 +403,37 @@
     }
   }
 
-  function renderMemberChips() {
+  function centerChipInStrip(strip, chipEl) {
+    if (!strip || !chipEl || !isMobileViewport()) return;
+    const stripRect = strip.getBoundingClientRect();
+    const chipRect = chipEl.getBoundingClientRect();
+    const targetLeft = strip.scrollLeft + (chipRect.left - stripRect.left) - (stripRect.width / 2) + (chipRect.width / 2);
+    const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    const clamped = Math.max(0, Math.min(maxScroll, targetLeft));
+    strip.scrollTo({ left: clamped, behavior: "smooth" });
+  }
+
+  function renderMemberChips(focusUpName) {
     const wrap = $("memberStrip");
+    const prevTrack = wrap.querySelector(".strip-chips-track");
+    const prevScroll = prevTrack ? prevTrack.scrollLeft : 0;
     const members = getVisibleMembers();
 
     const allActive = state.selectedUps.size === 0 ? "active" : "";
     const allChipStyle = isDarkMode()
       ? "--chip-color:#849AD6;--chip-bg:rgba(132,154,214,0.16);--chip-ink:#D4E0FC;"
       : "--chip-color:#576690;--chip-bg:#F1F3F8;--chip-ink:#1B2232;";
+    const roomCaveat = "第三方录播补全的早期及缺失双播/团播/特别场次未区分所属直播间，筛选任意直播间时均会一并展示";
+    const labelHtml = `
+      <span class="strip-label">
+        <span>直播间<span class="strip-label-hint">（可多选）</span></span>
+        <span class="sidebar-info-tip" tabindex="0" role="note" aria-label="${esc(roomCaveat)}">
+          <span class="sidebar-info-icon" aria-hidden="true">?</span>
+          <span class="sidebar-info-popover" role="tooltip">${esc(roomCaveat)}</span>
+        </span>
+      </span>
+    `;
     const allBtn = `
-      <span class="strip-label">直播间<span class="strip-label-hint">（可多选）</span></span>
       <button type="button" class="member-chip ${allActive}"
         data-up="" style="${allChipStyle}">
         <span class="label-desktop">全部直播间</span>
@@ -415,7 +459,15 @@
       </label>
     `;
 
-    wrap.innerHTML = allBtn + memberBtns + moreToggle;
+    wrap.innerHTML = labelHtml + `<div class="strip-chips-track">${allBtn + memberBtns}</div>` + moreToggle;
+    const track = wrap.querySelector(".strip-chips-track");
+    if (track) {
+      track.scrollLeft = prevScroll;
+      if (focusUpName !== undefined && isMobileViewport()) {
+        const targetBtn = Array.from(track.querySelectorAll(".member-chip")).find((b) => (b.dataset.up || "") === focusUpName);
+        if (targetBtn) centerChipInStrip(track, targetBtn);
+      }
+    }
     wrap.querySelectorAll(".member-chip").forEach((btn) => {
       btn.addEventListener("click", () => toggleMember(btn.dataset.up || "", false));
     });
@@ -427,17 +479,28 @@
     }
   }
 
-  function renderSpeakerChips() {
+  function renderSpeakerChips(focusSpeakerName) {
     const wrap = $("speakerStrip");
     if (!wrap) return;
+    const prevTrack = wrap.querySelector(".strip-chips-track");
+    const prevScroll = prevTrack ? prevTrack.scrollLeft : 0;
     const members = getVisibleMembers();
 
     const allActive = state.selectedSpeakers.size === 0 ? "active" : "";
     const allChipStyle = isDarkMode()
       ? "--chip-color:#849AD6;--chip-bg:rgba(132,154,214,0.16);--chip-ink:#D4E0FC;"
       : "--chip-color:#576690;--chip-bg:#F1F3F8;--chip-ink:#1B2232;";
+    const speakerCaveat = "发言人识别由声纹识别实现，可能出现错误，单播默认发言人为本人";
+    const labelHtml = `
+      <span class="strip-label">
+        <span>发言人<span class="strip-label-hint">（可多选）</span></span>
+        <span class="sidebar-info-tip" tabindex="0" role="note" aria-label="${esc(speakerCaveat)}">
+          <span class="sidebar-info-icon" aria-hidden="true">?</span>
+          <span class="sidebar-info-popover" role="tooltip">${esc(speakerCaveat)}</span>
+        </span>
+      </span>
+    `;
     const allBtn = `
-      <span class="strip-label">发言人<span class="strip-label-hint">（可多选）</span></span>
       <button type="button" class="member-chip ${allActive}"
         data-speaker="" style="${allChipStyle}">
         <span class="label-desktop">全部发言人</span>
@@ -463,7 +526,15 @@
       </label>
     `;
 
-    wrap.innerHTML = allBtn + speakerBtns + moreToggle;
+    wrap.innerHTML = labelHtml + `<div class="strip-chips-track">${allBtn + speakerBtns}</div>` + moreToggle;
+    const track = wrap.querySelector(".strip-chips-track");
+    if (track) {
+      track.scrollLeft = prevScroll;
+      if (focusSpeakerName !== undefined && isMobileViewport()) {
+        const targetBtn = Array.from(track.querySelectorAll(".member-chip")).find((b) => (b.dataset.speaker || "") === focusSpeakerName);
+        if (targetBtn) centerChipInStrip(track, targetBtn);
+      }
+    }
     wrap.querySelectorAll(".member-chip").forEach((btn) => {
       btn.addEventListener("click", () => toggleSpeaker(btn.dataset.speaker || ""));
     });
@@ -505,7 +576,7 @@
       }
     }
     applyThemeAccent();
-    renderMemberChips();
+    renderMemberChips(upName);
     updateMobileFilterBadge();
     if (hasActiveQueryCondition()) {
       runSearch(1, false);
@@ -585,13 +656,140 @@
   function syncModalBodyLock() {
     const anyModalOpen = ["aboutModal", "qaModal", "changelogModal"].some((id) => {
       const el = $(id);
-      return el && !el.classList.contains("hidden");
+      return el && !el.classList.contains("hidden") && !el.classList.contains("is-closing");
     });
     const sheetEl = $("mobileFilterSheet");
-    const sheetOpen = Boolean(sheetEl && sheetEl.classList.contains("is-open") && isMobileViewport());
+    const sheetOpen = Boolean(
+      sheetEl &&
+      sheetEl.classList.contains("is-open") &&
+      !sheetEl.classList.contains("is-closing") &&
+      isMobileViewport()
+    );
     const locked = anyModalOpen || sheetOpen;
     document.documentElement.classList.toggle("modal-open", locked);
     document.body.classList.toggle("modal-open", locked);
+  }
+
+  function closeModalAnimated(modalEl) {
+    if (!modalEl || modalEl.classList.contains("hidden") || modalEl.classList.contains("is-closing")) return;
+    clearTimeout(modalEl._closeTimer);
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      modalEl.classList.add("hidden");
+      syncModalBodyLock();
+      return;
+    }
+    modalEl.classList.add("is-closing");
+    syncModalBodyLock();
+    modalEl._closeTimer = setTimeout(() => {
+      modalEl.classList.remove("is-closing");
+      modalEl.classList.add("hidden");
+      syncModalBodyLock();
+    }, 155);
+  }
+
+  function openModalAnimated(modalEl) {
+    if (!modalEl) return;
+    clearTimeout(modalEl._closeTimer);
+    modalEl.classList.remove("is-closing", "hidden");
+    const card = modalEl.querySelector(".modal-card");
+    if (card) {
+      card.style.transform = "";
+      card.style.transition = "";
+    }
+    modalEl.style.opacity = "";
+    syncModalBodyLock();
+  }
+
+  function attachSheetSwipeDismiss(backdropEl, cardSelector, scrollSelector, onClose) {
+    if (!backdropEl) return;
+    const card = backdropEl.querySelector(cardSelector);
+    if (!card) return;
+    let startY = 0;
+    let startTime = 0;
+    let currentDy = 0;
+    let dragging = false;
+
+    const resetStyles = () => {
+      card.style.transform = "";
+      card.style.transition = "";
+      backdropEl.style.opacity = "";
+      backdropEl.style.transition = "";
+    };
+
+    card.addEventListener("touchstart", (e) => {
+      if (!isMobileViewport() || e.touches.length !== 1) return;
+      if (e.target.closest("input, select, textarea")) return;
+      const onHeader = Boolean(e.target.closest(".sheet-handle, .filter-sheet-head, .modal-head"));
+      const scrollEl = scrollSelector ? card.querySelector(scrollSelector) : card;
+      const atTop = !scrollEl || scrollEl.scrollTop <= 0;
+      if (!onHeader && !atTop) return;
+      startY = e.touches[0].clientY;
+      startTime = Date.now();
+      currentDy = 0;
+      dragging = true;
+    }, { passive: true });
+
+    card.addEventListener("touchmove", (e) => {
+      if (!dragging || e.touches.length !== 1) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy <= 0) {
+        if (currentDy > 0) {
+          currentDy = 0;
+          card.style.transform = "";
+          backdropEl.style.opacity = "";
+        }
+        return;
+      }
+      if (dy < 6 && currentDy === 0) return;
+      const scrollEl = scrollSelector ? card.querySelector(scrollSelector) : card;
+      if (scrollEl && scrollEl.scrollTop > 0 && currentDy === 0) {
+        dragging = false;
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      currentDy = dy;
+      card.style.animation = "none";
+      card.style.transition = "none";
+      card.style.transform = `translateY(${dy}px)`;
+      const fade = Math.max(0.25, 1 - dy / 340);
+      backdropEl.style.transition = "none";
+      backdropEl.style.opacity = String(fade);
+    }, { passive: false });
+
+    const finishDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      if (currentDy <= 0) {
+        card.style.animation = "";
+        return;
+      }
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = currentDy / elapsed;
+      if (currentDy > 78 || velocity > 0.55) {
+        card.style.transition = "transform 0.16s ease-in";
+        card.style.transform = "translateY(100%)";
+        backdropEl.style.transition = "opacity 0.16s ease-in";
+        backdropEl.style.opacity = "0";
+        setTimeout(() => {
+          card.style.animation = "";
+          resetStyles();
+          onClose(true);
+        }, 160);
+      } else {
+        card.style.transition = "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
+        card.style.transform = "translateY(0)";
+        backdropEl.style.transition = "opacity 0.2s ease";
+        backdropEl.style.opacity = "1";
+        setTimeout(() => {
+          card.style.animation = "";
+          resetStyles();
+        }, 210);
+      }
+      currentDy = 0;
+    };
+
+    card.addEventListener("touchend", finishDrag, { passive: true });
+    card.addEventListener("touchcancel", finishDrag, { passive: true });
   }
 
   function renderMobileActiveFilters() {
@@ -714,23 +912,138 @@
       quickResetBtn.classList.toggle("has-active", hasAny);
     }
     renderMobileActiveFilters();
+    updateDesktopSidebarState();
   }
 
-  function setMobileFiltersOpen(open) {
+  function updateDesktopSidebarState() {
+    const badgeEl = $("desktopFilterCountBadge");
+    const expandBadgeEl = $("desktopExpandCountBadge");
+    const clearBtn = $("desktopClearFiltersBtn");
+    const summaryEl = $("desktopCollapsedSummary");
+
+    const parts = [];
+    let filterCount = 0;
+
+    if (state.selectedUps.size > 0) {
+      filterCount += 1;
+      parts.push(`直播间：${Array.from(state.selectedUps).join("、")}`);
+    }
+    if (state.selectedSpeakers.size > 0) {
+      filterCount += 1;
+      parts.push(`发言人：${Array.from(state.selectedSpeakers).join("、")}`);
+    }
+    if (state.selectedScenes.size > 0) {
+      filterCount += 1;
+      parts.push(`场景：${Array.from(state.selectedScenes).map((s) => SCENE_LABELS[s] || s).join("、")}`);
+    }
+    const df = $("dateFrom") ? $("dateFrom").value : "";
+    const dt = $("dateTo") ? $("dateTo").value : "";
+    if (df || dt) {
+      filterCount += 1;
+      parts.push(df && dt ? `${df} ~ ${dt}` : (df ? `${df} 起` : `至 ${dt}`));
+    }
+    const bv = $("bvidFilter") ? $("bvidFilter").value.trim() : "";
+    if (bv) {
+      filterCount += 1;
+      parts.push(bv);
+    }
+    const sortVal = $("sortFilter") ? $("sortFilter").value : "date_desc";
+    if (sortVal && sortVal !== "date_desc") {
+      filterCount += 1;
+      parts.push(SORT_SHORT_LABELS[sortVal] || sortVal);
+    }
+    const psVal = $("pageSizeFilter") ? $("pageSizeFilter").value : "20";
+    if (psVal && psVal !== "20") {
+      filterCount += 1;
+      parts.push(`每页 ${psVal} 条`);
+    }
+    if ($("fuzzyToggle") && !$("fuzzyToggle").checked) {
+      filterCount += 1;
+      parts.push("严格字面");
+    }
+
+    [badgeEl, expandBadgeEl].forEach((el) => {
+      if (!el) return;
+      el.textContent = String(filterCount);
+      el.classList.toggle("hidden", filterCount === 0);
+    });
+    if (clearBtn) {
+      clearBtn.classList.toggle("hidden", filterCount === 0);
+    }
+    if (summaryEl) {
+      const q = $("qInput") ? $("qInput").value.trim() : "";
+      const summaryItems = [];
+      if (q) summaryItems.push(`关键词「${q}」`);
+      if (parts.length) summaryItems.push(...parts);
+      summaryEl.textContent = summaryItems.length ? summaryItems.join(" · ") : "未设置额外筛选条件";
+    }
+  }
+
+  function clearDesktopFiltersOnly() {
+    if ($("dateFrom")) $("dateFrom").value = "";
+    if ($("dateTo")) $("dateTo").value = "";
+    if ($("bvidFilter")) $("bvidFilter").value = "";
+    if ($("sortFilter")) $("sortFilter").value = "date_desc";
+    if ($("pageSizeFilter")) $("pageSizeFilter").value = "20";
+    if ($("fuzzyToggle")) $("fuzzyToggle").checked = true;
+    state.prevSearchState = null;
+    state.activeSessionMeta = null;
+    state.selectedUps.clear();
+    state.selectedSpeakers.clear();
+    state.selectedScenes.clear();
+    applyThemeAccent();
+    renderMemberChips();
+    renderSpeakerChips();
+    renderSceneChips();
+    updateMobileFilterBadge();
+    if (hasActiveQueryCondition()) {
+      runSearch(1, false);
+    } else {
+      showLandingMode();
+    }
+  }
+
+  function setMobileFiltersOpen(open, immediate) {
     const sheet = $("mobileFilterSheet");
     const btn = $("mobileFilterToggle");
     if (!sheet || !btn) return;
     const isOpen = Boolean(open);
-    sheet.classList.toggle("is-open", isOpen);
-    if (isOpen && isMobileViewport()) {
-      sheet.setAttribute("role", "dialog");
-      sheet.setAttribute("aria-modal", "true");
-    } else {
+    clearTimeout(sheet._closeTimer);
+    if (isOpen) {
+      sheet.classList.remove("is-closing");
+      sheet.classList.add("is-open");
+      if (isMobileViewport()) {
+        sheet.setAttribute("role", "dialog");
+        sheet.setAttribute("aria-modal", "true");
+      }
+      btn.setAttribute("aria-expanded", "true");
+      syncModalBodyLock();
+      return;
+    }
+    btn.setAttribute("aria-expanded", "false");
+    if (!sheet.classList.contains("is-open")) {
+      sheet.classList.remove("is-closing");
       sheet.removeAttribute("role");
       sheet.removeAttribute("aria-modal");
+      syncModalBodyLock();
+      return;
     }
-    btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (immediate || !isMobileViewport() || reduced) {
+      sheet.classList.remove("is-open", "is-closing");
+      sheet.removeAttribute("role");
+      sheet.removeAttribute("aria-modal");
+      syncModalBodyLock();
+      return;
+    }
+    sheet.classList.add("is-closing");
     syncModalBodyLock();
+    sheet._closeTimer = setTimeout(() => {
+      sheet.classList.remove("is-open", "is-closing");
+      sheet.removeAttribute("role");
+      sheet.removeAttribute("aria-modal");
+      syncModalBodyLock();
+    }, 160);
   }
 
   function toggleSpeaker(speakerName) {
@@ -748,7 +1061,7 @@
       }
     }
     applyThemeAccent();
-    renderSpeakerChips();
+    renderSpeakerChips(speakerName);
     updateMobileFilterBadge();
     if (hasActiveQueryCondition()) {
       runSearch(1, false);
@@ -1095,7 +1408,7 @@
     params.set("offset", String(offset));
 
     showResultsMode();
-    $("hitList").innerHTML = `<div class="state-box">正在检索语料库…</div>`;
+    $("hitList").innerHTML = `<div class="state-box"><span class="state-box-loading"><span class="loading-dot" aria-hidden="true"></span><span>正在检索语料库…</span></span></div>`;
     $("pagerTop").classList.add("hidden");
     $("pagerBottom").classList.add("hidden");
 
@@ -1160,7 +1473,7 @@
         return;
       }
 
-      $("hitList").innerHTML = data.items.map((it) => {
+      $("hitList").innerHTML = data.items.map((it, idx) => {
         const t = getTheme(it.up_name);
         const sceneName = SCENE_LABELS[it.scene_type] || it.scene_type;
         let speakerBadge = "";
@@ -1255,7 +1568,7 @@
               查本场
             </button>`;
         return `
-          <article class="hit-card" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};">
+          <article class="hit-card" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};--i:${Math.min(idx, 6)};">
             <div class="hit-meta">
               <div class="hit-meta-primary">
                 <span class="badge badge-member" title="${esc(roomTitle)}">
@@ -1394,8 +1707,11 @@
 
       if (scrollToResults) {
         const sec = $("resultsSection");
-        const topY = sec.getBoundingClientRect().top + window.scrollY - 76;
+        const offsetY = isDesktopSidebarViewport() ? 92 : 76;
+        const topY = sec.getBoundingClientRect().top + window.scrollY - offsetY;
         window.scrollTo({ top: Math.max(0, topY), behavior: "smooth" });
+      } else if (isDesktopSidebarViewport() && targetPage === 1 && window.scrollY > 140) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
       }
     } catch (err) {
       $("hitList").innerHTML = `<div class="state-box">检索提示：${esc(err.message)}</div>`;
@@ -1432,7 +1748,7 @@
       <div class="session-mode-info">
         <span class="session-mode-tag">本场模式</span>
         <span class="session-mode-title">${esc(roomPart)}${esc(meta.title || meta.bvid)}</span>
-        <span class="session-mode-meta">${esc(datePart)}${esc(meta.bvid)}${redirNote} · 上方搜索框可直接检索本场内台词</span>
+        <span class="session-mode-meta">${esc(datePart)}${esc(meta.bvid)}${redirNote} · 搜索框可直接检索本场内台词</span>
       </div>
       <div class="session-mode-actions">
         ${backBtn}
@@ -1654,6 +1970,7 @@
     $("fuzzyToggle").checked = true;
     state.prevSearchState = null;
     state.activeSessionMeta = null;
+    state.sidebarCollapsed = false;
     state.selectedUps.clear();
     state.selectedSpeakers.clear();
     state.selectedScenes.clear();
@@ -1719,6 +2036,15 @@
     });
 
     $("resetBtn").addEventListener("click", resetAll);
+    if ($("desktopClearFiltersBtn")) {
+      $("desktopClearFiltersBtn").addEventListener("click", clearDesktopFiltersOnly);
+    }
+    if ($("desktopSidebarCollapseBtn")) {
+      $("desktopSidebarCollapseBtn").addEventListener("click", () => setDesktopSidebarCollapsed(true));
+    }
+    if ($("desktopSidebarExpandBtn")) {
+      $("desktopSidebarExpandBtn").addEventListener("click", () => setDesktopSidebarCollapsed(false));
+    }
     if ($("mobileResetBtn")) {
       $("mobileResetBtn").addEventListener("click", resetAll);
     }
@@ -1735,8 +2061,12 @@
       } catch (_) {}
       if (dismissDesktopTipBtn) {
         dismissDesktopTipBtn.addEventListener("click", () => {
-          desktopTipEl.classList.add("hidden");
           try { sessionStorage.setItem("zj_hide_desktop_tip", "1"); } catch (_) {}
+          desktopTipEl.classList.add("is-dismissing");
+          setTimeout(() => {
+            desktopTipEl.classList.add("hidden");
+            desktopTipEl.classList.remove("is-dismissing");
+          }, 160);
         });
       }
     }
@@ -1764,6 +2094,9 @@
       $("mobileFilterSheet").addEventListener("click", (e) => {
         if (e.target === $("mobileFilterSheet")) setMobileFiltersOpen(false);
       });
+      attachSheetSwipeDismiss($("mobileFilterSheet"), ".filter-sheet-card", ".filter-sheet-body", (immediate) => {
+        setMobileFiltersOpen(false, immediate);
+      });
     }
     const annCard = $("announcementCard");
     if (annCard) {
@@ -1782,10 +2115,19 @@
         if (state.stats) renderAnnouncements(state.stats.announcements);
       });
     }
+    const desktopSidebarMq = window.matchMedia ? window.matchMedia("(min-width: 960px)") : null;
+    if (desktopSidebarMq && desktopSidebarMq.addEventListener) {
+      desktopSidebarMq.addEventListener("change", () => {
+        updateSearchPlaceholder();
+      });
+    }
     const backTopBtn = $("backToTopBtn");
     if (backTopBtn) {
       const syncBackTop = () => {
-        backTopBtn.classList.toggle("hidden", window.scrollY < 360);
+        const show = window.scrollY >= 360;
+        backTopBtn.classList.toggle("is-visible", show);
+        backTopBtn.setAttribute("aria-hidden", show ? "false" : "true");
+        backTopBtn.tabIndex = show ? 0 : -1;
       };
       window.addEventListener("scroll", syncBackTop, { passive: true });
       backTopBtn.addEventListener("click", () => {
@@ -1822,20 +2164,24 @@
     });
 
     // 关于 / 作者弹窗、精简 Q&A 弹窗与更新日志弹窗
-    const openModal = () => {
-      $("aboutModal").classList.remove("hidden");
-      syncModalBodyLock();
-    };
-    const closeModal = () => {
-      $("aboutModal").classList.add("hidden");
-      syncModalBodyLock();
+    const aboutModal = $("aboutModal");
+    const openModal = () => openModalAnimated(aboutModal);
+    const closeModal = (immediate) => {
+      if (immediate && aboutModal) {
+        aboutModal.classList.add("hidden");
+        aboutModal.classList.remove("is-closing");
+        syncModalBodyLock();
+      } else {
+        closeModalAnimated(aboutModal);
+      }
     };
     $("aboutBtn").addEventListener("click", openModal);
     $("footerAboutBtn").addEventListener("click", (e) => { e.preventDefault(); openModal(); });
-    $("closeModalBtn").addEventListener("click", closeModal);
-    $("aboutModal").addEventListener("click", (e) => {
-      if (e.target === $("aboutModal")) closeModal();
+    $("closeModalBtn").addEventListener("click", () => closeModal(false));
+    aboutModal.addEventListener("click", (e) => {
+      if (e.target === aboutModal) closeModal(false);
     });
+    attachSheetSwipeDismiss(aboutModal, ".modal-card", null, closeModal);
     const copyEmailBtn = $("copyEmailBtn");
     if (copyEmailBtn) {
       copyEmailBtn.addEventListener("click", () => {
@@ -1861,36 +2207,43 @@
           });
           qaMobileTrimmed = true;
         }
-        qaModal.classList.remove("hidden");
+        openModalAnimated(qaModal);
       }
-      syncModalBodyLock();
     };
-    const closeQaModal = () => {
-      if (qaModal) qaModal.classList.add("hidden");
-      syncModalBodyLock();
+    const closeQaModal = (immediate) => {
+      if (immediate && qaModal) {
+        qaModal.classList.add("hidden");
+        qaModal.classList.remove("is-closing");
+        syncModalBodyLock();
+      } else {
+        closeModalAnimated(qaModal);
+      }
     };
     if ($("qaBtn")) $("qaBtn").addEventListener("click", openQaModal);
-    if ($("closeQaModalBtn")) $("closeQaModalBtn").addEventListener("click", closeQaModal);
+    if ($("closeQaModalBtn")) $("closeQaModalBtn").addEventListener("click", () => closeQaModal(false));
     if (qaModal) {
       qaModal.addEventListener("click", (e) => {
-        if (e.target === qaModal) closeQaModal();
+        if (e.target === qaModal) closeQaModal(false);
       });
+      attachSheetSwipeDismiss(qaModal, ".modal-card", ".qa-list", closeQaModal);
     }
     if ($("qaToAboutBtn")) {
       $("qaToAboutBtn").addEventListener("click", () => {
-        closeQaModal();
+        closeQaModal(true);
         openModal();
       });
     }
 
     const changelogModal = $("changelogModal");
-    const openChangelogModal = () => {
-      if (changelogModal) changelogModal.classList.remove("hidden");
-      syncModalBodyLock();
-    };
-    const closeChangelogModal = () => {
-      if (changelogModal) changelogModal.classList.add("hidden");
-      syncModalBodyLock();
+    const openChangelogModal = () => openModalAnimated(changelogModal);
+    const closeChangelogModal = (immediate) => {
+      if (immediate && changelogModal) {
+        changelogModal.classList.add("hidden");
+        changelogModal.classList.remove("is-closing");
+        syncModalBodyLock();
+      } else {
+        closeModalAnimated(changelogModal);
+      }
     };
     if ($("changelogBtn")) $("changelogBtn").addEventListener("click", openChangelogModal);
     if ($("announcementChangelogBtn")) $("announcementChangelogBtn").addEventListener("click", openChangelogModal);
@@ -1900,11 +2253,12 @@
         openChangelogModal();
       });
     }
-    if ($("closeChangelogModalBtn")) $("closeChangelogModalBtn").addEventListener("click", closeChangelogModal);
+    if ($("closeChangelogModalBtn")) $("closeChangelogModalBtn").addEventListener("click", () => closeChangelogModal(false));
     if (changelogModal) {
       changelogModal.addEventListener("click", (e) => {
-        if (e.target === changelogModal) closeChangelogModal();
+        if (e.target === changelogModal) closeChangelogModal(false);
       });
+      attachSheetSwipeDismiss(changelogModal, ".modal-card", ".changelog-timeline", closeChangelogModal);
     }
 
     document.addEventListener("keydown", (e) => {

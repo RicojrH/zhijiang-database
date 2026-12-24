@@ -20,7 +20,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261224mobile4" />
+  <link rel="stylesheet" href="./styles.css?v=20261224desktop4" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -99,6 +99,24 @@
 
   <main class="main-wrap">
     <section class="search-panel" aria-label="字幕检索条件">
+      <div class="desktop-sidebar-head" aria-label="检索筛选工具栏">
+        <div class="desktop-sidebar-title-group">
+          <span class="desktop-sidebar-title">检索与筛选</span>
+          <span class="desktop-sidebar-badge hidden" id="desktopFilterCountBadge">0</span>
+        </div>
+        <div class="desktop-sidebar-actions">
+          <button type="button" class="sidebar-head-btn hidden" id="desktopClearFiltersBtn" title="仅清空已选筛选条件，保留当前搜索词">清空筛选</button>
+          <button type="button" class="sidebar-head-btn sidebar-collapse-btn" id="desktopSidebarCollapseBtn" title="收起左侧筛选栏，宽屏浏览结果" aria-label="收起左侧筛选栏">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+              <line x1="9" y1="4" x2="9" y2="20"></line>
+              <polyline points="15 9 12 12 15 15"></polyline>
+            </svg>
+            <span>收起</span>
+          </button>
+        </div>
+      </div>
+
       <form class="search-box-row" id="searchForm">
         <div class="input-shell">
           <span class="input-icon" aria-hidden="true">
@@ -169,7 +187,13 @@
             </div>
 
             <div class="scene-strip" id="sceneStrip" role="group" aria-label="按场景多选筛选">
-              <span class="strip-label">场景<span class="strip-label-hint">（可多选）</span></span>
+              <span class="strip-label">
+                <span>场景<span class="strip-label-hint">（可多选）</span></span>
+                <span class="sidebar-info-tip" tabindex="0" role="note" aria-label="标签搜索未必准确，请酌情使用">
+                  <span class="sidebar-info-icon" aria-hidden="true">?</span>
+                  <span class="sidebar-info-popover" role="tooltip">标签搜索未必准确，请酌情使用</span>
+                </span>
+              </span>
               <button type="button" class="scene-chip active" data-scene="">全部场景</button>
               <button type="button" class="scene-chip" data-scene="solo">单播</button>
               <button type="button" class="scene-chip" data-scene="duo">双播</button>
@@ -328,6 +352,19 @@
 
     <!-- 检索结果态（含页面上方与下方双翻页/选页栏） -->
     <section class="results-section hidden" id="resultsSection" aria-label="检索结果">
+      <div class="desktop-collapsed-bar" id="desktopCollapsedBar">
+        <button type="button" class="desktop-expand-sidebar-btn" id="desktopSidebarExpandBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <line x1="9" y1="4" x2="9" y2="20"></line>
+            <polyline points="13 9 16 12 13 15"></polyline>
+          </svg>
+          <span>展开检索与筛选</span>
+          <span class="desktop-sidebar-badge hidden" id="desktopExpandCountBadge">0</span>
+        </button>
+        <span class="desktop-collapsed-summary" id="desktopCollapsedSummary"></span>
+      </div>
+
       <div class="session-mode-bar hidden" id="sessionModeBar" role="status"></div>
 
       <div class="result-summary-bar">
@@ -474,11 +511,11 @@
               <time class="changelog-date">2026-12-24</time>
               <span class="announcement-tag tag-purple">界面优化</span>
             </div>
-            <h4 class="changelog-title">手机端 UI 全面减负重构：保留全部顶部入口、降低文字密度</h4>
+            <h4 class="changelog-title">电脑端结果页双栏工作台、手机端 UI 全面重构与全站跟手动效</h4>
             <ul class="changelog-points">
-              <li><strong>双层清爽顶栏</strong>：第一行展示站标、主题切换与「关于」页直达按钮，第二行同等平铺「年度报告 · 记账本 · Q&amp;A · 更新日志」，不再隐藏入口也不再造成高亮误导。</li>
-              <li><strong>搜索区与进阶筛选分层</strong>：常驻保留「搜索框 + 直播间 + 发言人」双行吸左横滑条，其余场景、排序、每页条数、同音扩展、日期与 BV 号收进原生手感底部抽屉，并支持已选条件标签一键取消。</li>
-              <li><strong>首页与结果卡片阅读流优化</strong>：单行可展开公告、单行横滑热门梗词、一体化 Bento 数据面板、新增可关闭的「推荐电脑桌面端访问」提示卡；搜索结果卡片改为台词正文优先、标题单行截断、次要标签与反馈下沉降噪。</li>
+              <li><strong>电脑端左侧筛选工作台</strong>：检索出结果后自动切换为宽屏双栏，搜索框与全部筛选条件吸顶固定在左侧，右侧同步浏览台词结果；支持已选计数、「清空筛选」（保留关键词重查）与一键收起/展开侧栏，结果统计栏与「B站原片」主按钮同步精修。</li>
+              <li><strong>手机端全面减负与独立横滑轨道</strong>：双层顶栏保留全部入口；「直播间 / 发言人」改为左侧固定标签 + 右侧独立横滑胶囊轨道（不再重合或截断），进阶筛选收进底部抽屉；首页升级单行公告、一体化 Bento 统计面板与桌面端访问提示，结果卡改为台词正文优先。</li>
+              <li><strong>全站轻量跟手动效</strong>：为按钮、胶囊与卡片补齐即时按压反馈，手机端抽屉与弹窗支持完整进出场及 <strong>1:1 下拉拖关手势</strong>，结果卡片、前后上下文与回顶部按钮平滑过渡，兼顾顺手手感与检索效率。</li>
             </ul>
           </div>
         </article>
@@ -725,13 +762,13 @@
     </div>
   </div>
 
-  <button type="button" class="back-to-top-btn hidden" id="backToTopBtn" aria-label="回到顶部" title="回到顶部">
+  <button type="button" class="back-to-top-btn" id="backToTopBtn" aria-label="回到顶部" title="回到顶部">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <polyline points="18 15 12 9 6 15"></polyline>
     </svg>
   </button>
 
   <script src="./config.js?v=20261217feedback9"></script>
-  <script src="./app.js?v=20261224mobile3"></script>
+  <script src="./app.js?v=20261224desktop4"></script>
 </body>
 </html>
