@@ -4659,17 +4659,17 @@ body.modal-open {
     color: var(--ink-muted);
   }
   .stat-latest {
-    display: -webkit-box;
-    -webkit-line-clamp: 1;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+    display: block;
+    -webkit-line-clamp: unset;
+    overflow: visible;
+    word-break: break-word;
     margin-top: 8px;
     padding: 7px 10px;
     border-radius: 9px;
     background: var(--surface);
     border: 1px solid var(--divider);
     font-size: 12px;
-    line-height: 1.45;
+    line-height: 1.55;
   }
   .stat-card-wide .stat-sub {
     margin-top: 7px;
