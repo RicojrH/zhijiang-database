@@ -110,9 +110,9 @@
       </button>`).join("");
     return `
       <div class="hit-feedback-row" data-feedback-row="${id}">
-        <span class="feedback-prompt">识别结果准确吗？</span>
+        <span class="feedback-prompt"><span class="label-desktop">识别结果准确吗？</span><span class="label-mobile">字幕准确吗</span></span>
         <button type="button" class="feedback-choice" data-feedback-verdict="1" data-feedback-id="${id}">准确</button>
-        <button type="button" class="feedback-choice" data-feedback-open="${id}" aria-expanded="false" aria-controls="feedback-pop-${id}">不准确</button>
+        <button type="button" class="feedback-choice" data-feedback-open="${id}" aria-expanded="false" aria-controls="feedback-pop-${id}"><span class="label-desktop">不准确</span><span class="label-mobile">报错</span></button>
         <div class="feedback-popover hidden" id="feedback-pop-${id}" role="group" aria-label="字幕哪里不准确">
           <span class="feedback-popover-label">请选择原因</span>
           <div class="feedback-reasons">${reasonsHtml}</div>
@@ -279,6 +279,18 @@
     if (!input) return;
     const ups = Array.from(state.selectedUps);
     const speakers = Array.from(state.selectedSpeakers);
+    if (isMobileViewport()) {
+      if (ups.length > 0 && speakers.length > 0) {
+        input.placeholder = `在${ups.join("/")}搜 ${speakers.join("/")} 发言…`;
+      } else if (speakers.length > 0) {
+        input.placeholder = `搜 ${speakers.join("、")} 发言的台词…`;
+      } else if (ups.length > 0) {
+        input.placeholder = `在 ${ups.join("、")}直播间 搜台词…`;
+      } else {
+        input.placeholder = "搜台词、热梗、名场面…";
+      }
+      return;
+    }
     if (ups.length > 0 && speakers.length > 0) {
       input.placeholder = `在 ${ups.join("、")}直播间 中搜索 ${speakers.join("、")} 发言的台词、热梗或名场面…（空格分隔多词）`;
     } else if (speakers.length > 0) {
@@ -356,6 +368,8 @@
         if (state.selectedSpeakers.delete(name)) selectionChanged = true;
       });
     }
+    const sheetMore = $("sheetMoreMembersToggle");
+    if (sheetMore) sheetMore.checked = state.showMoreMembers;
     applyThemeAccent();
     renderMemberChips();
     renderSpeakerChips();
@@ -378,7 +392,8 @@
       <span class="strip-label">直播间<span class="strip-label-hint">（可多选）</span></span>
       <button type="button" class="member-chip ${allActive}"
         data-up="" style="${allChipStyle}">
-        全部直播间
+        <span class="label-desktop">全部直播间</span>
+        <span class="label-mobile">全部</span>
       </button>
     `;
     const memberBtns = members.map((m) => {
@@ -404,6 +419,8 @@
     wrap.querySelectorAll(".member-chip").forEach((btn) => {
       btn.addEventListener("click", () => toggleMember(btn.dataset.up || "", false));
     });
+    const sheetMore = $("sheetMoreMembersToggle");
+    if (sheetMore) sheetMore.checked = state.showMoreMembers;
     const moreInput = wrap.querySelector(".more-members-toggle");
     if (moreInput) {
       moreInput.addEventListener("change", (e) => setShowMoreMembers(e.target.checked));
@@ -423,7 +440,8 @@
       <span class="strip-label">发言人<span class="strip-label-hint">（可多选）</span></span>
       <button type="button" class="member-chip ${allActive}"
         data-speaker="" style="${allChipStyle}">
-        全部发言人
+        <span class="label-desktop">全部发言人</span>
+        <span class="label-mobile">不限</span>
       </button>
     `;
     const speakerBtns = members.map((m) => {
@@ -449,6 +467,8 @@
     wrap.querySelectorAll(".member-chip").forEach((btn) => {
       btn.addEventListener("click", () => toggleSpeaker(btn.dataset.speaker || ""));
     });
+    const sheetMore = $("sheetMoreMembersToggle");
+    if (sheetMore) sheetMore.checked = state.showMoreMembers;
     const moreInput = wrap.querySelector(".more-members-toggle");
     if (moreInput) {
       moreInput.addEventListener("change", (e) => setShowMoreMembers(e.target.checked));
@@ -556,43 +576,161 @@
     });
   }
 
+  const SORT_SHORT_LABELS = {
+    date_desc: "日期倒序",
+    date_asc: "日期正序",
+    relevance: "按相关度"
+  };
+
+  function syncModalBodyLock() {
+    const anyModalOpen = ["aboutModal", "qaModal", "changelogModal"].some((id) => {
+      const el = $(id);
+      return el && !el.classList.contains("hidden");
+    });
+    const sheetEl = $("mobileFilterSheet");
+    const sheetOpen = Boolean(sheetEl && sheetEl.classList.contains("is-open") && isMobileViewport());
+    const locked = anyModalOpen || sheetOpen;
+    document.documentElement.classList.toggle("modal-open", locked);
+    document.body.classList.toggle("modal-open", locked);
+  }
+
+  function renderMobileActiveFilters() {
+    const bar = $("mobileActiveFilters");
+    if (!bar) return;
+    const pills = [];
+    if (state.selectedScenes.size > 0) {
+      pills.push({
+        key: "scene",
+        label: `场景：${Array.from(state.selectedScenes).map((s) => SCENE_LABELS[s] || s).join("、")}`
+      });
+    }
+    const df = $("dateFrom") ? $("dateFrom").value : "";
+    const dt = $("dateTo") ? $("dateTo").value : "";
+    if (df || dt) {
+      const rangeText = df && dt ? `${df} ~ ${dt}` : (df ? `${df} 起` : `至 ${dt}`);
+      pills.push({ key: "date", label: rangeText });
+    }
+    const bv = $("bvidFilter") ? $("bvidFilter").value.trim() : "";
+    if (bv) {
+      pills.push({ key: "bvid", label: bv });
+    }
+    const sortVal = $("sortFilter") ? $("sortFilter").value : "date_desc";
+    if (sortVal && sortVal !== "date_desc") {
+      pills.push({ key: "sort", label: SORT_SHORT_LABELS[sortVal] || sortVal });
+    }
+    const psVal = $("pageSizeFilter") ? $("pageSizeFilter").value : "20";
+    if (psVal && psVal !== "20") {
+      pills.push({ key: "pagesize", label: `每页 ${psVal} 条` });
+    }
+    if ($("fuzzyToggle") && !$("fuzzyToggle").checked) {
+      pills.push({ key: "fuzzy", label: "严格字面" });
+    }
+
+    if (!pills.length) {
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+      return;
+    }
+
+    bar.classList.remove("hidden");
+    const chipsHtml = pills.map((p) => `
+      <button type="button" class="active-filter-chip" data-clear-filter="${p.key}">
+        <span>${esc(p.label)}</span>
+        <span class="active-filter-x" aria-hidden="true">×</span>
+      </button>
+    `).join("");
+    const clearAllHtml = pills.length >= 2
+      ? `<button type="button" class="active-filter-clear-all" data-clear-filter="all">清空</button>`
+      : "";
+    bar.innerHTML = chipsHtml + clearAllHtml;
+
+    bar.querySelectorAll("[data-clear-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.clearFilter;
+        if (key === "all") {
+          state.selectedScenes.clear();
+          if ($("dateFrom")) $("dateFrom").value = "";
+          if ($("dateTo")) $("dateTo").value = "";
+          if ($("bvidFilter")) $("bvidFilter").value = "";
+          if ($("sortFilter")) $("sortFilter").value = "date_desc";
+          if ($("pageSizeFilter")) $("pageSizeFilter").value = "20";
+          if ($("fuzzyToggle")) $("fuzzyToggle").checked = true;
+          renderSceneChips();
+        } else if (key === "scene") {
+          state.selectedScenes.clear();
+          renderSceneChips();
+        } else if (key === "date") {
+          if ($("dateFrom")) $("dateFrom").value = "";
+          if ($("dateTo")) $("dateTo").value = "";
+        } else if (key === "bvid") {
+          if ($("bvidFilter")) $("bvidFilter").value = "";
+        } else if (key === "sort") {
+          if ($("sortFilter")) $("sortFilter").value = "date_desc";
+        } else if (key === "pagesize") {
+          if ($("pageSizeFilter")) $("pageSizeFilter").value = "20";
+        } else if (key === "fuzzy") {
+          if ($("fuzzyToggle")) $("fuzzyToggle").checked = true;
+        }
+        updateMobileFilterBadge();
+        if (hasActiveQueryCondition()) {
+          runSearch(1, false);
+        } else {
+          showLandingMode();
+        }
+      });
+    });
+  }
+
   function updateMobileFilterBadge() {
     const toggleBtn = $("mobileFilterToggle");
     const badgeEl = $("mobileFilterBadge");
     const resetBtn = $("mobileResetBtn");
-    let count = 0;
-    if ($("dateFrom") && $("dateFrom").value) count += 1;
-    if ($("dateTo") && $("dateTo").value) count += 1;
-    if ($("bvidFilter") && $("bvidFilter").value.trim()) count += 1;
+    const quickResetBtn = $("mobileQuickResetBtn");
+    let advCount = 0;
+    if (state.selectedScenes.size > 0) advCount += 1;
+    if (($("dateFrom") && $("dateFrom").value) || ($("dateTo") && $("dateTo").value)) advCount += 1;
+    if ($("bvidFilter") && $("bvidFilter").value.trim()) advCount += 1;
+    if ($("sortFilter") && $("sortFilter").value !== "date_desc") advCount += 1;
+    if ($("pageSizeFilter") && $("pageSizeFilter").value !== "20") advCount += 1;
+    if ($("fuzzyToggle") && !$("fuzzyToggle").checked) advCount += 1;
 
     if (badgeEl) {
-      badgeEl.textContent = String(count);
-      badgeEl.classList.toggle("hidden", count === 0);
+      badgeEl.textContent = String(advCount);
+      badgeEl.classList.toggle("hidden", advCount === 0);
     }
     if (toggleBtn) {
-      toggleBtn.classList.toggle("has-active", count > 0);
+      toggleBtn.classList.toggle("has-active", advCount > 0);
     }
+    const hasAny = Boolean(
+      ($("qInput") && $("qInput").value.trim()) ||
+      advCount > 0 ||
+      state.selectedUps.size > 0 ||
+      state.selectedSpeakers.size > 0
+    );
     if (resetBtn) {
-      const hasAny = Boolean(
-        ($("qInput") && $("qInput").value.trim()) ||
-        count > 0 ||
-        state.selectedUps.size > 0 ||
-        state.selectedSpeakers.size > 0 ||
-        state.selectedScenes.size > 0 ||
-        ($("sortFilter") && $("sortFilter").value !== "date_desc") ||
-        ($("fuzzyToggle") && !$("fuzzyToggle").checked)
-      );
       resetBtn.classList.toggle("has-active", hasAny);
     }
+    if (quickResetBtn) {
+      quickResetBtn.classList.toggle("has-active", hasAny);
+    }
+    renderMobileActiveFilters();
   }
 
   function setMobileFiltersOpen(open) {
-    const wrap = $("dateBvidWrap");
+    const sheet = $("mobileFilterSheet");
     const btn = $("mobileFilterToggle");
-    if (!wrap || !btn) return;
+    if (!sheet || !btn) return;
     const isOpen = Boolean(open);
-    wrap.classList.toggle("is-open", isOpen);
+    sheet.classList.toggle("is-open", isOpen);
+    if (isOpen && isMobileViewport()) {
+      sheet.setAttribute("role", "dialog");
+      sheet.setAttribute("aria-modal", "true");
+    } else {
+      sheet.removeAttribute("role");
+      sheet.removeAttribute("aria-modal");
+    }
     btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    syncModalBodyLock();
   }
 
   function toggleSpeaker(speakerName) {
@@ -711,6 +849,15 @@
     return `${mb.toFixed(1)} MB`;
   }
 
+  function formatCompactWan(n) {
+    const num = Number(n || 0);
+    if (num >= 10000) {
+      const wan = num / 10000;
+      return `${wan >= 100 ? wan.toFixed(0) : wan.toFixed(1)}万`;
+    }
+    return formatNumber(num);
+  }
+
   function renderLandingStatsAndCards() {
     const st = state.stats;
     if (st) {
@@ -769,6 +916,8 @@
     const members = getVisibleMembers();
     const gridMore = $("memberGridMoreToggle");
     if (gridMore) gridMore.checked = state.showMoreMembers;
+    const sheetMore = $("sheetMoreMembersToggle");
+    if (sheetMore) sheetMore.checked = state.showMoreMembers;
 
     $("memberGrid").innerHTML = members.map((m) => {
       const t = getTheme(m.up_name);
@@ -776,6 +925,7 @@
       const stat = byUpMap[m.up_name];
       const partsText = stat ? `${formatNumber(stat.ok_parts)} 个分P` : "—";
       const linesText = stat ? `${formatNumber(stat.subtitle_lines)} 条字幕` : "—";
+      const linesShort = stat ? `${formatCompactWan(stat.subtitle_lines)}条` : "—";
       return `
         <button type="button" class="member-card" data-up="${esc(m.up_name)}"
           style="--m-color:${color};--m-bg:${t.bg};--m-ink:${t.ink};">
@@ -785,6 +935,7 @@
               <div style="min-width:0;">
                 <div class="member-name">${esc(m.up_name)}</div>
                 <div class="member-official">${esc(m.official_name || t.official)}</div>
+                <div class="member-mobile-count">${esc(linesShort)}</div>
               </div>
             </div>
             <span class="fan-pill">${esc(m.fan_name || t.fan)}</span>
@@ -853,6 +1004,9 @@
     }
     el.classList.remove("hidden");
     const cur = state.currentPage;
+    if (position === "top") {
+      el.classList.toggle("pager-top-page1", cur <= 1);
+    }
     const total = state.totalPages;
     const nums = buildPageNumbers(cur, total);
 
@@ -979,8 +1133,12 @@
       if (state.selectedSpeakers.size > 0) scopeParts.push(`发言人: ${Array.from(state.selectedSpeakers).join("、")}`);
       const scopePrefix = scopeParts.length ? `【${scopeParts.join(" · ")}】` : "";
       const capHint = isCapped ? ` · 最多可翻前 ${formatNumber(state.totalPages)} 页，建议补充条件缩小范围` : "";
-      $("resultSummaryText").textContent =
-        `${scopePrefix}共命中 ${formatNumber(state.totalHits)} 条字幕（第 ${state.currentPage} / ${Math.max(1, state.totalPages)} 页，显示 ${formatNumber(startIdx)}-${formatNumber(endIdx)}，耗时 ${elapsedMs}ms${capHint}）`;
+      const desktopSummary = `${scopePrefix}共命中 ${formatNumber(state.totalHits)} 条字幕（第 ${state.currentPage} / ${Math.max(1, state.totalPages)} 页，显示 ${formatNumber(startIdx)}-${formatNumber(endIdx)}，耗时 ${elapsedMs}ms${capHint}）`;
+      const mobileCapHint = isCapped ? ` · 限前${formatNumber(state.totalPages)}页` : "";
+      const mobileSummary = `命中 ${formatNumber(state.totalHits)} 条 · 第 ${state.currentPage}/${Math.max(1, state.totalPages)} 页${mobileCapHint}`;
+      $("resultSummaryText").innerHTML =
+        `<span class="label-desktop">${esc(desktopSummary)}</span>` +
+        `<span class="label-mobile">${esc(mobileSummary)}</span>`;
 
       const expEl = $("expandedHint");
       const expEntries = Object.entries(data.fuzzy_expanded || {});
@@ -1009,19 +1167,20 @@
         if (it.speaker_name) {
           const pct = Math.round(Number(it.speaker_conf || 0) * 100);
           if (it.speaker_name === "其他/原声") {
-            speakerBadge = `<span class="badge badge-speaker-other" title="声纹判定为非本库 6 位成员人声（如电影/动画/游戏原声或嘉宾）">声纹: 其他/原声</span>`;
+            speakerBadge = `<span class="badge badge-speaker-other" title="声纹判定为非本库 6 位成员人声（如电影/动画/游戏原声或嘉宾）"><span class="label-desktop">声纹: 其他/原声</span><span class="label-mobile">原声/其他</span></span>`;
           } else if (it.speaker_name === it.up_name) {
-            speakerBadge = `<span class="badge badge-speaker-ok" title="声纹确认本人发言（置信度 ${pct}%）">发言: ${esc(it.speaker_name)} ✓</span>`;
+            speakerBadge = `<span class="badge badge-speaker-ok badge-speaker-redundant" title="声纹确认本人发言（置信度 ${pct}%）">发言: ${esc(it.speaker_name)} ✓</span>`;
           } else {
             const firstSp = String(it.speaker_name).split("+")[0];
             const st = getTheme(firstSp);
-            speakerBadge = `<span class="badge badge-speaker" style="--sp-color:${st.color};--sp-bg:${st.bg};--sp-ink:${st.ink};" title="声纹识别实际发言人（置信度 ${pct}%）">发言: ${esc(it.speaker_name)}</span>`;
+            speakerBadge = `<span class="badge badge-speaker" style="--sp-color:${st.color};--sp-bg:${st.bg};--sp-ink:${st.ink};" title="声纹识别实际发言人（置信度 ${pct}%）"><span class="label-desktop">发言: </span>${esc(it.speaker_name)}</span>`;
           }
         } else if (it.scene_type === "solo") {
-          speakerBadge = `<span class="badge badge-speaker-solo" title="单播场次默认发言人为直播间本人">发言: ${esc(it.up_name)} (单播默认)</span>`;
+          speakerBadge = `<span class="badge badge-speaker-solo badge-speaker-redundant" title="单播场次默认发言人为直播间本人">发言: ${esc(it.up_name)} (单播默认)</span>`;
         }
         const isUnattributedRoom = !it.up_name || it.up_name === "A-SOUL" || it.up_name === "unknown" || it.up_name === "未知";
         const roomLabel = isUnattributedRoom ? "未区分直播间" : `${it.up_name}直播间`;
+        const roomLabelMobile = isUnattributedRoom ? "未区分" : it.up_name;
         const roomTitle = isUnattributedRoom
           ? "第三方归档录播，未区分具体所属直播间（任意直播间筛选下均可搜到）"
           : "录播所属直播间";
@@ -1032,7 +1191,7 @@
           const label = it.source_label || "源：Qwen3 + 官方融合";
           sourceBadge = `
             <span class="badge badge-source badge-source-fused" tabindex="0" role="button" aria-label="${esc(label)}">
-              ${esc(label)}
+              <span class="label-desktop">${esc(label)}</span><span class="label-mobile">融合字幕</span>
               <span class="source-popover" role="tooltip">${esc(tip)}</span>
             </span>`;
         } else if (it.is_asr && it.asr_tier === "new") {
@@ -1040,7 +1199,7 @@
           const label = it.source_label || "源：本地ASR语音识别（Qwen3 v2）";
           sourceBadge = `
             <span class="badge badge-source badge-asr-new" tabindex="0" role="button" aria-label="${esc(label)}">
-              ${esc(label)}
+              <span class="label-desktop">${esc(label)}</span><span class="label-mobile">ASR补录</span>
               <span class="source-popover" role="tooltip">${esc(tip)}</span>
             </span>`;
           asrNoticeHtml = `
@@ -1054,7 +1213,7 @@
           const label = it.source_label || "源：旧版ASR（Qwen3待重录）";
           sourceBadge = `
             <span class="badge badge-source badge-asr-legacy-qwen3" tabindex="0" role="button" aria-label="${esc(label)}">
-              ${esc(label)}
+              <span class="label-desktop">${esc(label)}</span><span class="label-mobile">旧版ASR</span>
               <span class="source-popover" role="tooltip">${esc(tip)}</span>
             </span>`;
           asrNoticeHtml = `
@@ -1068,7 +1227,7 @@
           const label = it.source_label || "源：旧ASR语音识别";
           sourceBadge = `
             <span class="badge badge-source badge-asr-legacy" tabindex="0" role="button" aria-label="${esc(label)}">
-              ${esc(label)}
+              <span class="label-desktop">${esc(label)}</span><span class="label-mobile">旧ASR</span>
               <span class="source-popover" role="tooltip">${esc(tip)}</span>
             </span>`;
           asrNoticeHtml = `
@@ -1082,7 +1241,7 @@
           const label = it.source_label || "源：B站官方AI字幕";
           sourceBadge = `
             <span class="badge badge-source badge-source-official" tabindex="0" role="button" aria-label="${esc(label)}">
-              ${esc(label)}
+              <span class="label-desktop">${esc(label)}</span><span class="label-mobile">官方字幕</span>
               <span class="source-popover" role="tooltip">${esc(tip)}</span>
             </span>`;
         }
@@ -1098,17 +1257,21 @@
         return `
           <article class="hit-card" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};">
             <div class="hit-meta">
-              <span class="badge badge-member" title="${esc(roomTitle)}">
-                <span class="color-dot" style="background:${t.color};"></span>
-                ${esc(roomLabel)}
-              </span>
-              <span class="badge badge-scene">${esc(sceneName)}</span>
-              ${speakerBadge}
-              ${sourceBadge}
-              <span class="badge badge-time">${esc(it.start_hms)} ~ ${esc(it.end_hms)}</span>
-              <span>${esc(it.pub_date)}</span>
-              <span>${esc(it.bvid)} · P${it.page}</span>
-              ${feedbackControlHtml(it)}
+              <div class="hit-meta-primary">
+                <span class="badge badge-member" title="${esc(roomTitle)}">
+                  <span class="color-dot" style="background:${t.color};"></span>
+                  <span class="label-desktop">${esc(roomLabel)}</span>
+                  <span class="label-mobile">${esc(roomLabelMobile)}</span>
+                </span>
+                ${speakerBadge}
+                <span class="badge badge-time">${esc(it.start_hms)}<span class="label-desktop"> ~ ${esc(it.end_hms)}</span></span>
+                <span class="hit-meta-date">${esc(it.pub_date)}</span>
+              </div>
+              <div class="hit-meta-secondary">
+                <span class="badge badge-scene">${esc(sceneName)}</span>
+                ${sourceBadge}
+                <span class="hit-meta-bvid">${esc(it.bvid)} · P${it.page}</span>
+              </div>
             </div>
             <div class="hit-content">${highlightText(it.content, q, data.fuzzy_expanded)}</div>
             ${asrNoticeHtml}
@@ -1117,11 +1280,11 @@
               <div class="hit-actions${alreadyInFullSession ? " in-session" : ""}">
                 <button type="button" class="act-link ctx-btn"
                   data-id="${it.id}" data-bvid="${esc(it.bvid)}" data-page="${it.page}" data-start="${it.start_sec}">
-                  前后上下文
+                  <span class="label-desktop">前后上下文</span><span class="label-mobile">上下文</span>
                 </button>
                 ${sessionBtnHtml}
                 <button type="button" class="act-link copy-btn" data-copy="${esc(links.copyUrl)}">
-                  复制链接
+                  <span class="label-desktop">复制链接</span><span class="label-mobile">复制</span>
                 </button>
                 <a class="act-link act-web-link" href="${esc(links.href)}" target="_blank" rel="noopener noreferrer"
                   title="打开 B 站原视频，若播放器恢复历史进度可手动拖至 ${esc(it.start_hms)}">
@@ -1129,10 +1292,11 @@
                 </a>
                 <a class="act-link act-app-link" href="${esc(links.appUrl)}"
                   title="直接唤起哔哩哔哩 App 打开该视频（如未自动定位进度可手动拖至 ${esc(links.shortHms)}）">
-                  打开B站原片 (${esc(links.shortHms)}) ↗
+                  打开 B 站 (${esc(links.shortHms)}) ↗
                 </a>
               </div>
             </div>
+            ${feedbackControlHtml(it)}
             <div class="ctx-drawer hidden" id="ctx-${it.id}"></div>
           </article>
         `;
@@ -1162,13 +1326,13 @@
       $("hitList").querySelectorAll(".copy-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           copyTextSafe(btn.dataset.copy || "").then(() => {
-            const orig = btn.textContent;
+            const origHtml = btn.innerHTML;
             btn.textContent = "已复制";
-            setTimeout(() => { btn.textContent = orig; }, 1200);
+            setTimeout(() => { btn.innerHTML = origHtml; }, 1200);
           }).catch(() => {
-            const orig = btn.textContent;
+            const origHtml = btn.innerHTML;
             btn.textContent = "复制失败";
-            setTimeout(() => { btn.textContent = orig; }, 1200);
+            setTimeout(() => { btn.innerHTML = origHtml; }, 1200);
           });
         });
       });
@@ -1558,10 +1722,64 @@
     if ($("mobileResetBtn")) {
       $("mobileResetBtn").addEventListener("click", resetAll);
     }
+    if ($("mobileQuickResetBtn")) {
+      $("mobileQuickResetBtn").addEventListener("click", resetAll);
+    }
+    const desktopTipEl = $("desktopTipBanner");
+    const dismissDesktopTipBtn = $("dismissDesktopTipBtn");
+    if (desktopTipEl) {
+      try {
+        if (sessionStorage.getItem("zj_hide_desktop_tip") === "1") {
+          desktopTipEl.classList.add("hidden");
+        }
+      } catch (_) {}
+      if (dismissDesktopTipBtn) {
+        dismissDesktopTipBtn.addEventListener("click", () => {
+          desktopTipEl.classList.add("hidden");
+          try { sessionStorage.setItem("zj_hide_desktop_tip", "1"); } catch (_) {}
+        });
+      }
+    }
+    const sheetMoreToggle = $("sheetMoreMembersToggle");
+    if (sheetMoreToggle) {
+      sheetMoreToggle.checked = state.showMoreMembers;
+      sheetMoreToggle.addEventListener("change", (e) => setShowMoreMembers(e.target.checked));
+    }
     if ($("mobileFilterToggle")) {
       $("mobileFilterToggle").addEventListener("click", () => {
-        const wrap = $("dateBvidWrap");
-        setMobileFiltersOpen(!(wrap && wrap.classList.contains("is-open")));
+        const sheet = $("mobileFilterSheet");
+        setMobileFiltersOpen(!(sheet && sheet.classList.contains("is-open")));
+      });
+    }
+    if ($("closeFilterSheetBtn")) {
+      $("closeFilterSheetBtn").addEventListener("click", () => setMobileFiltersOpen(false));
+    }
+    if ($("applyFilterSheetBtn")) {
+      $("applyFilterSheetBtn").addEventListener("click", () => {
+        setMobileFiltersOpen(false);
+        if (hasActiveQueryCondition()) runSearch(1, true);
+      });
+    }
+    if ($("mobileFilterSheet")) {
+      $("mobileFilterSheet").addEventListener("click", (e) => {
+        if (e.target === $("mobileFilterSheet")) setMobileFiltersOpen(false);
+      });
+    }
+    const annCard = $("announcementCard");
+    if (annCard) {
+      annCard.addEventListener("click", (e) => {
+        if (!isMobileViewport() || state.announcementsExpanded) return;
+        if (e.target.closest("button, a")) return;
+        state.announcementsExpanded = true;
+        if (state.stats) renderAnnouncements(state.stats.announcements);
+      });
+    }
+    const mobileMq = window.matchMedia ? window.matchMedia("(max-width: 640px)") : null;
+    if (mobileMq && mobileMq.addEventListener) {
+      mobileMq.addEventListener("change", () => {
+        if (!isMobileViewport()) setMobileFiltersOpen(false);
+        updateSearchPlaceholder();
+        if (state.stats) renderAnnouncements(state.stats.announcements);
       });
     }
     const backTopBtn = $("backToTopBtn");
@@ -1604,14 +1822,6 @@
     });
 
     // 关于 / 作者弹窗、精简 Q&A 弹窗与更新日志弹窗
-    const syncModalBodyLock = () => {
-      const anyOpen = ["aboutModal", "qaModal", "changelogModal"].some((id) => {
-        const el = $(id);
-        return el && !el.classList.contains("hidden");
-      });
-      document.documentElement.classList.toggle("modal-open", anyOpen);
-      document.body.classList.toggle("modal-open", anyOpen);
-    };
     const openModal = () => {
       $("aboutModal").classList.remove("hidden");
       syncModalBodyLock();
@@ -1642,8 +1852,17 @@
     }
 
     const qaModal = $("qaModal");
+    let qaMobileTrimmed = false;
     const openQaModal = () => {
-      if (qaModal) qaModal.classList.remove("hidden");
+      if (qaModal) {
+        if (isMobileViewport() && !qaMobileTrimmed) {
+          qaModal.querySelectorAll(".qa-item").forEach((item, idx) => {
+            if (idx >= 2) item.removeAttribute("open");
+          });
+          qaMobileTrimmed = true;
+        }
+        qaModal.classList.remove("hidden");
+      }
       syncModalBodyLock();
     };
     const closeQaModal = () => {
@@ -1690,6 +1909,7 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
+      if ($("mobileFilterSheet") && $("mobileFilterSheet").classList.contains("is-open")) setMobileFiltersOpen(false);
       if (changelogModal && !changelogModal.classList.contains("hidden")) closeChangelogModal();
       if (qaModal && !qaModal.classList.contains("hidden")) closeQaModal();
       if ($("aboutModal") && !$("aboutModal").classList.contains("hidden")) closeModal();

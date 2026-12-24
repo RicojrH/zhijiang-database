@@ -20,13 +20,13 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261223callout" />
+  <link rel="stylesheet" href="./styles.css?v=20261224mobile4" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
 
   <header class="site-header">
-    <div class="header-inner">
+    <div class="header-inner header-inner-main">
       <div class="brand" id="brandHome" role="button" tabindex="0" title="返回首页总览">
         <div class="brand-mark" aria-hidden="true">
           <span style="background:var(--c-jiaran)"></span>
@@ -43,49 +43,56 @@
       </div>
 
       <nav class="header-nav" aria-label="站点导航">
-        <a id="annualReportLink" class="nav-btn annual-btn" href="/annual-2026" title="查看 2026 枝江年度热词与五位成员个人数据报告">
-          <span class="nav-icon" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="20" x2="18" y2="10"></line>
-              <line x1="12" y1="20" x2="12" y2="4"></line>
-              <line x1="6" y1="20" x2="6" y2="14"></line>
-            </svg>
-          </span>
-          <span>年度报告</span>
-        </a>
-        <a id="ledgerSiteLink" class="nav-btn" href="/ledger/" title="前往《枝江记账本》查看主播已记账与还债记录">
-          <span class="nav-icon" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-            </svg>
-          </span>
-          <span>记账本</span>
-        </a>
-        <button type="button" class="nav-btn theme-btn" id="themeToggleBtn" title="切换显示主题（跟随系统 / 浅色 / 深色）">
-          <span class="theme-icon" id="themeIcon" aria-hidden="true"></span>
-          <span id="themeLabel">跟随系统</span>
-        </button>
-        <button type="button" class="nav-btn qa-btn" id="qaBtn" title="查看网站实现逻辑与使用注意事项">
-          <span class="nav-icon" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"></circle>
-              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
-              <line x1="12" y1="17" x2="12.01" y2="17"></line>
-            </svg>
-          </span>
-          <span>Q&amp;A</span>
-        </button>
-        <button type="button" class="nav-btn changelog-btn" id="changelogBtn" title="查看网站历史更新记录">
-          <span class="nav-icon" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="9"></circle>
-              <polyline points="12 7 12 12 15.5 14"></polyline>
-            </svg>
-          </span>
-          <span>更新日志</span>
-        </button>
-        <button type="button" class="nav-btn" id="aboutBtn">关于与作者</button>
+        <div class="nav-primary-links">
+          <a id="annualReportLink" class="nav-btn annual-btn" href="/annual-2026" title="查看 2026 枝江年度热词与五位成员个人数据报告">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="20" x2="18" y2="10"></line>
+                <line x1="12" y1="20" x2="12" y2="4"></line>
+                <line x1="6" y1="20" x2="6" y2="14"></line>
+              </svg>
+            </span>
+            <span>年度报告</span>
+          </a>
+          <a id="ledgerSiteLink" class="nav-btn" href="/ledger/" title="前往《枝江记账本》查看主播已记账与还债记录">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+              </svg>
+            </span>
+            <span>记账本</span>
+          </a>
+          <button type="button" class="nav-btn qa-btn" id="qaBtn" title="查看网站实现逻辑与使用注意事项">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+                <line x1="12" y1="17" x2="12.01" y2="17"></line>
+              </svg>
+            </span>
+            <span>Q&amp;A</span>
+          </button>
+          <button type="button" class="nav-btn changelog-btn" id="changelogBtn" title="查看网站历史更新记录">
+            <span class="nav-icon" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <polyline points="12 7 12 12 15.5 14"></polyline>
+              </svg>
+            </span>
+            <span>更新日志</span>
+          </button>
+        </div>
+        <div class="nav-util-actions">
+          <button type="button" class="nav-btn theme-btn" id="themeToggleBtn" title="切换显示主题（跟随系统 / 浅色 / 深色）">
+            <span class="theme-icon" id="themeIcon" aria-hidden="true"></span>
+            <span id="themeLabel">跟随系统</span>
+          </button>
+          <button type="button" class="nav-btn about-btn" id="aboutBtn" title="查看关于页、作者联系方式与开源说明">
+            <span class="label-desktop">关于与作者</span>
+            <span class="label-mobile">关于</span>
+          </button>
+        </div>
       </nav>
     </div>
   </header>
@@ -115,7 +122,10 @@
             </svg>
           </button>
         </div>
-        <button type="submit" class="btn btn-primary">开始检索</button>
+        <button type="submit" class="btn btn-primary">
+          <span class="label-desktop">开始检索</span>
+          <span class="label-mobile">搜索</span>
+        </button>
         <button type="button" id="resetBtn" class="btn btn-ghost">重置</button>
       </form>
 
@@ -129,73 +139,96 @@
         <span class="scene-caveat">发言人识别由声纹识别实现，可能出现错误，单播默认发言人为本人</span>
       </div>
 
-      <div class="scene-strip" id="sceneStrip" role="group" aria-label="按场景多选筛选">
-        <span class="strip-label">场景<span class="strip-label-hint">（可多选）</span></span>
-        <button type="button" class="scene-chip active" data-scene="">全部场景</button>
-        <button type="button" class="scene-chip" data-scene="solo">单播</button>
-        <button type="button" class="scene-chip" data-scene="duo">双播</button>
-        <button type="button" class="scene-chip" data-scene="group">团播</button>
-        <button type="button" class="scene-chip" data-scene="special">特别场次</button>
-        <button type="button" class="scene-chip" data-scene="unknown">未标注</button>
-        <span class="scene-caveat">标签搜索未必准确，请酌情使用</span>
+      <div class="mobile-filter-actions">
+        <button type="button" class="mobile-sheet-trigger" id="mobileFilterToggle" aria-expanded="false" aria-controls="mobileFilterSheet">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+          </svg>
+          <span>更多筛选（场景 · 排序 · 日期）</span>
+          <span class="mobile-filter-badge hidden" id="mobileFilterBadge">0</span>
+        </button>
+        <button type="button" class="mobile-quick-reset" id="mobileQuickResetBtn">重置</button>
       </div>
 
-      <div class="filters-bar">
-        <div class="date-bvid-wrap" id="dateBvidWrap">
-          <label class="filter-item filter-date">
-            <span>起始日期</span>
-            <input id="dateFrom" type="date" />
-          </label>
+      <div class="mobile-active-filters hidden" id="mobileActiveFilters" aria-label="当前生效的进阶筛选"></div>
 
-          <label class="filter-item filter-date">
-            <span>截止日期</span>
-            <input id="dateTo" type="date" />
-          </label>
+      <div class="filter-sheet-backdrop" id="mobileFilterSheet">
+        <div class="filter-sheet-card">
+          <div class="sheet-handle" aria-hidden="true"></div>
+          <div class="filter-sheet-head">
+            <h3 id="filterSheetTitle">更多筛选与排序</h3>
+            <button type="button" class="nav-btn filter-sheet-close" id="closeFilterSheetBtn">完成</button>
+          </div>
+          <div class="filter-sheet-body">
+            <div class="filter-sheet-more-row">
+              <span class="filter-sheet-group-title">扩展人物</span>
+              <label class="more-members-check" title="勾选后显示向晚">
+                <input type="checkbox" id="sheetMoreMembersToggle" class="more-members-toggle" />
+                <span>显示向晚</span>
+              </label>
+            </div>
 
-          <label class="filter-item filter-bvid">
-            <span>BV号</span>
-            <input id="bvidFilter" type="text" placeholder="限定单个 BV1..." />
-          </label>
-        </div>
+            <div class="scene-strip" id="sceneStrip" role="group" aria-label="按场景多选筛选">
+              <span class="strip-label">场景<span class="strip-label-hint">（可多选）</span></span>
+              <button type="button" class="scene-chip active" data-scene="">全部场景</button>
+              <button type="button" class="scene-chip" data-scene="solo">单播</button>
+              <button type="button" class="scene-chip" data-scene="duo">双播</button>
+              <button type="button" class="scene-chip" data-scene="group">团播</button>
+              <button type="button" class="scene-chip" data-scene="special">特别场次</button>
+              <button type="button" class="scene-chip" data-scene="unknown">未标注</button>
+              <span class="scene-caveat">标签搜索未必准确，请酌情使用</span>
+            </div>
 
-        <div class="filters-always-row">
-          <label class="filter-item filter-sort">
-            <span>排序</span>
-            <select id="sortFilter">
-              <option value="date_desc">发布日期倒序</option>
-              <option value="date_asc">发布日期正序</option>
-              <option value="relevance">关键词相关度</option>
-            </select>
-          </label>
+            <div class="filters-bar">
+              <div class="date-bvid-wrap" id="dateBvidWrap">
+                <span class="filter-sheet-group-title">日期与场次</span>
+                <label class="filter-item filter-date">
+                  <span>起始日期</span>
+                  <input id="dateFrom" type="date" />
+                </label>
 
-          <label class="filter-item filter-pagesize">
-            <span>每页</span>
-            <select id="pageSizeFilter">
-              <option value="20" selected>20 条</option>
-              <option value="50">50 条</option>
-              <option value="100">100 条</option>
-            </select>
-          </label>
+                <label class="filter-item filter-date">
+                  <span>截止日期</span>
+                  <input id="dateTo" type="date" />
+                </label>
 
-          <label class="fuzzy-check" title="自动同时匹配同音字与常见别称，例如搜 小海诺 同时命中 小海螺/小螺">
-            <input id="fuzzyToggle" type="checkbox" checked />
-            <span>同音/别称模糊扩展</span>
-          </label>
-        </div>
+                <label class="filter-item filter-bvid">
+                  <span>BV号</span>
+                  <input id="bvidFilter" type="text" placeholder="限定单个 BV1..." />
+                </label>
+              </div>
 
-        <div class="mobile-filter-bar" id="mobileFilterBar">
-          <button type="button" class="mobile-filter-toggle" id="mobileFilterToggle" aria-expanded="false" aria-controls="dateBvidWrap">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-              <line x1="16" y1="2" x2="16" y2="6"></line>
-              <line x1="8" y1="2" x2="8" y2="6"></line>
-              <line x1="3" y1="10" x2="21" y2="10"></line>
-            </svg>
-            <span id="mobileFilterLabel">日期 / BV号</span>
-            <span class="mobile-filter-badge hidden" id="mobileFilterBadge">0</span>
-            <span class="mobile-filter-caret" aria-hidden="true"></span>
-          </button>
-          <button type="button" class="mobile-reset-btn" id="mobileResetBtn">重置</button>
+              <div class="filters-always-row">
+                <span class="filter-sheet-group-title">排序与匹配</span>
+                <label class="filter-item filter-sort">
+                  <span>排序</span>
+                  <select id="sortFilter">
+                    <option value="date_desc">发布日期倒序</option>
+                    <option value="date_asc">发布日期正序</option>
+                    <option value="relevance">关键词相关度</option>
+                  </select>
+                </label>
+
+                <label class="filter-item filter-pagesize">
+                  <span>每页</span>
+                  <select id="pageSizeFilter">
+                    <option value="20" selected>20 条</option>
+                    <option value="50">50 条</option>
+                    <option value="100">100 条</option>
+                  </select>
+                </label>
+
+                <label class="fuzzy-check" title="自动同时匹配同音字与常见别称，例如搜 小海诺 同时命中 小海螺/小螺">
+                  <input id="fuzzyToggle" type="checkbox" checked />
+                  <span>同音/别称模糊扩展</span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="filter-sheet-foot">
+            <button type="button" class="btn btn-ghost filter-sheet-reset" id="mobileResetBtn">重置全部</button>
+            <button type="button" class="btn btn-primary filter-sheet-apply" id="applyFilterSheetBtn">查看结果</button>
+          </div>
         </div>
       </div>
     </section>
@@ -236,30 +269,52 @@
           <div class="stat-sub" id="statDbSize"></div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">覆盖有效回放分P</div>
+          <div class="stat-label"><span class="label-desktop">覆盖有效回放分P</span><span class="label-mobile">覆盖回放分P</span></div>
           <div class="stat-value" id="statTotalParts">—</div>
           <div class="stat-sub" id="statTotalSessions"></div>
         </div>
         <div class="stat-card stat-card-wide">
-          <div class="stat-label">收录时间跨度（实时同步）</div>
-          <div class="stat-value stat-value-date" id="statDateRange">—</div>
+          <div class="stat-wide-head">
+            <div class="stat-label"><span class="label-desktop">收录时间跨度（实时同步）</span><span class="label-mobile">收录跨度 · 实时同步</span></div>
+            <div class="stat-value stat-value-date" id="statDateRange">—</div>
+          </div>
           <div class="stat-latest" id="statLatestVideo"></div>
           <div class="stat-sub" id="statUpdatedAt"></div>
         </div>
       </div>
 
-      <div>
+      <div class="desktop-tip-banner" id="desktopTipBanner" role="note" aria-label="桌面端访问推荐">
+        <span class="desktop-tip-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+            <line x1="8" y1="21" x2="16" y2="21"></line>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+          </svg>
+        </span>
+        <div class="desktop-tip-body">
+          <div class="desktop-tip-title">推荐使用电脑桌面端访问</div>
+          <div class="desktop-tip-desc">大屏可同屏展开全部筛选与前后文，找台词、对比切词更顺手。</div>
+        </div>
+        <button type="button" class="desktop-tip-close" id="dismissDesktopTipBtn" aria-label="关闭提示" title="本次会话不再显示">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="landing-hot-section">
         <div class="section-head">
-          <h2>热门梗词快捷检索</h2>
+          <h2><span class="label-desktop">热门梗词快捷检索</span><span class="label-mobile">热门梗词</span></h2>
           <span>点击任意词条立即体验毫秒级检索</span>
         </div>
         <div class="hot-tags" id="hotTags"></div>
       </div>
 
-      <div>
+      <div class="landing-members-section">
         <div class="section-head section-head-members">
           <div class="section-head-title-group">
-            <h2>按直播间进入检索</h2>
+            <h2><span class="label-desktop">按直播间进入检索</span><span class="label-mobile">按成员进入</span></h2>
             <span>点击直播间卡片按应援色切换筛选，输入关键词即可直达对应台词</span>
           </div>
           <label class="more-members-check more-members-check-compact" title="勾选后显示向晚（与上方筛选区同步）">
@@ -413,6 +468,22 @@
       </div>
       <div class="changelog-timeline" role="list">
         <article class="changelog-entry is-latest" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2026-12-24</time>
+              <span class="announcement-tag tag-purple">界面优化</span>
+            </div>
+            <h4 class="changelog-title">手机端 UI 全面减负重构：保留全部顶部入口、降低文字密度</h4>
+            <ul class="changelog-points">
+              <li><strong>双层清爽顶栏</strong>：第一行展示站标、主题切换与「关于」页直达按钮，第二行同等平铺「年度报告 · 记账本 · Q&amp;A · 更新日志」，不再隐藏入口也不再造成高亮误导。</li>
+              <li><strong>搜索区与进阶筛选分层</strong>：常驻保留「搜索框 + 直播间 + 发言人」双行吸左横滑条，其余场景、排序、每页条数、同音扩展、日期与 BV 号收进原生手感底部抽屉，并支持已选条件标签一键取消。</li>
+              <li><strong>首页与结果卡片阅读流优化</strong>：单行可展开公告、单行横滑热门梗词、一体化 Bento 数据面板、新增可关闭的「推荐电脑桌面端访问」提示卡；搜索结果卡片改为台词正文优先、标题单行截断、次要标签与反馈下沉降噪。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
           <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
           <div class="changelog-body">
             <div class="changelog-meta">
@@ -661,6 +732,6 @@
   </button>
 
   <script src="./config.js?v=20261217feedback9"></script>
-  <script src="./app.js?v=20261222feedback1"></script>
+  <script src="./app.js?v=20261224mobile3"></script>
 </body>
 </html>
