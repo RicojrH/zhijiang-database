@@ -34,19 +34,22 @@
   </script>
   <link rel="stylesheet" href="/styles.css?v=20261226reports1" />
   <style>
-/* Native extension styles on top of /styles.css — 100% aligned with annual-2026.html */
-.m1-wrap { max-width: 1200px; margin: 0 auto; padding: 28px 20px 64px; }
+/* Native extension styles on top of /styles.css — Desktop + Mobile (360px+) zero-overflow */
+html, body { max-width: 100%; overflow-x: clip; }
+.m1-wrap { max-width: 1200px; width: 100%; margin: 0 auto; padding: 28px 20px 64px; }
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+.m1-header-inner { gap: 10px; }
+.m1-nav { flex-shrink: 0; }
+.m1-nav .label-mobile { display: none; }
 
 .m1-hero {
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius-lg); box-shadow: var(--shadow-sm);
   padding: 24px 28px; margin-bottom: 18px;
 }
-.m1-hero-top {
-  display: flex; justify-content: space-between; align-items: flex-end; gap: 20px;
-}
-.m1-eyebrow { font-size: 13px; color: var(--ink-muted); margin-bottom: 6px; }
+.m1-hero-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; }
+.m1-eyebrow { font-size: 13px; color: var(--ink-muted); margin-bottom: 6px; line-height: 1.5; }
 .m1-title { font-size: 26px; font-weight: 700; color: var(--ink); line-height: 1.28; margin: 0 0 8px; }
 .m1-title .hl { color: var(--c-beila-ink); margin-right: 6px; }
 html[data-theme="dark"] .m1-title .hl { color: var(--c-jiaran); }
@@ -58,7 +61,7 @@ html[data-theme="dark"] .m1-title .hl { color: var(--c-jiaran); }
 
 .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
 .kpi-card {
-  background: var(--surface-subtle); border: 1px solid var(--divider);
+  min-width: 0; background: var(--surface-subtle); border: 1px solid var(--divider);
   border-radius: var(--radius-md); padding: 13px 13px;
   transition: transform 0.15s var(--ease-out), border-color 0.15s ease;
 }
@@ -66,11 +69,11 @@ html[data-theme="dark"] .m1-title .hl { color: var(--c-jiaran); }
 .kpi-val { font-size: 21px; font-weight: 700; line-height: 1.2; color: var(--ink); }
 .kpi-unit { font-size: 12px; font-weight: 600; color: var(--ink-muted); margin-left: 2px; font-family: var(--font-sans); }
 .kpi-label { font-size: 12px; color: var(--ink-secondary); margin-top: 5px; font-weight: 600; }
-.kpi-sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; }
+.kpi-sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; line-height: 1.4; }
 .m1-hero-note {
   margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--divider);
-  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
-  font-size: 13px; color: var(--ink-secondary);
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px;
+  font-size: 13px; color: var(--ink-secondary); line-height: 1.55;
 }
 .m1-hero-note strong { color: var(--ink); }
 
@@ -84,37 +87,39 @@ html[data-theme="dark"] .m1-title .hl { color: var(--c-jiaran); }
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px;
   border-radius: 999px; border: 1px solid var(--border); background: var(--chip-idle-bg);
   color: var(--ink-secondary); font-size: 13px; font-weight: 600; text-decoration: none;
-  transition: all 0.15s ease;
+  white-space: nowrap; flex-shrink: 0; transition: all 0.15s ease;
 }
 .m1-tab:hover { border-color: var(--border-strong); color: var(--ink); background: var(--surface-hover); }
 .m1-tab-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 
 .section {
-  background: var(--surface); border: 1px solid var(--border);
+  max-width: 100%; background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius-lg); box-shadow: var(--shadow-sm);
-  padding: 22px 26px; margin-bottom: 20px; scroll-margin-top: 126px;
+  padding: 22px 26px; margin-bottom: 20px; scroll-margin-top: 120px;
 }
 .sec-head {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
   gap: 12px; margin-bottom: 18px; padding-left: 12px; border-left: 4px solid var(--sec-col, var(--accent));
 }
-.sec-title { margin: 0; font-size: 19px; font-weight: 700; color: var(--ink); }
-.sec-desc { margin: 4px 0 0; font-size: 13px; color: var(--ink-muted); }
+.sec-head > div:first-child { min-width: 0; flex: 1 1 260px; }
+.sec-title { margin: 0; font-size: 19px; font-weight: 700; color: var(--ink); line-height: 1.35; }
+.sec-desc { margin: 4px 0 0; font-size: 13px; color: var(--ink-muted); line-height: 1.55; }
 
 .seg-group {
-  display: inline-flex; background: var(--surface-subtle); padding: 3px;
+  display: inline-flex; max-width: 100%; background: var(--surface-subtle); padding: 3px;
   border-radius: 999px; border: 1px solid var(--border); gap: 2px;
 }
 .seg-btn {
   border: 0; background: transparent; color: var(--ink-secondary);
   font-size: 12.5px; font-weight: 600; padding: 5px 12px; border-radius: 999px;
-  cursor: pointer; transition: all 0.15s ease; font-family: inherit;
+  cursor: pointer; white-space: nowrap; flex-shrink: 0; transition: all 0.15s ease; font-family: inherit;
 }
 .seg-btn:hover { color: var(--ink); }
 .seg-btn.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
 
-.chart-box { position: relative; width: 100%; overflow-x: auto; }
+.chart-box { position: relative; width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .chart-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart-scroll-hint { display: none; margin: 6px 0 0; font-size: 11.5px; color: var(--ink-muted); text-align: right; }
 .chart-tooltip {
   position: fixed; pointer-events: none; z-index: 80;
   background: rgba(18, 18, 20, 0.94); color: #f4f4f6;
@@ -127,7 +132,7 @@ html[data-theme="dark"] .m1-title .hl { color: var(--c-jiaran); }
 .tt-event { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.14); color: var(--c-jiaran); font-weight: 600; }
 
 .week-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
-.week-card { background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 11px 12px; }
+.week-card { min-width: 0; background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 11px 12px; }
 .week-card.peak { border-color: color-mix(in srgb, var(--c-jiaran) 55%, var(--border)); background: color-mix(in srgb, var(--c-jiaran) 7%, var(--surface-subtle)); }
 .week-name { font-size: 12px; font-weight: 600; color: var(--ink-secondary); }
 .week-num { font-size: 18px; font-weight: 700; margin-top: 3px; color: var(--ink); }
@@ -135,7 +140,7 @@ html[data-theme="dark"] .m1-title .hl { color: var(--c-jiaran); }
 
 .hot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 16px; }
 .hot-row {
-  display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px;
+  min-width: 0; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px;
   padding: 9px 12px; border-radius: var(--radius-sm); background: var(--surface-subtle);
   border: 1px solid var(--divider); transition: border-color 0.15s ease;
 }
@@ -144,13 +149,14 @@ html[data-theme="dark"] .m1-title .hl { color: var(--c-jiaran); }
 .hot-rank.top3 { color: var(--c-xinyi); }
 html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
 .hot-main { min-width: 0; }
-.hot-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.hot-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hot-term { font-size: 14px; font-weight: 700; color: var(--ink); }
-.hot-tag {
-  font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+.m1-hot-pill {
+  font-size: 10.5px; font-weight: 600; line-height: 1.4; padding: 1px 7px; border-radius: 999px;
   background: var(--surface); color: var(--ink-secondary); border: 1px solid var(--border);
+  white-space: nowrap;
 }
-.hot-tag.sample { border-style: dashed; color: var(--accent-ink); }
+.m1-hot-pill.sample { border-style: dashed; color: var(--accent-ink); }
 .hot-bar-wrap { height: 5px; background: var(--divider); border-radius: 99px; margin-top: 6px; overflow: hidden; }
 .hot-bar { height: 100%; border-radius: 99px; }
 .hot-right { text-align: right; white-space: nowrap; }
@@ -158,49 +164,49 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
 .hot-sub { font-size: 11px; color: var(--ink-muted); }
 
 .egg-strip {
-  margin-top: 16px; padding: 12px 15px; border-radius: var(--radius-md);
+  margin-top: 16px; padding: 12px 14px; border-radius: var(--radius-md);
   background: var(--surface-subtle); border: 1px dashed var(--border-strong);
-  font-size: 13px; color: var(--ink-secondary); display: flex; flex-wrap: wrap; gap: 8px 18px; line-height: 1.6;
+  font-size: 12.5px; color: var(--ink-secondary); display: flex; flex-direction: column; gap: 6px; line-height: 1.6;
 }
 .egg-strip strong { color: var(--ink); }
 
 .two-col { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; align-items: start; }
-.sub-card { background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 16px; }
+.sub-card { min-width: 0; background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 16px; }
 .sub-title { font-size: 14px; font-weight: 700; color: var(--ink); margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.bar-list { display: flex; flex-direction: column; gap: 9px; }
-.bar-item { display: grid; grid-template-columns: 82px 1fr 90px; align-items: center; gap: 10px; font-size: 13px; }
+.bar-list { display: flex; flex-direction: column; gap: 10px; }
+.bar-item { display: grid; grid-template-columns: 78px minmax(0, 1fr) 86px; align-items: center; gap: 10px; font-size: 13px; }
+.bar-item-corpus { grid-template-columns: 76px minmax(0, 1fr) 176px; }
 .bar-name { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar-track { height: 9px; border-radius: 99px; background: var(--divider); overflow: hidden; }
 .bar-fill { height: 100%; border-radius: 99px; }
-.bar-val { text-align: right; font-size: 12px; color: var(--ink-secondary); }
+.bar-val { text-align: right; font-size: 12px; color: var(--ink-secondary); white-space: nowrap; }
+.habit-metrics { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--divider); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center; }
 
 .badge-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
-.q-badge { background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 14px; }
+.q-badge { min-width: 0; background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 14px; }
 .q-badge-val { font-size: 19px; font-weight: 700; color: var(--ink); }
 .q-badge-title { font-size: 12.5px; font-weight: 700; color: var(--ink); margin-top: 4px; }
 .q-badge-desc { font-size: 12px; color: var(--ink-muted); margin-top: 3px; line-height: 1.5; }
 
-.timeline { position: relative; padding-left: 24px; display: flex; flex-direction: column; gap: 12px; }
-.timeline::before {
-  content: ""; position: absolute; left: 7px; top: 8px; bottom: 8px; width: 2px;
-  background: var(--border-strong); border-radius: 2px;
-}
-.tl-item { position: relative; background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 13px 15px; }
-.tl-dot { position: absolute; left: -22px; top: 17px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface); }
-.tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.timeline { position: relative; padding-left: 22px; display: flex; flex-direction: column; gap: 12px; }
+.timeline::before { content: ""; position: absolute; left: 6px; top: 8px; bottom: 8px; width: 2px; background: var(--border-strong); border-radius: 2px; }
+.tl-item { min-width: 0; position: relative; background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 13px 14px; }
+.tl-dot { position: absolute; left: -21px; top: 17px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface); }
+.tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 5px; }
 .tl-date { font-size: 12px; font-weight: 700; color: var(--ink-muted); }
-.tl-ver { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; color: #fff; }
-.tl-title { font-size: 14.5px; font-weight: 700; color: var(--ink); }
+.tl-ver { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; color: #fff; }
+.tl-title { font-size: 14px; font-weight: 700; color: var(--ink); line-height: 1.4; }
+.tl-commits { margin-left: auto; font-size: 11.5px; color: var(--ink-muted); }
 .tl-desc { margin: 0; font-size: 13px; color: var(--ink-secondary); line-height: 1.6; }
 
 .m1-footer {
-  margin-top: 12px; padding: 18px 22px; background: var(--surface);
+  margin-top: 12px; padding: 16px 18px; background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius-md);
-  font-size: 13px; line-height: 1.7; color: var(--ink-muted);
+  font-size: 12.5px; line-height: 1.7; color: var(--ink-muted);
 }
-.m1-footer-title { font-size: 14px; font-weight: 700; color: var(--ink); margin: 0 0 8px; }
-.m1-footer-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.m1-footer-title { font-size: 13.5px; font-weight: 700; color: var(--ink); margin: 0 0 8px; }
+.m1-footer-list { margin: 0; padding-left: 16px; display: grid; gap: 5px; }
 .m1-footer strong { color: var(--ink-secondary); }
 .m1-footer a { color: var(--accent-ink); text-decoration: none; }
 .m1-footer a:hover { text-decoration: underline; }
@@ -215,13 +221,82 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
   .badge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
-  .m1-wrap { padding: 16px 12px 48px; }
-  .m1-hero, .section { padding: 18px 15px; }
-  .m1-title { font-size: 20px; }
-  .m1-tabs { top: 56px; padding: 8px 10px; gap: 6px; }
+  .m1-header-inner { padding: 10px 12px !important; }
+  .m1-header-inner .brand-sub { display: none; }
+  .m1-nav .m1-hide-mobile { display: none; }
+  .m1-nav .label-desktop { display: none; }
+  .m1-nav .label-mobile { display: inline; }
+  .m1-nav .nav-btn { height: 32px; padding: 0 10px; font-size: 12.5px; }
+  .m1-nav .theme-btn { width: 32px; padding: 0; }
+  .m1-nav .theme-btn #themeLabel { display: none; }
+
+  .m1-wrap { padding: 12px 12px 44px; }
+  .m1-hero { padding: 16px 14px; margin-bottom: 12px; border-radius: 14px; }
+  .m1-eyebrow { font-size: 11.5px; }
+  .m1-title { font-size: 19px; line-height: 1.32; }
+  .m1-desc { font-size: 13px; line-height: 1.55; }
+  .m1-hero-stats { display: none; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+  .kpi-card { padding: 11px 11px; border-radius: 10px; }
+  .kpi-val { font-size: 18px; }
+  .m1-hero-note { font-size: 12px; margin-top: 12px; padding-top: 10px; }
+
+  .m1-tabs {
+    top: 52px; padding: 7px 8px; gap: 6px; margin-bottom: 14px;
+    flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  .m1-tabs::-webkit-scrollbar { display: none; }
   .m1-tab { height: 29px; padding: 0 10px; font-size: 12px; }
-  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .badge-grid { grid-template-columns: 1fr; }
+
+  .section { padding: 16px 14px; margin-bottom: 14px; border-radius: 14px; scroll-margin-top: 102px; }
+  .sec-head { gap: 10px; margin-bottom: 14px; padding-left: 10px; }
+  .sec-title { font-size: 16.5px; }
+  .sec-desc { font-size: 12px; }
+
+  .seg-group {
+    display: flex; width: 100%; border-radius: 10px;
+  }
+  .seg-btn { flex: 1 1 0; text-align: center; font-size: 12px; padding: 6px 6px; border-radius: 7px; }
+  #hotTabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
+
+  #dailyChartBox .chart-svg { min-width: 0; }
+  #hourChartBox .chart-svg { min-width: 0; }
+  .chart-scroll-hint { display: none; }
+
+  .week-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .week-card { padding: 9px 10px; }
+  .week-num { font-size: 16px; }
+  .week-card:last-child { grid-column: 1 / -1; }
+
+  .hot-row { padding: 8px 10px; gap: 8px; }
+  .hot-term { font-size: 13.5px; }
+  .hot-cnt { font-size: 13px; }
+  .hot-sub { font-size: 10.5px; }
+
+  .sub-card { padding: 13px 12px; }
+  .sub-title { font-size: 13.5px; }
+
+  /* Two-row stacked bar on narrow mobile so nothing ever truncates or overflows */
+  .bar-item, .bar-item-corpus {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 5px; column-gap: 8px;
+  }
+  .bar-item .bar-track, .bar-item-corpus .bar-track {
+    grid-column: 1 / -1; order: 3; height: 8px;
+  }
+  .bar-item .bar-val, .bar-item-corpus .bar-val { font-size: 11.5px; }
+
+  .habit-metrics { gap: 6px; }
+  .habit-metrics .mono { font-size: 14.5px !important; }
+
+  .badge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .q-badge { padding: 11px; }
+  .q-badge-val { font-size: 17px; }
+  .q-badge-desc { font-size: 11px; }
+
+  .tl-commits { margin-left: 0; }
+  .tl-title { flex-basis: 100%; }
+  .tl-desc { font-size: 12.5px; }
 }
 
   </style>
@@ -230,7 +305,7 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
   <div class="spectrum-bar" aria-hidden="true"></div>
 
   <header class="site-header">
-    <div class="header-inner">
+    <div class="header-inner m1-header-inner">
       <a class="brand" href="/" style="text-decoration:none; color:inherit;" title="返回枝江字幕检索">
         <div class="brand-mark" aria-hidden="true">
           <span style="background:var(--c-jiaran)"></span>
@@ -246,9 +321,9 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
         </div>
       </a>
 
-      <nav class="header-nav" aria-label="满月月报导航">
-        <a class="nav-btn" href="/"><span>← 返回字幕检索</span></a>
-        <a class="nav-btn annual-btn" href="/annual-2026"><span>2026 年度报告</span></a>
+      <nav class="header-nav m1-nav" aria-label="满月月报导航">
+        <a class="nav-btn" href="/"><span class="label-desktop">← 返回字幕检索</span><span class="label-mobile">← 返回</span></a>
+        <a class="nav-btn annual-btn m1-hide-mobile" href="/annual-2026"><span>2026 年度报告</span></a>
         <button type="button" class="nav-btn theme-btn" id="themeToggleBtn" title="切换浅色/深色主题">
           <span class="theme-icon" id="themeIcon" aria-hidden="true"></span>
           <span id="themeLabel">浅色</span>
@@ -308,6 +383,7 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
         </div>
       </div>
       <div class="chart-box" id="dailyChartBox"></div>
+      <div class="chart-scroll-hint">← 左右滑动查看完整 30 天趋势 →</div>
       <div class="week-grid" id="weekGrid"></div>
     </section>
 
@@ -345,6 +421,7 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
             <span class="mono" style="font-size:11.5px;color:var(--ink-muted);">峰值 21:00 (286) · 次峰 01:00 (170)</span>
           </div>
           <div class="chart-box" id="hourChartBox"></div>
+          <div class="chart-scroll-hint">← 左右滑动查看完整 24 小时 →</div>
           <p style="margin:10px 0 0;font-size:12.5px;color:var(--ink-secondary);line-height:1.6;">
             鲜明的<strong>三峰作息</strong>：晚间 21 点直播黄金档最高潮、<strong>凌晨 1 点切片修仙档</strong>位居全天第二、中午 12 点午休档第三；早上 8 点是全天唯一 0 检索时段。
           </p>
@@ -358,10 +435,10 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
             </div>
           </div>
           <div class="bar-list" id="filterBarList"></div>
-          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--divider);display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;">
-            <div><div class="mono" style="font-size:17px;font-weight:700;color:var(--ink);">90.6%</div><div style="font-size:11px;color:var(--ink-muted);">开启同音模糊扩展</div></div>
-            <div><div class="mono" style="font-size:17px;font-weight:700;color:var(--ink);">10.3%</div><div style="font-size:11px;color:var(--ink-muted);">使用查本场/限定BV</div></div>
-            <div><div class="mono" style="font-size:17px;font-weight:700;color:var(--ink);">61% / 34%</div><div style="font-size:11px;color:var(--ink-muted);">桌面端 / 移动端</div></div>
+          <div class="habit-metrics">
+            <div><div class="mono" style="font-size:17px;font-weight:700;color:var(--ink);">90.6%</div><div style="font-size:11px;color:var(--ink-muted);">同音模糊扩展</div></div>
+            <div><div class="mono" style="font-size:17px;font-weight:700;color:var(--ink);">10.3%</div><div style="font-size:11px;color:var(--ink-muted);">查本场/限定BV</div></div>
+            <div><div class="mono" style="font-size:17px;font-weight:700;color:var(--ink);">61%/34%</div><div style="font-size:11px;color:var(--ink-muted);">桌面 / 移动</div></div>
           </div>
         </div>
       </div>
@@ -475,7 +552,9 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
     curMetric = metric;
     const m = metricMeta[metric];
     const rows = D.daily;
-    const W = 980, H = 290, L = 44, R = 18, T = 36, B = 38;
+    const isMob = window.innerWidth <= 640;
+    const W = isMob ? 360 : 980, H = isMob ? 205 : 290;
+    const L = isMob ? 32 : 44, R = isMob ? 12 : 18, T = isMob ? 26 : 36, B = isMob ? 26 : 38;
     const plotW = W - L - R, plotH = H - T - B;
     const maxVal = Math.max(...rows.map((r) => r[metric]), 1);
     const yMax = Math.ceil((maxVal * 1.15) / 10) * 10;
@@ -483,37 +562,50 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
     const yAt = (v) => T + plotH - (v / yMax) * plotH;
 
     let grid = "";
-    for (let g = 0; g <= 4; g++) {
-      const val = Math.round((yMax * g) / 4);
+    const steps = isMob ? 3 : 4;
+    for (let g = 0; g <= steps; g++) {
+      const val = Math.round((yMax * g) / steps);
       const y = yAt(val);
       grid += `<line x1="${L}" y1="${y}" x2="${W - R}" y2="${y}" stroke="var(--divider)" stroke-dasharray="${g === 0 ? "" : "3 4"}" />`;
-      grid += `<text x="${L - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--ink-muted)" class="mono">${val}</text>`;
+      grid += `<text x="${L - 5}" y="${y + 3.5}" text-anchor="end" font-size="${isMob ? 9.5 : 11}" fill="var(--ink-muted)" class="mono">${val}</text>`;
     }
 
     const pts = rows.map((r, i) => [xAt(i), yAt(r[metric])]);
     const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
     const areaPath = `${linePath} L${pts[pts.length - 1][0].toFixed(1)},${(T + plotH).toFixed(1)} L${pts[0][0].toFixed(1)},${(T + plotH).toFixed(1)} Z`;
 
-    const keyDates = new Set(["2026-11-27", "2026-12-14", "2026-12-18", "2026-12-23", "2026-12-24"]);
+    const keyDates = isMob
+      ? new Set(["2026-11-27", "2026-12-14", "2026-12-24"])
+      : new Set(["2026-11-27", "2026-12-14", "2026-12-18", "2026-12-23", "2026-12-24"]);
     let dots = "", xLabels = "", callouts = "";
+    const xEvery = isMob ? 7 : 5;
     rows.forEach((r, i) => {
       const [cx, cy] = pts[i];
       const hasEv = Boolean(r.event);
-      if (i % 5 === 0 || i === rows.length - 1) {
-        xLabels += `<text x="${cx}" y="${H - 12}" text-anchor="middle" font-size="11" fill="var(--ink-muted)" class="mono">${r.date.slice(5)}</text>`;
+      if (i % xEvery === 0 || i === rows.length - 1) {
+        if (!(isMob && i > rows.length - 4 && i !== rows.length - 1)) {
+          const xAnc = i === rows.length - 1 ? "end" : (i === 0 && isMob ? "start" : "middle");
+          xLabels += `<text x="${cx}" y="${H - 8}" text-anchor="${xAnc}" font-size="${isMob ? 9.5 : 11}" fill="var(--ink-muted)" class="mono">${r.date.slice(5)}</text>`;
+        }
       }
       if (keyDates.has(r.date)) {
-        const cfgMap = {
-          "2026-11-27": ["11/27 首爆", "start", 10, -4],
-          "2026-12-14": ["12/14 联动", "end", -8, -16],
-          "2026-12-18": ["12/18 迁杭州", "middle", 0, 20],
-          "2026-12-23": ["12/23 年报", "end", -8, 18],
-          "2026-12-24": ["12/24 双栏导出", "end", -4, -18],
-        };
+        const cfgMap = isMob
+          ? {
+              "2026-11-27": ["11/27首爆", "start", 7, -2],
+              "2026-12-14": ["12/14联动", "end", -5, -10],
+              "2026-12-24": ["12/24新高", "end", -2, -12],
+            }
+          : {
+              "2026-11-27": ["11/27 首爆", "start", 10, -4],
+              "2026-12-14": ["12/14 联动", "end", -8, -16],
+              "2026-12-18": ["12/18 迁杭州", "middle", 0, 20],
+              "2026-12-23": ["12/23 年报", "end", -8, 18],
+              "2026-12-24": ["12/24 双栏导出", "end", -4, -18],
+            };
         const [shortEv, anc, dx, dy] = cfgMap[r.date];
-        callouts += `<text x="${cx + dx}" y="${cy + dy}" text-anchor="${anc}" font-size="10.5" font-weight="700" fill="${m.color}">${shortEv}</text>`;
+        callouts += `<text x="${cx + dx}" y="${cy + dy}" text-anchor="${anc}" font-size="${isMob ? 9.5 : 10.5}" font-weight="700" fill="${m.color}">${shortEv}</text>`;
       }
-      dots += `<circle class="day-dot" data-idx="${i}" cx="${cx}" cy="${cy}" r="${hasEv ? 4.5 : 3}" fill="${hasEv ? m.color : "var(--surface)"}" stroke="${m.color}" stroke-width="2" style="cursor:pointer" />`;
+      dots += `<circle class="day-dot" data-idx="${i}" cx="${cx}" cy="${cy}" r="${hasEv ? (isMob ? 3.2 : 4.5) : (isMob ? 2 : 3)}" fill="${hasEv ? m.color : "var(--surface)"}" stroke="${m.color}" stroke-width="${isMob ? 1.5 : 2}" style="cursor:pointer" />`;
       dots += `<rect class="day-hit" data-idx="${i}" x="${cx - plotW / rows.length / 2}" y="${T}" width="${plotW / rows.length}" height="${plotH}" fill="transparent" style="cursor:pointer" />`;
     });
 
@@ -527,7 +619,7 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
         </defs>
         ${grid}
         <path d="${areaPath}" fill="url(#areaGrad)" />
-        <path d="${linePath}" fill="none" stroke="${m.color}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" />
+        <path d="${linePath}" fill="none" stroke="${m.color}" stroke-width="${isMob ? 2 : 2.6}" stroke-linejoin="round" stroke-linecap="round" />
         ${xLabels}${callouts}${dots}
       </svg>`;
 
@@ -573,7 +665,7 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
         <div class="hot-main">
           <div class="hot-top">
             <span class="hot-term">${it.term}</span>
-            <span class="hot-tag ${it.sample ? "sample" : ""}">${it.sample ? "示例词 · " : ""}${it.tag}</span>
+            <span class="m1-hot-pill ${it.sample ? "sample" : ""}">${it.sample ? "示例词 · " : ""}${it.tag}</span>
           </div>
           <div class="hot-bar-wrap"><div class="hot-bar" style="width:${Math.max(8, (it.count / maxC) * 100).toFixed(1)}%;background:${it.color}"></div></div>
         </div>
@@ -593,37 +685,52 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
   renderHotwords("organic");
 
   // 4. 24h Rhythm Bar Chart
-  const hours = D.hour_search;
-  const maxH = Math.max(...hours, 1);
-  const HW = 560, HH = 200, HL = 28, HR = 10, HT = 24, HB = 28;
-  const hPlotW = HW - HL - HR, hPlotH = HH - HT - HB;
-  const bw = hPlotW / 24;
-  let hBars = "";
-  hours.forEach((v, h) => {
-    const bh = (v / maxH) * hPlotH;
-    const x = HL + h * bw + 3;
-    const y = HT + hPlotH - bh;
-    const isPeak = h === 21 || h === 1 || h === 12;
-    const fill = h === 21 ? "#c93773" : h === 1 ? "#7252c0" : h === 12 ? "#db7d74" : "#576690";
-    hBars += `<rect class="hr-bar" data-h="${h}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 6).toFixed(1)}" height="${Math.max(2, bh).toFixed(1)}" rx="3" fill="${fill}" opacity="${isPeak ? "0.95" : "0.62"}" style="cursor:pointer" />`;
-    if (isPeak) {
-      hBars += `<text x="${(x + (bw - 6) / 2).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="${fill}" class="mono">${v}</text>`;
-    }
-    if (h % 3 === 0 || h === 23) {
-      hBars += `<text x="${(x + (bw - 6) / 2).toFixed(1)}" y="${HH - 8}" text-anchor="middle" font-size="10.5" fill="var(--ink-muted)" class="mono">${String(h).padStart(2, "0")}</text>`;
-    }
-  });
-  $("hourChartBox").innerHTML = `<svg class="chart-svg" viewBox="0 0 ${HW} ${HH}" role="img" aria-label="24小时检索时段分布">${hBars}</svg>`;
-  $("hourChartBox").querySelectorAll(".hr-bar").forEach((el) => {
-    el.addEventListener("mouseenter", (e) => {
-      const h = Number(el.dataset.h);
-      const v = hours[h];
-      const tag = h === 21 ? "晚间直播黄金最高峰" : h === 1 ? "凌晨切片修仙次高峰" : h === 12 ? "午休摸鱼高峰" : h === 8 ? "全天唯一 0 检索时段" : "";
-      showTip(e, `<div class="tt-date mono">${String(h).padStart(2, "0")}:00 – ${String(h).padStart(2, "0")}:59</div>
-        <div>有效检索：<strong class="mono">${fmt(v)}</strong> 次</div>${tag ? `<div class="tt-event">${tag}</div>` : ""}`);
+  function renderHourChart() {
+    const hours = D.hour_search;
+    const maxH = Math.max(...hours, 1);
+    const isMob = window.innerWidth <= 640;
+    const HW = isMob ? 340 : 560, HH = isMob ? 175 : 200;
+    const HL = isMob ? 6 : 28, HR = isMob ? 6 : 10, HT = 22, HB = 24;
+    const hPlotW = HW - HL - HR, hPlotH = HH - HT - HB;
+    const bw = hPlotW / 24;
+    const gap = isMob ? 3 : 6;
+    let hBars = "";
+    hours.forEach((v, h) => {
+      const bh = (v / maxH) * hPlotH;
+      const x = HL + h * bw + gap / 2;
+      const y = HT + hPlotH - bh;
+      const isPeak = h === 21 || h === 1 || h === 12;
+      const fill = h === 21 ? "#c93773" : h === 1 ? "#7252c0" : h === 12 ? "#db7d74" : "#576690";
+      hBars += `<rect class="hr-bar" data-h="${h}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(2, bw - gap).toFixed(1)}" height="${Math.max(2, bh).toFixed(1)}" rx="2.5" fill="${fill}" opacity="${isPeak ? "0.95" : "0.62"}" style="cursor:pointer" />`;
+      if (isPeak) {
+        hBars += `<text x="${(x + (bw - gap) / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" font-size="${isMob ? 9.5 : 10}" font-weight="700" fill="${fill}" class="mono">${v}</text>`;
+      }
+      if ((isMob ? h % 4 === 0 : h % 3 === 0) || h === 23) {
+        hBars += `<text x="${(x + (bw - gap) / 2).toFixed(1)}" y="${HH - 6}" text-anchor="middle" font-size="${isMob ? 9.5 : 10.5}" fill="var(--ink-muted)" class="mono">${String(h).padStart(2, "0")}</text>`;
+      }
     });
-    el.addEventListener("mousemove", moveTip);
-    el.addEventListener("mouseleave", hideTip);
+    $("hourChartBox").innerHTML = `<svg class="chart-svg" viewBox="0 0 ${HW} ${HH}" role="img" aria-label="24小时检索时段分布">${hBars}</svg>`;
+    $("hourChartBox").querySelectorAll(".hr-bar").forEach((el) => {
+      el.addEventListener("mouseenter", (e) => {
+        const h = Number(el.dataset.h);
+        const v = hours[h];
+        const tag = h === 21 ? "晚间直播黄金最高峰" : h === 1 ? "凌晨切片修仙次高峰" : h === 12 ? "午休摸鱼高峰" : h === 8 ? "全天唯一 0 检索时段" : "";
+        showTip(e, `<div class="tt-date mono">${String(h).padStart(2, "0")}:00 – ${String(h).padStart(2, "0")}:59</div>
+          <div>有效检索：<strong class="mono">${fmt(v)}</strong> 次</div>${tag ? `<div class="tt-event">${tag}</div>` : ""}`);
+      });
+      el.addEventListener("mousemove", moveTip);
+      el.addEventListener("mouseleave", hideTip);
+    });
+  }
+  renderHourChart();
+  let lastMobState = window.innerWidth <= 640;
+  window.addEventListener("resize", () => {
+    const nowMob = window.innerWidth <= 640;
+    if (nowMob !== lastMobState) {
+      lastMobState = nowMob;
+      renderDailyChart(curMetric);
+      renderHourChart();
+    }
   });
 
   // Filter preferences (room vs speaker)
@@ -649,7 +756,7 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
   // 5. Corpus channels + quality badges
   const maxLines = Math.max(...D.corpus_channels.map((x) => x.lines), 1);
   $("corpusBarList").innerHTML = D.corpus_channels.map((ch) => `
-    <div class="bar-item" style="grid-template-columns: 82px 1fr 185px;">
+    <div class="bar-item bar-item-corpus">
       <div class="bar-name">${ch.up_name}</div>
       <div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, (ch.lines / maxLines) * 100).toFixed(1)}%;background:${ch.color}"></div></div>
       <div class="bar-val mono">${(ch.lines / 10000).toFixed(1)}万条 · ${fmt(ch.bvids)}场 · ${fmt(Math.round(ch.hours))}h</div>
@@ -676,7 +783,7 @@ html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
         <span class="tl-date mono">2026.${t.date}</span>
         <span class="tl-ver" style="background:${t.color}">${t.ver}</span>
         <span class="tl-title">${t.title}</span>
-        <span class="mono" style="margin-left:auto;font-size:11.5px;color:var(--ink-muted)">${t.commits} commits</span>
+        <span class="mono tl-commits">${t.commits} commits</span>
       </div>
       <p class="tl-desc">${t.desc}</p>
     </div>`).join("");
