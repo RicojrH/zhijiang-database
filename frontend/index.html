@@ -48,7 +48,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261225tour3" />
+  <link rel="stylesheet" href="./styles.css?v=20261226reports1" />
   <link rel="stylesheet" href="./tour.css?v=20261225tour3" />
 </head>
 <body>
@@ -73,7 +73,7 @@
 
       <nav class="header-nav" aria-label="站点导航">
         <div class="nav-primary-links">
-          <a id="annualReportLink" class="nav-btn annual-btn" href="/annual-2026" title="查看 2026 枝江年度热词与五位成员个人数据报告">
+          <button type="button" id="annualReportLink" class="nav-btn annual-btn reports-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="reportsDropdownMenu" title="查看年度报告与月度数据月报">
             <span class="nav-icon" aria-hidden="true">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="18" y1="20" x2="18" y2="10"></line>
@@ -81,8 +81,13 @@
                 <line x1="6" y1="20" x2="6" y2="14"></line>
               </svg>
             </span>
-            <span>年度报告</span>
-          </a>
+            <span>数据报告</span>
+            <span class="reports-caret" aria-hidden="true">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </span>
+          </button>
           <a id="ledgerSiteLink" class="nav-btn" href="/ledger/" title="前往《枝江记账本》查看主播已记账与还债记录">
             <span class="nav-icon" aria-hidden="true">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -126,6 +131,23 @@
       </nav>
     </div>
   </header>
+
+  <div id="reportsDropdownMenu" class="reports-dropdown hidden" role="menu" aria-label="枝江数据报告" data-nosnippet>
+    <a class="reports-dd-item" href="/month-1" role="menuitem">
+      <div class="reports-dd-head">
+        <span class="reports-dd-title">开放满月数据月报</span>
+        <span class="reports-dd-badge is-new">满月</span>
+      </div>
+      <div class="reports-dd-desc">2026.11.26–12.26 · 5,922 次检索、纯手搜词榜与 30 天进化史</div>
+    </a>
+    <a class="reports-dd-item" href="/annual-2026" role="menuitem">
+      <div class="reports-dd-head">
+        <span class="reports-dd-title">2026 枝江年度报告</span>
+        <span class="reports-dd-badge">年度</span>
+      </div>
+      <div class="reports-dd-desc">1,084 场直播 · 4 张全员总榜 + 5 位成员 15 张个人数据长图</div>
+    </a>
+  </div>
 
   <main class="main-wrap">
     <div class="desktop-left-col">
@@ -912,7 +934,7 @@
   </button>
 
   <script src="./config.js?v=20261217feedback9"></script>
-  <script src="./app.js?v=20261225xml1"></script>
+  <script src="./app.js?v=20261226reports1"></script>
   <script src="./tour.js?v=20261225tour3"></script>
 </body>
 </html>

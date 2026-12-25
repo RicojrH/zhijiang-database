@@ -146,6 +146,7 @@ def create_app(
     )
     index_html = FRONTEND_DIR / "index.html"
     annual_html = FRONTEND_DIR / "annual-2026.html"
+    month1_html = FRONTEND_DIR / "month-1.html"
     if serve_frontend and index_html.exists():
         @app.get("/", include_in_schema=False)
         def public_frontend() -> FileResponse:
@@ -161,6 +162,17 @@ def create_app(
             def annual_report_2026() -> FileResponse:
                 return FileResponse(
                     str(annual_html),
+                    headers={"Cache-Control": "no-cache, must-revalidate"},
+                )
+
+        if month1_html.exists():
+            @app.get("/month-1", include_in_schema=False)
+            @app.get("/month-1/", include_in_schema=False)
+            @app.get("/month-1.html", include_in_schema=False)
+            @app.get("/reports/month-1", include_in_schema=False)
+            def monthly_report_1() -> FileResponse:
+                return FileResponse(
+                    str(month1_html),
                     headers={"Cache-Control": "no-cache, must-revalidate"},
                 )
 

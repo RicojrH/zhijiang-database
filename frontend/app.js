@@ -2749,7 +2749,46 @@
       // 后端不可达时保留默认成员卡片
     }
 
+    const reportsBtn = $("annualReportLink");
+    const reportsMenu = $("reportsDropdownMenu");
+    function closeReportsMenu() {
+      if (!reportsMenu || reportsMenu.classList.contains("hidden")) return;
+      reportsMenu.classList.add("hidden");
+      if (reportsBtn) reportsBtn.setAttribute("aria-expanded", "false");
+    }
+    function positionReportsMenu() {
+      if (!reportsBtn || !reportsMenu) return;
+      const rect = reportsBtn.getBoundingClientRect();
+      const menuW = Math.min(312, window.innerWidth - 24);
+      let left = rect.left;
+      if (left + menuW > window.innerWidth - 12) {
+        left = Math.max(12, window.innerWidth - 12 - menuW);
+      }
+      reportsMenu.style.left = `${Math.max(12, left)}px`;
+      reportsMenu.style.top = `${Math.round(rect.bottom + 8)}px`;
+    }
+    if (reportsBtn && reportsMenu) {
+      reportsBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const willOpen = reportsMenu.classList.contains("hidden");
+        if (willOpen) {
+          reportsMenu.classList.remove("hidden");
+          reportsBtn.setAttribute("aria-expanded", "true");
+          positionReportsMenu();
+        } else {
+          closeReportsMenu();
+        }
+      });
+      reportsMenu.addEventListener("click", (e) => e.stopPropagation());
+      window.addEventListener("resize", closeReportsMenu);
+      window.addEventListener("scroll", closeReportsMenu, { passive: true });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeReportsMenu();
+      });
+    }
+
     document.addEventListener("click", () => {
+      closeReportsMenu();
       document.querySelectorAll(".badge-source.tip-open").forEach((el) => {
         el.classList.remove("tip-open");
       });

@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="description" content="枝江字幕检索开放满月数据月报（2026.11.26–12.26）：1,133 位独立访客、5,922 次台词检索、剔除引导词后的纯手搜词榜、24 小时作息与 574 万条语料 30 天进化史。" />
+  <link rel="canonical" href="https://zjdb.mprlzy.top/month-1" />
+  <title>开放满月数据月报 · 枝江字幕检索</title>
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="shortcut icon" href="/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <meta property="og:type" content="article" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:site_name" content="枝江字幕检索" />
+  <meta property="og:title" content="开放满月数据月报 · 枝江字幕检索" />
+  <meta property="og:description" content="上线满月 30 天：1,133 位访客、5,922 次检索、纯手搜热词榜与 574 万条语料 154 次进化史。" />
+  <meta property="og:url" content="https://zjdb.mprlzy.top/month-1" />
+  <meta property="og:image" content="https://zjdb.mprlzy.top/favicon-192x192.png" />
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem("zj_theme") || "auto";
+        if (mode !== "light" && mode !== "dark" && mode !== "auto") mode = "auto";
+        var isDark = mode === "dark" || (mode === "auto" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.themeMode = mode;
+        document.documentElement.dataset.theme = isDark ? "dark" : "light";
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css?v=20261226reports1" />
+  <style>
+/* Native extension styles on top of /styles.css — 100% aligned with annual-2026.html */
+.m1-wrap { max-width: 1200px; margin: 0 auto; padding: 28px 20px 64px; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+.m1-hero {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-sm);
+  padding: 24px 28px; margin-bottom: 18px;
+}
+.m1-hero-top {
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 20px;
+}
+.m1-eyebrow { font-size: 13px; color: var(--ink-muted); margin-bottom: 6px; }
+.m1-title { font-size: 26px; font-weight: 700; color: var(--ink); line-height: 1.28; margin: 0 0 8px; }
+.m1-title .hl { color: var(--c-beila-ink); margin-right: 6px; }
+html[data-theme="dark"] .m1-title .hl { color: var(--c-jiaran); }
+.m1-desc { font-size: 14px; color: var(--ink-secondary); margin: 0; line-height: 1.65; max-width: 760px; }
+.m1-hero-stats { display: flex; gap: 22px; flex-shrink: 0; }
+.m1-hero-stat { text-align: right; }
+.m1-hero-stat-val { font-family: var(--font-mono); font-size: 22px; font-weight: 700; color: var(--ink); line-height: 1.2; }
+.m1-hero-stat-key { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+.kpi-card {
+  background: var(--surface-subtle); border: 1px solid var(--divider);
+  border-radius: var(--radius-md); padding: 13px 13px;
+  transition: transform 0.15s var(--ease-out), border-color 0.15s ease;
+}
+.kpi-card:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+.kpi-val { font-size: 21px; font-weight: 700; line-height: 1.2; color: var(--ink); }
+.kpi-unit { font-size: 12px; font-weight: 600; color: var(--ink-muted); margin-left: 2px; font-family: var(--font-sans); }
+.kpi-label { font-size: 12px; color: var(--ink-secondary); margin-top: 5px; font-weight: 600; }
+.kpi-sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; }
+.m1-hero-note {
+  margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--divider);
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+  font-size: 13px; color: var(--ink-secondary);
+}
+.m1-hero-note strong { color: var(--ink); }
+
+.m1-tabs {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px;
+  position: sticky; top: 68px; z-index: 20; padding: 10px 14px;
+  background: var(--header-bg); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+}
+.m1-tab {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--chip-idle-bg);
+  color: var(--ink-secondary); font-size: 13px; font-weight: 600; text-decoration: none;
+  transition: all 0.15s ease;
+}
+.m1-tab:hover { border-color: var(--border-strong); color: var(--ink); background: var(--surface-hover); }
+.m1-tab-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+
+.section {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-sm);
+  padding: 22px 26px; margin-bottom: 20px; scroll-margin-top: 126px;
+}
+.sec-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
+  gap: 12px; margin-bottom: 18px; padding-left: 12px; border-left: 4px solid var(--sec-col, var(--accent));
+}
+.sec-title { margin: 0; font-size: 19px; font-weight: 700; color: var(--ink); }
+.sec-desc { margin: 4px 0 0; font-size: 13px; color: var(--ink-muted); }
+
+.seg-group {
+  display: inline-flex; background: var(--surface-subtle); padding: 3px;
+  border-radius: 999px; border: 1px solid var(--border); gap: 2px;
+}
+.seg-btn {
+  border: 0; background: transparent; color: var(--ink-secondary);
+  font-size: 12.5px; font-weight: 600; padding: 5px 12px; border-radius: 999px;
+  cursor: pointer; transition: all 0.15s ease; font-family: inherit;
+}
+.seg-btn:hover { color: var(--ink); }
+.seg-btn.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
+
+.chart-box { position: relative; width: 100%; overflow-x: auto; }
+.chart-svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart-tooltip {
+  position: fixed; pointer-events: none; z-index: 80;
+  background: rgba(18, 18, 20, 0.94); color: #f4f4f6;
+  padding: 10px 13px; border-radius: var(--radius-sm); font-size: 12px; line-height: 1.55;
+  box-shadow: var(--shadow-modal); border: 1px solid rgba(255,255,255,0.14);
+  opacity: 0; transition: opacity 0.12s ease; max-width: 260px;
+}
+.chart-tooltip.show { opacity: 1; }
+.tt-date { font-weight: 700; font-size: 12.5px; margin-bottom: 4px; color: #fff; }
+.tt-event { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.14); color: var(--c-jiaran); font-weight: 600; }
+
+.week-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.week-card { background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 11px 12px; }
+.week-card.peak { border-color: color-mix(in srgb, var(--c-jiaran) 55%, var(--border)); background: color-mix(in srgb, var(--c-jiaran) 7%, var(--surface-subtle)); }
+.week-name { font-size: 12px; font-weight: 600; color: var(--ink-secondary); }
+.week-num { font-size: 18px; font-weight: 700; margin-top: 3px; color: var(--ink); }
+.week-meta { font-size: 11.5px; color: var(--ink-muted); margin-top: 2px; }
+
+.hot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 16px; }
+.hot-row {
+  display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 10px;
+  padding: 9px 12px; border-radius: var(--radius-sm); background: var(--surface-subtle);
+  border: 1px solid var(--divider); transition: border-color 0.15s ease;
+}
+.hot-row:hover { border-color: var(--border-strong); }
+.hot-rank { font-size: 13px; font-weight: 700; text-align: center; color: var(--ink-muted); }
+.hot-rank.top3 { color: var(--c-xinyi); }
+html[data-theme="dark"] .hot-rank.top3 { color: var(--c-jiaran); }
+.hot-main { min-width: 0; }
+.hot-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.hot-term { font-size: 14px; font-weight: 700; color: var(--ink); }
+.hot-tag {
+  font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: var(--surface); color: var(--ink-secondary); border: 1px solid var(--border);
+}
+.hot-tag.sample { border-style: dashed; color: var(--accent-ink); }
+.hot-bar-wrap { height: 5px; background: var(--divider); border-radius: 99px; margin-top: 6px; overflow: hidden; }
+.hot-bar { height: 100%; border-radius: 99px; }
+.hot-right { text-align: right; white-space: nowrap; }
+.hot-cnt { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+.hot-sub { font-size: 11px; color: var(--ink-muted); }
+
+.egg-strip {
+  margin-top: 16px; padding: 12px 15px; border-radius: var(--radius-md);
+  background: var(--surface-subtle); border: 1px dashed var(--border-strong);
+  font-size: 13px; color: var(--ink-secondary); display: flex; flex-wrap: wrap; gap: 8px 18px; line-height: 1.6;
+}
+.egg-strip strong { color: var(--ink); }
+
+.two-col { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; align-items: start; }
+.sub-card { background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 16px; }
+.sub-title { font-size: 14px; font-weight: 700; color: var(--ink); margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.bar-list { display: flex; flex-direction: column; gap: 9px; }
+.bar-item { display: grid; grid-template-columns: 82px 1fr 90px; align-items: center; gap: 10px; font-size: 13px; }
+.bar-name { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-track { height: 9px; border-radius: 99px; background: var(--divider); overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 99px; }
+.bar-val { text-align: right; font-size: 12px; color: var(--ink-secondary); }
+
+.badge-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.q-badge { background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 14px; }
+.q-badge-val { font-size: 19px; font-weight: 700; color: var(--ink); }
+.q-badge-title { font-size: 12.5px; font-weight: 700; color: var(--ink); margin-top: 4px; }
+.q-badge-desc { font-size: 12px; color: var(--ink-muted); margin-top: 3px; line-height: 1.5; }
+
+.timeline { position: relative; padding-left: 24px; display: flex; flex-direction: column; gap: 12px; }
+.timeline::before {
+  content: ""; position: absolute; left: 7px; top: 8px; bottom: 8px; width: 2px;
+  background: var(--border-strong); border-radius: 2px;
+}
+.tl-item { position: relative; background: var(--surface-subtle); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: 13px 15px; }
+.tl-dot { position: absolute; left: -22px; top: 17px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface); }
+.tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.tl-date { font-size: 12px; font-weight: 700; color: var(--ink-muted); }
+.tl-ver { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; color: #fff; }
+.tl-title { font-size: 14.5px; font-weight: 700; color: var(--ink); }
+.tl-desc { margin: 0; font-size: 13px; color: var(--ink-secondary); line-height: 1.6; }
+
+.m1-footer {
+  margin-top: 12px; padding: 18px 22px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  font-size: 13px; line-height: 1.7; color: var(--ink-muted);
+}
+.m1-footer-title { font-size: 14px; font-weight: 700; color: var(--ink); margin: 0 0 8px; }
+.m1-footer-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.m1-footer strong { color: var(--ink-secondary); }
+.m1-footer a { color: var(--accent-ink); text-decoration: none; }
+.m1-footer a:hover { text-decoration: underline; }
+
+@media (max-width: 960px) {
+  .m1-hero-top { flex-direction: column; align-items: flex-start; }
+  .m1-hero-stats { width: 100%; justify-content: flex-start; }
+  .m1-hero-stat { text-align: left; }
+  .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .week-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hot-grid, .two-col { grid-template-columns: 1fr; }
+  .badge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .m1-wrap { padding: 16px 12px 48px; }
+  .m1-hero, .section { padding: 18px 15px; }
+  .m1-title { font-size: 20px; }
+  .m1-tabs { top: 56px; padding: 8px 10px; gap: 6px; }
+  .m1-tab { height: 29px; padding: 0 10px; font-size: 12px; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .badge-grid { grid-template-columns: 1fr; }
+}
+
+  </style>
+</head>
+<body>
+  <div class="spectrum-bar" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" style="text-decoration:none; color:inherit;" title="返回枝江字幕检索">
+        <div class="brand-mark" aria-hidden="true">
+          <span style="background:var(--c-jiaran)"></span>
+          <span style="background:var(--c-beila)"></span>
+          <span style="background:var(--c-nailin)"></span>
+          <span style="background:var(--c-xiangwan)"></span>
+          <span style="background:var(--c-xinyi)"></span>
+          <span style="background:var(--c-sinuo)"></span>
+        </div>
+        <div>
+          <h1 class="brand-title">枝江字幕检索</h1>
+          <span class="brand-sub">开放满月数据月报（2026.11.26 – 12.26）</span>
+        </div>
+      </a>
+
+      <nav class="header-nav" aria-label="满月月报导航">
+        <a class="nav-btn" href="/"><span>← 返回字幕检索</span></a>
+        <a class="nav-btn annual-btn" href="/annual-2026"><span>2026 年度报告</span></a>
+        <button type="button" class="nav-btn theme-btn" id="themeToggleBtn" title="切换浅色/深色主题">
+          <span class="theme-icon" id="themeIcon" aria-hidden="true"></span>
+          <span id="themeLabel">浅色</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="m1-wrap" id="top">
+    <section class="m1-hero">
+      <div class="m1-hero-top">
+        <div>
+          <div class="m1-eyebrow">统计时间：2026.11.26 — 2026.12.26 00:05 · 公益开放满月纪念 · 匿名站点计数与语料库快照</div>
+          <h2 class="m1-title"><span class="hl">满月特刊</span>上线 30 天，5,922 次台词检索背后的枝江记忆</h2>
+          <p class="m1-desc">过去 30 天里，社区同好与二创作者在这里敲下了 2,109 个不同关键词，穿越 2020–2026 近六年 6,718 小时直播回放；全站同步经历了 154 次提交，从 1.0 演进至 3.0 全库融合与声纹标注。</p>
+        </div>
+        <div class="m1-hero-stats">
+          <div class="m1-hero-stat">
+            <div class="m1-hero-stat-val">1,133</div>
+            <div class="m1-hero-stat-key">累计独立访客</div>
+          </div>
+          <div class="m1-hero-stat">
+            <div class="m1-hero-stat-val">5,922</div>
+            <div class="m1-hero-stat-key">有效台词检索</div>
+          </div>
+          <div class="m1-hero-stat">
+            <div class="m1-hero-stat-val">574<span style="font-size:14px;font-family:var(--font-sans);margin-left:2px;font-weight:600">万</span></div>
+            <div class="m1-hero-stat-key">精修字幕语料</div>
+          </div>
+        </div>
+      </div>
+      <div class="kpi-grid" id="heroKpis"></div>
+      <div class="m1-hero-note">
+        <div>🏆 <strong>满月铁粉出勤纪录</strong>：有 <strong>145 位</strong>老朋友在多日反复回访（占 12.8%），其中 48 位出勤 ≥3 天，最高纪录 <strong>1 位朋友一个月来了 10 天</strong>！</div>
+        <div class="mono" style="font-size:12px;color:var(--ink-muted);">人均检索 5.23 次 · 每次访问 2.42 次</div>
+      </div>
+    </section>
+
+    <nav class="m1-tabs" aria-label="章节跳转">
+      <a class="m1-tab" href="#traffic"><span class="m1-tab-dot" style="background:var(--c-nailin)"></span>01 人气脉冲</a>
+      <a class="m1-tab" href="#hotwords"><span class="m1-tab-dot" style="background:var(--c-xinyi)"></span>02 纯手搜词榜</a>
+      <a class="m1-tab" href="#habits"><span class="m1-tab-dot" style="background:var(--c-sinuo)"></span>03 检索作息与偏好</a>
+      <a class="m1-tab" href="#corpus"><span class="m1-tab-dot" style="background:var(--c-jiaran)"></span>04 语料全景</a>
+      <a class="m1-tab" href="#evolution"><span class="m1-tab-dot" style="background:var(--c-beila)"></span>05 30天进化史</a>
+    </nav>
+
+    <section class="section" id="traffic">
+      <div class="sec-head" style="--sec-col:var(--c-nailin)">
+        <div>
+          <h3 class="sec-title">30 天人气脉冲曲线：先声夺人，下半月再创新高</h3>
+          <p class="sec-desc">悬浮查看每日精确数据与大事件锚点；切换查看检索次数、独立访客（UV）与访问量（PV）。</p>
+        </div>
+        <div class="seg-group" id="trafficTabs" role="tablist">
+          <button type="button" class="seg-btn active" data-metric="searches">检索次数</button>
+          <button type="button" class="seg-btn" data-metric="uv">独立访客 UV</button>
+          <button type="button" class="seg-btn" data-metric="pv">页面访问 PV</button>
+        </div>
+      </div>
+      <div class="chart-box" id="dailyChartBox"></div>
+      <div class="week-grid" id="weekGrid"></div>
+    </section>
+
+    <section class="section" id="hotwords">
+      <div class="sec-head" style="--sec-col:var(--c-xinyi)">
+        <div>
+          <h3 class="sec-title">大家真正在搜什么？纯自发手搜榜 vs 引导词对照</h3>
+          <p class="sec-desc">按「访客 + 日期 + 词条」每日去重防刷屏；主榜已彻底剔除全月 25 个首页快捷按钮与搜索框历代引导词。</p>
+        </div>
+        <div class="seg-group" id="hotTabs" role="tablist">
+          <button type="button" class="seg-btn active" data-cat="organic">纯自发手搜榜</button>
+          <button type="button" class="seg-btn" data-cat="memes">手搜梗词&amp;游戏</button>
+          <button type="button" class="seg-btn" data-cat="members">成员与爱称</button>
+          <button type="button" class="seg-btn" data-cat="guided">站内引导词对照</button>
+        </div>
+      </div>
+      <div class="hot-grid" id="hotGrid"></div>
+      <div class="egg-strip">
+        <span>✨ <strong>引导词透明注</strong>：「小作文」(28)、「嘉心糖」(19)、「奶淇琳」(17)、「只有我知道」(17) 等 25 个词曾作为首页快捷词或搜索框提示词，已单独收录于「站内引导词对照」页签。</span>
+        <span>🎯 <strong>精准考古彩蛋</strong>：纯手搜中有人搜「为什么我这么矮」全库恰好命中 <strong>1</strong> 条；搜「观鸟」命中 <strong>2</strong> 条；12/20「周杰伦包饺子」意外夺得当日冠军！</span>
+      </div>
+    </section>
+
+    <section class="section" id="habits">
+      <div class="sec-head" style="--sec-col:var(--c-sinuo)">
+        <div>
+          <h3 class="sec-title">枝江人的检索作息与使用习惯图鉴</h3>
+          <p class="sec-desc">基于 2026-12-15 至 12-26（迁至杭州节点后近 11 天）去重真实访问样本统计。</p>
+        </div>
+      </div>
+      <div class="two-col">
+        <div class="sub-card">
+          <div class="sub-title">
+            <span>24 小时检索作息时钟（北京时间）</span>
+            <span class="mono" style="font-size:11.5px;color:var(--ink-muted);">峰值 21:00 (286) · 次峰 01:00 (170)</span>
+          </div>
+          <div class="chart-box" id="hourChartBox"></div>
+          <p style="margin:10px 0 0;font-size:12.5px;color:var(--ink-secondary);line-height:1.6;">
+            鲜明的<strong>三峰作息</strong>：晚间 21 点直播黄金档最高潮、<strong>凌晨 1 点切片修仙档</strong>位居全天第二、中午 12 点午休档第三；早上 8 点是全天唯一 0 检索时段。
+          </p>
+        </div>
+        <div class="sub-card">
+          <div class="sub-title">
+            <span>筛选偏好排行</span>
+            <div class="seg-group" id="filterTabs">
+              <button type="button" class="seg-btn active" data-kind="room">按直播间</button>
+              <button type="button" class="seg-btn" data-kind="speaker">按声纹发言人</button>
+            </div>
+          </div>
+          <div class="bar-list" id="filterBarList"></div>
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--divider);display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;">
+            <div><div class="mono" style="font-size:17px;font-weight:700;color:var(--ink);">90.6%</div><div style="font-size:11px;color:var(--ink-muted);">开启同音模糊扩展</div></div>
+            <div><div class="mono" style="font-size:17px;font-weight:700;color:var(--ink);">10.3%</div><div style="font-size:11px;color:var(--ink-muted);">使用查本场/限定BV</div></div>
+            <div><div class="mono" style="font-size:17px;font-weight:700;color:var(--ink);">61% / 34%</div><div style="font-size:11px;color:var(--ink-muted);">桌面端 / 移动端</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="corpus">
+      <div class="sec-head" style="--sec-col:var(--c-jiaran)">
+        <div>
+          <h3 class="sec-title">574 万条精修台词：跨越近六年的语料全景</h3>
+          <p class="sec-desc">收录 2020-12-11 至 2026-12-25 共 3,194 场回放 / 4,026 个有效分 P，总时长 6,717.8 小时（不眠不休连看 280 天）。</p>
+        </div>
+      </div>
+      <div class="bar-list" id="corpusBarList"></div>
+      <div class="badge-grid" id="qualityBadges"></div>
+    </section>
+
+    <section class="section" id="evolution">
+      <div class="sec-head" style="--sec-col:var(--c-beila)">
+        <div>
+          <h3 class="sec-title">从 1.0 到 3.0：30 天 154 次提交进化时间轴</h3>
+          <p class="sec-desc">平均每日 5.1 次更新，每一次升级都来自粉丝与二创作者的真实使用需求。</p>
+        </div>
+      </div>
+      <div class="timeline" id="timelineList"></div>
+    </section>
+
+    <footer class="m1-footer">
+      <div class="m1-footer-title">统计口径与隐私说明（2026.11.26 — 2026.12.26 00:05 CST）</div>
+      <ul class="m1-footer-list">
+        <li><strong>访客与检索统计</strong>：来自站点独立轻量统计库 <code>site_metrics.db</code>，仅以单向截断哈希做每日去重，绝不存储任何访客原始 IP，自动过滤爬虫与探活脚本。</li>
+        <li><strong>纯自发手搜榜</strong>：按「单访客 + 单日 + 词条」每日去重统计，并回溯全月版本记录剔除了全部 25 个历史首页快捷按钮与搜索框引导示例词（均单独列出对照）。</li>
+        <li><strong>作息与筛选样本</strong>：24 小时时段分布、终端占比与直播间/发言人筛选热度统计自 12 月 15 日迁至杭州节点后的近 11 天访问样本。</li>
+        <li><strong>公益开源</strong>：枝江字幕检索永久免费、无广告，作者 B 站 <a href="https://space.bilibili.com/396896138" target="_blank" rel="noopener noreferrer">@没品人类之一</a>；欢迎前往 <a href="/">字幕检索首页</a> 或 <a href="/annual-2026">2026 枝江年度报告</a>。</li>
+      </ul>
+    </footer>
+  </main>
+
+  <div class="chart-tooltip" id="tooltip" role="status" aria-live="polite"></div>
+  <script>window.REPORT_DATA = {"summary": {"total_uv": 1133, "total_pv": 2450, "total_searches": 5922, "distinct_terms": 2109, "returning_uv": 145, "returning_pct": 12.8, "ge3_uv": 48, "ge5_uv": 11, "max_active_days": 10, "avg_searches_per_uv": 5.23, "avg_searches_per_pv": 2.42, "total_commits": 154, "ok_bvids": 3194, "ok_parts": 4026, "total_lines": 5743515, "total_hours": 6717.8, "total_days_equiv": 280, "db_size_gb": 2.75, "date_min": "2020-12-11", "date_max": "2026-12-25", "fused_parts": 3525, "qwen3_parts": 489, "spk_coverage_pct": 99.98, "correction_rules": 293, "fuzzy_groups": 238, "lyrics_songs": 37, "lyrics_fixed_lines": 32650, "rules_fixed_lines": 33917, "feedback_total": 4, "feedback_resolved": 4, "annual_2026_hits": 91, "guided_terms_excluded": 25}, "daily": [{"date": "2026-11-26", "pv": 96, "uv": 68, "new_uv": 68, "returning_uv": 0, "searches": 312, "event": "1.0 正式公益上线"}, {"date": "2026-11-27", "pv": 148, "uv": 90, "new_uv": 82, "returning_uv": 8, "searches": 567, "event": "首爆！单日 567 检索 & 2.0 声纹引擎"}, {"date": "2026-11-28", "pv": 97, "uv": 58, "new_uv": 48, "returning_uv": 10, "searches": 230, "event": ""}, {"date": "2026-11-29", "pv": 75, "uv": 45, "new_uv": 34, "returning_uv": 11, "searches": 251, "event": ""}, {"date": "2026-11-30", "pv": 53, "uv": 28, "new_uv": 24, "returning_uv": 4, "searches": 229, "event": ""}, {"date": "2026-12-01", "pv": 39, "uv": 34, "new_uv": 25, "returning_uv": 9, "searches": 105, "event": ""}, {"date": "2026-12-02", "pv": 33, "uv": 30, "new_uv": 22, "returning_uv": 8, "searches": 324, "event": ""}, {"date": "2026-12-03", "pv": 59, "uv": 40, "new_uv": 29, "returning_uv": 11, "searches": 139, "event": ""}, {"date": "2026-12-04", "pv": 80, "uv": 28, "new_uv": 21, "returning_uv": 7, "searches": 92, "event": "移动端适配 & 访问/热搜统计上线"}, {"date": "2026-12-05", "pv": 47, "uv": 37, "new_uv": 29, "returning_uv": 8, "searches": 153, "event": ""}, {"date": "2026-12-06", "pv": 45, "uv": 34, "new_uv": 28, "returning_uv": 6, "searches": 235, "event": ""}, {"date": "2026-12-07", "pv": 55, "uv": 47, "new_uv": 40, "returning_uv": 7, "searches": 74, "event": ""}, {"date": "2026-12-08", "pv": 26, "uv": 20, "new_uv": 13, "returning_uv": 7, "searches": 72, "event": ""}, {"date": "2026-12-09", "pv": 33, "uv": 18, "new_uv": 13, "returning_uv": 5, "searches": 161, "event": ""}, {"date": "2026-12-10", "pv": 30, "uv": 19, "new_uv": 14, "returning_uv": 5, "searches": 66, "event": ""}, {"date": "2026-12-11", "pv": 31, "uv": 27, "new_uv": 22, "returning_uv": 5, "searches": 40, "event": ""}, {"date": "2026-12-12", "pv": 32, "uv": 17, "new_uv": 13, "returning_uv": 4, "searches": 72, "event": ""}, {"date": "2026-12-13", "pv": 37, "uv": 23, "new_uv": 21, "returning_uv": 2, "searches": 146, "event": ""}, {"date": "2026-12-14", "pv": 117, "uv": 59, "new_uv": 53, "returning_uv": 6, "searches": 203, "event": "姊妹站《枝江记账本》联动起飞"}, {"date": "2026-12-15", "pv": 146, "uv": 80, "new_uv": 71, "returning_uv": 9, "searches": 244, "event": ""}, {"date": "2026-12-16", "pv": 166, "uv": 75, "new_uv": 67, "returning_uv": 8, "searches": 306, "event": ""}, {"date": "2026-12-17", "pv": 119, "uv": 63, "new_uv": 51, "returning_uv": 12, "searches": 313, "event": "字幕纠错反馈上线"}, {"date": "2026-12-18", "pv": 111, "uv": 35, "new_uv": 25, "returning_uv": 10, "searches": 94, "event": "完成 ICP 备案并迁移杭州提速 11–20 倍"}, {"date": "2026-12-19", "pv": 62, "uv": 40, "new_uv": 34, "returning_uv": 6, "searches": 363, "event": ""}, {"date": "2026-12-20", "pv": 124, "uv": 71, "new_uv": 66, "returning_uv": 5, "searches": 126, "event": "3.0 全库 Qwen3 融合 & 全库声纹完工"}, {"date": "2026-12-21", "pv": 57, "uv": 39, "new_uv": 28, "returning_uv": 11, "searches": 126, "event": ""}, {"date": "2026-12-22", "pv": 88, "uv": 42, "new_uv": 33, "returning_uv": 9, "searches": 201, "event": ""}, {"date": "2026-12-23", "pv": 174, "uv": 59, "new_uv": 46, "returning_uv": 13, "searches": 142, "event": "2026 年度报告上线 · PV 登顶 174"}, {"date": "2026-12-24", "pv": 139, "uv": 97, "new_uv": 82, "returning_uv": 15, "searches": 206, "event": "电脑双栏导出 CSV & 手机重构 · UV 登顶 97"}, {"date": "2026-12-25", "pv": 126, "uv": 47, "new_uv": 31, "returning_uv": 16, "searches": 330, "event": "37 首原创歌词全库纠错 & XML 导出"}], "weekly": [{"week": "W1 (11/26-12/02)", "days": 7, "pv": 541, "weekly_uv": 303, "sum_daily_uv": 353, "new_uv": 303, "returning_uv": 0, "searches": 2018, "avg_daily_pv": 77.3, "avg_daily_uv": 50.4, "avg_daily_searches": 288.3}, {"week": "W2 (12/03-12/09)", "days": 7, "pv": 345, "weekly_uv": 191, "sum_daily_uv": 224, "new_uv": 173, "returning_uv": 18, "searches": 926, "avg_daily_pv": 49.3, "avg_daily_uv": 32.0, "avg_daily_searches": 132.3}, {"week": "W3 (12/10-12/16)", "days": 7, "pv": 559, "weekly_uv": 273, "sum_daily_uv": 300, "new_uv": 261, "returning_uv": 12, "searches": 1077, "avg_daily_pv": 79.9, "avg_daily_uv": 42.9, "avg_daily_searches": 153.9}, {"week": "W4 (12/17-12/23)", "days": 7, "pv": 735, "weekly_uv": 306, "sum_daily_uv": 349, "new_uv": 283, "returning_uv": 23, "searches": 1365, "avg_daily_pv": 105.0, "avg_daily_uv": 49.9, "avg_daily_searches": 195.0}, {"week": "收官2日 (12/24-12/25)", "days": 2, "pv": 265, "weekly_uv": 135, "sum_daily_uv": 144, "new_uv": 113, "returning_uv": 22, "searches": 536, "avg_daily_pv": 132.5, "avg_daily_uv": 72.0, "avg_daily_searches": 268.0}], "hotwords": {"organic": [{"term": "乃琳", "count": 16, "days": 11, "hits": 20108, "tag": "手搜总榜 #1", "color": "#576690"}, {"term": "勇敢牛牛", "count": 15, "days": 11, "hits": 87, "tag": "纯手搜梗王", "color": "#db7d74"}, {"term": "嘉然", "count": 15, "days": 8, "hits": 15072, "tag": "成员", "color": "#e799b0"}, {"term": "珈乐", "count": 12, "days": 6, "hits": 1585, "tag": "成员考古", "color": "#7252c0"}, {"term": "水母之歌", "count": 10, "days": 6, "hits": 155, "tag": "名场面", "color": "#9ac8e2"}, {"term": "鸡胸肉", "count": 9, "days": 7, "hits": 116, "tag": "经典热梗", "color": "#db7d74"}, {"term": "乃贝", "count": 8, "days": 6, "hits": 20, "tag": "组合", "color": "#576690"}, {"term": "晚晚", "count": 8, "days": 5, "hits": 8572, "tag": "成员", "color": "#9ac8e2"}, {"term": "向晚", "count": 7, "days": 5, "hits": 5752, "tag": "成员", "color": "#9ac8e2"}, {"term": "生日快乐", "count": 7, "days": 5, "hits": 4764, "tag": "纪念场", "color": "#e799b0"}, {"term": "抱抱", "count": 7, "days": 6, "hits": 3247, "tag": "温暖台词", "color": "#e799b0"}, {"term": "宜宝", "count": 6, "days": 6, "hits": 16062, "tag": "心宜爱称", "color": "#c93773"}, {"term": "心宜", "count": 6, "days": 6, "hits": 251, "tag": "成员", "color": "#c93773"}, {"term": "拉拉", "count": 6, "days": 5, "hits": 3697, "tag": "贝拉爱称", "color": "#db7d74"}, {"term": "好好吃饭", "count": 6, "days": 4, "hits": 780, "tag": "经典叮嘱", "color": "#e799b0"}, {"term": "一根手指", "count": 6, "days": 3, "hits": 119, "tag": "名场面", "color": "#576690"}, {"term": "警告一次", "count": 5, "days": 5, "hits": 311, "tag": "口癖梗", "color": "#c93773"}, {"term": "才八点", "count": 5, "days": 4, "hits": 445, "tag": "名场面", "color": "#576690"}, {"term": "生化危机", "count": 5, "days": 4, "hits": 346, "tag": "游戏回", "color": "#c93773"}, {"term": "白龙马", "count": 5, "days": 4, "hits": 45, "tag": "名场面", "color": "#9ac8e2"}], "memes": [{"term": "勇敢牛牛", "count": 15, "days": 11, "hits": 87, "tag": "手搜梗王", "color": "#db7d74"}, {"term": "水母之歌", "count": 10, "days": 6, "hits": 155, "tag": "考古必搜", "color": "#9ac8e2"}, {"term": "鸡胸肉", "count": 9, "days": 7, "hits": 116, "tag": "经典热梗", "color": "#db7d74"}, {"term": "一根手指", "count": 6, "days": 3, "hits": 119, "tag": "名场面", "color": "#576690"}, {"term": "好好吃饭", "count": 6, "days": 4, "hits": 780, "tag": "温暖瞬间", "color": "#e799b0"}, {"term": "警告一次", "count": 5, "days": 5, "hits": 311, "tag": "经典口癖", "color": "#c93773"}, {"term": "才八点", "count": 5, "days": 4, "hits": 445, "tag": "经典梗", "color": "#576690"}, {"term": "白龙马", "count": 5, "days": 4, "hits": 45, "tag": "名场面", "color": "#9ac8e2"}, {"term": "我叫你把镜头", "count": 4, "days": 4, "hits": 21, "tag": "精准台词", "color": "#e799b0"}, {"term": "周杰伦包饺子", "count": 4, "days": 2, "hits": 29, "tag": "12/20日榜首", "color": "#db7d74"}, {"term": "九点抱抱", "count": 3, "days": 3, "hits": 136, "tag": "日常", "color": "#e799b0"}, {"term": "月薪喵", "count": 3, "days": 1, "hits": 5, "tag": "12/17日榜首", "color": "#c93773"}, {"term": "生化危机", "count": 5, "days": 4, "hits": 346, "tag": "游戏回", "color": "#7252c0"}, {"term": "三角洲", "count": 4, "days": 4, "hits": 231, "tag": "游戏回", "color": "#576690"}, {"term": "鸣潮", "count": 3, "days": 3, "hits": 16, "tag": "游戏回", "color": "#7252c0"}, {"term": "GTA", "count": 3, "days": 3, "hits": 92, "tag": "游戏回", "color": "#db7d74"}], "members": [{"term": "乃琳", "count": 16, "days": 11, "hits": 20108, "tag": "成员", "color": "#576690"}, {"term": "嘉然", "count": 15, "days": 8, "hits": 15072, "tag": "成员", "color": "#e799b0"}, {"term": "珈乐", "count": 12, "days": 6, "hits": 1585, "tag": "成员", "color": "#7252c0"}, {"term": "乃贝", "count": 8, "days": 6, "hits": 20, "tag": "组合", "color": "#576690"}, {"term": "晚晚", "count": 8, "days": 5, "hits": 8572, "tag": "成员", "color": "#9ac8e2"}, {"term": "向晚", "count": 7, "days": 5, "hits": 5752, "tag": "成员", "color": "#9ac8e2"}, {"term": "宜宝", "count": 6, "days": 6, "hits": 16062, "tag": "心宜爱称", "color": "#c93773"}, {"term": "心宜", "count": 6, "days": 6, "hits": 251, "tag": "成员", "color": "#c93773"}, {"term": "拉拉", "count": 6, "days": 5, "hits": 3697, "tag": "贝拉爱称", "color": "#db7d74"}, {"term": "小螺", "count": 5, "days": 4, "hits": 8264, "tag": "思诺粉丝", "color": "#7252c0"}, {"term": "然比", "count": 5, "days": 4, "hits": 8549, "tag": "嘉然爱称", "color": "#e799b0"}, {"term": "贝拉", "count": 5, "days": 3, "hits": 19815, "tag": "成员", "color": "#db7d74"}, {"term": "乃宝", "count": 3, "days": 3, "hits": 4733, "tag": "乃琳爱称", "color": "#576690"}, {"term": "大贝蛋", "count": 3, "days": 2, "hits": 18, "tag": "贝拉梗", "color": "#db7d74"}], "guided": [{"term": "小作文", "count": 28, "days": 16, "hits": 587, "tag": "快捷按钮+前示例", "color": "#576690", "sample": true}, {"term": "嘉心糖", "count": 19, "days": 11, "hits": 6662, "tag": "快捷按钮+前示例", "color": "#e799b0", "sample": true}, {"term": "奶淇琳", "count": 17, "days": 12, "hits": 10671, "tag": "首页快捷按钮", "color": "#576690", "sample": true}, {"term": "只有我知道", "count": 17, "days": 9, "hits": 99, "tag": "12/14示例词", "color": "#7252c0", "sample": true}, {"term": "贝极星", "count": 14, "days": 7, "hits": 16152, "tag": "首页快捷按钮", "color": "#db7d74", "sample": true}, {"term": "爆了", "count": 12, "days": 9, "hits": 860, "tag": "12/14示例词", "color": "#c93773", "sample": true}, {"term": "勇敢", "count": 12, "days": 8, "hits": 2680, "tag": "12/14示例词", "color": "#db7d74", "sample": true}, {"term": "我不甘心", "count": 9, "days": 7, "hits": 68, "tag": "12/14示例词", "color": "#c93773", "sample": true}, {"term": "猫中毒", "count": 9, "days": 7, "hits": 150, "tag": "首页快捷按钮", "color": "#e799b0", "sample": true}, {"term": "玉米粑粑", "count": 7, "days": 6, "hits": 65, "tag": "示例+快捷按钮", "color": "#e799b0", "sample": true}, {"term": "小海诺", "count": 7, "days": 5, "hits": 3867, "tag": "首页快捷按钮", "color": "#7252c0", "sample": true}, {"term": "顶碗人", "count": 7, "days": 5, "hits": 2964, "tag": "首页快捷按钮", "color": "#9ac8e2", "sample": true}, {"term": "黑魔法学院", "count": 6, "days": 5, "hits": 200, "tag": "快捷按钮+前示例", "color": "#7252c0", "sample": true}, {"term": "传说的世界", "count": 6, "days": 4, "hits": 276, "tag": "首页快捷按钮", "color": "#576690", "sample": true}, {"term": "心球仪", "count": 5, "days": 5, "hits": 1994, "tag": "快捷按钮+前示例", "color": "#c93773", "sample": true}, {"term": "顿顿解馋", "count": 3, "days": 1, "hits": 701, "tag": "12/21新增快捷", "color": "#e799b0", "sample": true}]}, "hour_search": [62, 170, 88, 40, 19, 42, 31, 22, 0, 39, 50, 46, 153, 128, 95, 114, 80, 57, 53, 160, 127, 286, 99, 136], "filter_room": [{"name": "乃琳", "count": 353, "ips": 33, "color": "#576690"}, {"name": "嘉然", "count": 126, "ips": 21, "color": "#e799b0"}, {"name": "贝拉", "count": 114, "ips": 16, "color": "#db7d74"}, {"name": "心宜", "count": 53, "ips": 9, "color": "#c93773"}, {"name": "思诺", "count": 52, "ips": 8, "color": "#7252c0"}, {"name": "多人组合", "count": 102, "ips": 25, "color": "#64748b"}, {"name": "向晚", "count": 8, "ips": 4, "color": "#9ac8e2"}], "filter_speaker": [{"name": "乃琳", "count": 307, "ips": 18, "color": "#576690"}, {"name": "嘉然", "count": 159, "ips": 10, "color": "#e799b0"}, {"name": "贝拉", "count": 100, "ips": 9, "color": "#db7d74"}, {"name": "思诺", "count": 71, "ips": 8, "color": "#7252c0"}, {"name": "向晚", "count": 26, "ips": 7, "color": "#9ac8e2"}, {"name": "心宜", "count": 23, "ips": 7, "color": "#c93773"}, {"name": "多人组合", "count": 89, "ips": 18, "color": "#64748b"}], "devices_unique": [{"name": "Windows", "pct": 45.3, "color": "#576690"}, {"name": "Android", "pct": 24.4, "color": "#e799b0"}, {"name": "Linux", "pct": 10.9, "color": "#7252c0"}, {"name": "iOS/iPad", "pct": 9.8, "color": "#db7d74"}, {"name": "macOS", "pct": 4.4, "color": "#9ac8e2"}, {"name": "其他", "pct": 5.2, "color": "#94a3b8"}], "loyalty_buckets": [{"label": "1 天初访", "users": 988, "pct": 87.2, "color": "#94a3b8"}, {"label": "2 天回访", "users": 97, "pct": 8.6, "color": "#9ac8e2"}, {"label": "3–4 天常客", "users": 37, "pct": 3.3, "color": "#e799b0"}, {"label": "5–10 天铁粉", "users": 11, "pct": 1.0, "color": "#c93773"}], "corpus_channels": [{"up_name": "嘉然", "parts": 811, "bvids": 665, "lines": 1169318, "hours": 1395.2, "color": "#e799b0"}, {"up_name": "乃琳", "parts": 756, "bvids": 631, "lines": 1054324, "hours": 1311.0, "color": "#576690"}, {"up_name": "贝拉", "parts": 776, "bvids": 624, "lines": 1045021, "hours": 1327.6, "color": "#db7d74"}, {"up_name": "心宜", "parts": 579, "bvids": 466, "lines": 975752, "hours": 1039.3, "color": "#c93773"}, {"up_name": "思诺", "parts": 609, "bvids": 473, "lines": 965642, "hours": 1088.8, "color": "#7252c0"}, {"up_name": "A-SOUL", "parts": 287, "bvids": 143, "lines": 283065, "hours": 272.7, "color": "#576690"}, {"up_name": "向晚", "parts": 189, "bvids": 178, "lines": 237628, "hours": 268.0, "color": "#9ac8e2"}, {"up_name": "珈乐", "parts": 19, "bvids": 14, "lines": 12765, "hours": 15.1, "color": "#8d79c8"}], "corpus_scenes": [{"name": "单播 Solo", "bvids": 2286, "parts": 2856, "lines": 3763874, "pct": 65.5, "color": "#576690"}, {"name": "团播 Group", "bvids": 522, "parts": 630, "lines": 1105981, "pct": 19.3, "color": "#e799b0"}, {"name": "双播 Duo", "bvids": 331, "parts": 360, "lines": 661764, "pct": 11.5, "color": "#7252c0"}, {"name": "特别场 Special", "bvids": 106, "parts": 180, "lines": 211896, "pct": 3.7, "color": "#db7d74"}], "top_speakers": [{"name": "乃琳", "lines": 1018803, "color": "#576690"}, {"name": "思诺", "lines": 881631, "color": "#7252c0"}, {"name": "贝拉", "lines": 844373, "color": "#db7d74"}, {"name": "嘉然", "lines": 814655, "color": "#e799b0"}, {"name": "心宜", "lines": 802069, "color": "#c93773"}, {"name": "向晚", "lines": 230311, "color": "#9ac8e2"}], "timeline": [{"date": "11.26", "ver": "v1.0", "title": "枝江字幕检索正式公益开放", "desc": "前后端分离公网部署，SQLite FTS5 毫秒级全文检索、多成员应援色主题与增量热同步管线一次性落地。", "commits": 14, "color": "#576690"}, {"date": "11.27", "ver": "v2.0", "title": "跨时代声纹识别上线 · 首爆 567 检索", "desc": "单日狂推 19 次提交！上线 CAM++ + WeSpeaker 双模型声纹发言人标注，分离「直播间」与「发言人」双筛选维度，同步接入深色模式与隐私友好访问计数。", "commits": 19, "color": "#e799b0"}, {"date": "11.29", "ver": "ASR", "title": "引入 Qwen3-ASR 1.7B 引擎升级", "desc": "告别旧版 Whisper 碎句与幻觉，实装离线本地大模型分批转录、幻觉过滤与顶栏 Q&A 弹窗。", "commits": 11, "color": "#db7d74"}, {"date": "12.04", "ver": "UX", "title": "移动端全面优化 & B站 App 直达空降", "desc": "重构手机端折叠筛选、修复 iOS 布局，加入一键直达 B 站客户端精准秒级空降。", "commits": 10, "color": "#9ac8e2"}, {"date": "12.14", "ver": "联动", "title": "姊妹站《枝江记账本》双向联动", "desc": "支持 ?bvid= 深链直达、单条字幕精修后台上线，全站流量开启第二波强势拉升。", "commits": 6, "color": "#c93773"}, {"date": "12.17–18", "ver": "基建", "title": "字幕纠错反馈上线 · 完成 ICP 备案迁杭州", "desc": "开放结果卡片轻量报错入口；完成苏ICP备并迁至杭州服务器，国内直连访问提速 11–20 倍。", "commits": 21, "color": "#0f766e"}, {"date": "12.20", "ver": "v3.0", "title": "全库 Qwen3 融合字幕 + 100% 声纹完工", "desc": "完成 2020–2026 近六年全量回放的 Qwen3-ASR v2 与官方 AI 字幕互补融合，彻底告别碎裂断句与乱码。", "commits": 4, "color": "#7252c0"}, {"date": "12.22–26", "ver": "满月礼", "title": "纠词 v1.5 · 年度报告 · 双栏导出 · 歌词精修 · 新手引导", "desc": "扩充 293 条纠词规则精修 33,917 条字幕；上线 2026 年度报告；推出桌面双栏与本地 CSV/XML 导出、手机端减负；收录 37 首官方原创曲歌词修复 32,650 条错词，满月奉上 7 步新手引导。", "commits": 26, "color": "#576690"}]};</script>
+  <script>
+(() => {
+  const D = window.REPORT_DATA;
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => Number(n).toLocaleString("zh-CN");
+
+  // Theme toggle synced 1:1 with main site & annual-2026.html (localStorage zj_theme)
+  const themeBtn = $("themeToggleBtn");
+  const themeIcon = $("themeIcon");
+  const themeLbl = $("themeLabel");
+  const SUN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>';
+  const MOON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>';
+  function syncThemeLabel() {
+    const cur = document.documentElement.dataset.theme || "light";
+    if (themeLbl) themeLbl.textContent = cur === "dark" ? "深色" : "浅色";
+    if (themeIcon) themeIcon.innerHTML = cur === "dark" ? MOON_SVG : SUN_SVG;
+  }
+  if (themeBtn) {
+    themeBtn.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      document.documentElement.dataset.themeMode = next;
+      try { localStorage.setItem("zj_theme", next); } catch (_) {}
+      syncThemeLabel();
+    });
+  }
+  syncThemeLabel();
+
+  // Tooltip helpers
+  const tip = $("tooltip");
+  function showTip(e, html) {
+    tip.innerHTML = html;
+    tip.classList.add("show");
+    moveTip(e);
+  }
+  function moveTip(e) {
+    const pad = 14;
+    let x = e.clientX + pad, y = e.clientY + pad;
+    if (x + 260 > window.innerWidth) x = e.clientX - 270;
+    if (y + 140 > window.innerHeight) y = e.clientY - 140;
+    tip.style.left = Math.max(8, x) + "px";
+    tip.style.top = Math.max(8, y) + "px";
+  }
+  function hideTip() { tip.classList.remove("show"); }
+
+  // 1. Hero KPIs
+  const S = D.summary;
+  const kpis = [
+    { val: fmt(S.total_uv), unit: "人", label: "独立访客 (UV)", sub: "单日最高 97 人 (12/24)", color: "#e799b0" },
+    { val: fmt(S.total_pv), unit: "次", label: "累计访问 (PV)", sub: "单日最高 174 次 (12/23)", color: "#db7d74" },
+    { val: fmt(S.total_searches), unit: "次", label: "有效台词检索", sub: `人均 ${S.avg_searches_per_uv} 次搜索`, color: "#576690" },
+    { val: fmt(S.distinct_terms), unit: "个", label: "去重搜索词条", sub: "纯手搜榜首「乃琳 / 勇敢牛牛」", color: "#9ac8e2" },
+    { val: (S.total_lines / 10000).toFixed(1), unit: "万", label: "精修字幕语料", sub: `${fmt(S.ok_bvids)} 场 · ${fmt(Math.round(S.total_hours))} 小时`, color: "#c93773" },
+    { val: fmt(S.total_commits), unit: "次", label: "30天代码演进", sub: "1.0 → 3.0 融合与声纹", color: "#7252c0" },
+  ];
+  $("heroKpis").innerHTML = kpis.map((k) => `
+    <div class="kpi-card" style="border-top: 3px solid ${k.color}">
+      <div class="kpi-val mono">${k.val}<span class="kpi-unit">${k.unit}</span></div>
+      <div class="kpi-label">${k.label}</div>
+      <div class="kpi-sub">${k.sub}</div>
+    </div>`).join("");
+
+  // 2. Daily SVG Line + Area Chart
+  const metricMeta = {
+    searches: { label: "检索次数", color: "var(--accent)", unit: "次" },
+    uv: { label: "独立访客 UV", color: "var(--c-jiaran)", unit: "人" },
+    pv: { label: "页面访问 PV", color: "var(--c-beila)", unit: "次" },
+  };
+  let curMetric = "searches";
+
+  function renderDailyChart(metric) {
+    curMetric = metric;
+    const m = metricMeta[metric];
+    const rows = D.daily;
+    const W = 980, H = 290, L = 44, R = 18, T = 36, B = 38;
+    const plotW = W - L - R, plotH = H - T - B;
+    const maxVal = Math.max(...rows.map((r) => r[metric]), 1);
+    const yMax = Math.ceil((maxVal * 1.15) / 10) * 10;
+    const xAt = (i) => L + (i / (rows.length - 1)) * plotW;
+    const yAt = (v) => T + plotH - (v / yMax) * plotH;
+
+    let grid = "";
+    for (let g = 0; g <= 4; g++) {
+      const val = Math.round((yMax * g) / 4);
+      const y = yAt(val);
+      grid += `<line x1="${L}" y1="${y}" x2="${W - R}" y2="${y}" stroke="var(--divider)" stroke-dasharray="${g === 0 ? "" : "3 4"}" />`;
+      grid += `<text x="${L - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--ink-muted)" class="mono">${val}</text>`;
+    }
+
+    const pts = rows.map((r, i) => [xAt(i), yAt(r[metric])]);
+    const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+    const areaPath = `${linePath} L${pts[pts.length - 1][0].toFixed(1)},${(T + plotH).toFixed(1)} L${pts[0][0].toFixed(1)},${(T + plotH).toFixed(1)} Z`;
+
+    const keyDates = new Set(["2026-11-27", "2026-12-14", "2026-12-18", "2026-12-23", "2026-12-24"]);
+    let dots = "", xLabels = "", callouts = "";
+    rows.forEach((r, i) => {
+      const [cx, cy] = pts[i];
+      const hasEv = Boolean(r.event);
+      if (i % 5 === 0 || i === rows.length - 1) {
+        xLabels += `<text x="${cx}" y="${H - 12}" text-anchor="middle" font-size="11" fill="var(--ink-muted)" class="mono">${r.date.slice(5)}</text>`;
+      }
+      if (keyDates.has(r.date)) {
+        const cfgMap = {
+          "2026-11-27": ["11/27 首爆", "start", 10, -4],
+          "2026-12-14": ["12/14 联动", "end", -8, -16],
+          "2026-12-18": ["12/18 迁杭州", "middle", 0, 20],
+          "2026-12-23": ["12/23 年报", "end", -8, 18],
+          "2026-12-24": ["12/24 双栏导出", "end", -4, -18],
+        };
+        const [shortEv, anc, dx, dy] = cfgMap[r.date];
+        callouts += `<text x="${cx + dx}" y="${cy + dy}" text-anchor="${anc}" font-size="10.5" font-weight="700" fill="${m.color}">${shortEv}</text>`;
+      }
+      dots += `<circle class="day-dot" data-idx="${i}" cx="${cx}" cy="${cy}" r="${hasEv ? 4.5 : 3}" fill="${hasEv ? m.color : "var(--surface)"}" stroke="${m.color}" stroke-width="2" style="cursor:pointer" />`;
+      dots += `<rect class="day-hit" data-idx="${i}" x="${cx - plotW / rows.length / 2}" y="${T}" width="${plotW / rows.length}" height="${plotH}" fill="transparent" style="cursor:pointer" />`;
+    });
+
+    $("dailyChartBox").innerHTML = `
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="30天每日${m.label}趋势图">
+        <defs>
+          <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${m.color}" stop-opacity="0.26"/>
+            <stop offset="100%" stop-color="${m.color}" stop-opacity="0.01"/>
+          </linearGradient>
+        </defs>
+        ${grid}
+        <path d="${areaPath}" fill="url(#areaGrad)" />
+        <path d="${linePath}" fill="none" stroke="${m.color}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" />
+        ${xLabels}${callouts}${dots}
+      </svg>`;
+
+    $("dailyChartBox").querySelectorAll(".day-hit, .day-dot").forEach((el) => {
+      el.addEventListener("mouseenter", (e) => {
+        const r = rows[Number(el.dataset.idx)];
+        const evHtml = r.event ? `<div class="tt-event">★ ${r.event}</div>` : "";
+        showTip(e, `<div class="tt-date mono">${r.date}</div>
+          <div>检索次数：<strong class="mono">${fmt(r.searches)}</strong> 次</div>
+          <div>独立访客：<strong class="mono">${fmt(r.uv)}</strong> 人（新 ${r.new_uv} · 老友 ${r.returning_uv}）</div>
+          <div>页面访问：<strong class="mono">${fmt(r.pv)}</strong> 次</div>${evHtml}`);
+      });
+      el.addEventListener("mousemove", moveTip);
+      el.addEventListener("mouseleave", hideTip);
+    });
+  }
+
+  $("trafficTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    $("trafficTabs").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderDailyChart(btn.dataset.metric);
+  });
+  renderDailyChart("searches");
+
+  // Weekly strip
+  $("weekGrid").innerHTML = D.weekly.map((w, idx) => `
+    <div class="week-card ${idx >= 3 ? "peak" : ""}">
+      <div class="week-name">${w.week}</div>
+      <div class="week-num mono">${fmt(w.avg_daily_pv)} <span style="font-size:11.5px;font-weight:600;color:var(--ink-muted)">日均PV</span></div>
+      <div class="week-meta mono">日均 UV ${w.avg_daily_uv}</div>
+      <div class="week-meta mono">日均检索 ${w.avg_daily_searches}</div>
+    </div>`).join("");
+
+  // 3. Hotwords
+  function renderHotwords(cat) {
+    const list = D.hotwords[cat] || [];
+    const maxC = Math.max(...list.map((x) => x.count), 1);
+    $("hotGrid").innerHTML = list.map((it, i) => `
+      <div class="hot-row">
+        <div class="hot-rank mono ${i < 3 ? "top3" : ""}">${String(i + 1).padStart(2, "0")}</div>
+        <div class="hot-main">
+          <div class="hot-top">
+            <span class="hot-term">${it.term}</span>
+            <span class="hot-tag ${it.sample ? "sample" : ""}">${it.sample ? "示例词 · " : ""}${it.tag}</span>
+          </div>
+          <div class="hot-bar-wrap"><div class="hot-bar" style="width:${Math.max(8, (it.count / maxC) * 100).toFixed(1)}%;background:${it.color}"></div></div>
+        </div>
+        <div class="hot-right">
+          <div class="hot-cnt mono">${it.count}<span style="font-size:11px;font-weight:500;color:var(--ink-muted)"> 人次</span></div>
+          <div class="hot-sub mono">${it.days}天 · ${fmt(it.hits)}条</div>
+        </div>
+      </div>`).join("");
+  }
+  $("hotTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    $("hotTabs").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderHotwords(btn.dataset.cat);
+  });
+  renderHotwords("organic");
+
+  // 4. 24h Rhythm Bar Chart
+  const hours = D.hour_search;
+  const maxH = Math.max(...hours, 1);
+  const HW = 560, HH = 200, HL = 28, HR = 10, HT = 24, HB = 28;
+  const hPlotW = HW - HL - HR, hPlotH = HH - HT - HB;
+  const bw = hPlotW / 24;
+  let hBars = "";
+  hours.forEach((v, h) => {
+    const bh = (v / maxH) * hPlotH;
+    const x = HL + h * bw + 3;
+    const y = HT + hPlotH - bh;
+    const isPeak = h === 21 || h === 1 || h === 12;
+    const fill = h === 21 ? "#c93773" : h === 1 ? "#7252c0" : h === 12 ? "#db7d74" : "#576690";
+    hBars += `<rect class="hr-bar" data-h="${h}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(bw - 6).toFixed(1)}" height="${Math.max(2, bh).toFixed(1)}" rx="3" fill="${fill}" opacity="${isPeak ? "0.95" : "0.62"}" style="cursor:pointer" />`;
+    if (isPeak) {
+      hBars += `<text x="${(x + (bw - 6) / 2).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="${fill}" class="mono">${v}</text>`;
+    }
+    if (h % 3 === 0 || h === 23) {
+      hBars += `<text x="${(x + (bw - 6) / 2).toFixed(1)}" y="${HH - 8}" text-anchor="middle" font-size="10.5" fill="var(--ink-muted)" class="mono">${String(h).padStart(2, "0")}</text>`;
+    }
+  });
+  $("hourChartBox").innerHTML = `<svg class="chart-svg" viewBox="0 0 ${HW} ${HH}" role="img" aria-label="24小时检索时段分布">${hBars}</svg>`;
+  $("hourChartBox").querySelectorAll(".hr-bar").forEach((el) => {
+    el.addEventListener("mouseenter", (e) => {
+      const h = Number(el.dataset.h);
+      const v = hours[h];
+      const tag = h === 21 ? "晚间直播黄金最高峰" : h === 1 ? "凌晨切片修仙次高峰" : h === 12 ? "午休摸鱼高峰" : h === 8 ? "全天唯一 0 检索时段" : "";
+      showTip(e, `<div class="tt-date mono">${String(h).padStart(2, "0")}:00 – ${String(h).padStart(2, "0")}:59</div>
+        <div>有效检索：<strong class="mono">${fmt(v)}</strong> 次</div>${tag ? `<div class="tt-event">${tag}</div>` : ""}`);
+    });
+    el.addEventListener("mousemove", moveTip);
+    el.addEventListener("mouseleave", hideTip);
+  });
+
+  // Filter preferences (room vs speaker)
+  function renderFilterBars(kind) {
+    const list = kind === "room" ? D.filter_room : D.filter_speaker;
+    const maxV = Math.max(...list.map((x) => x.count), 1);
+    $("filterBarList").innerHTML = list.map((it) => `
+      <div class="bar-item">
+        <div class="bar-name">${it.name}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${Math.max(5, (it.count / maxV) * 100).toFixed(1)}%;background:${it.color}"></div></div>
+        <div class="bar-val mono">${fmt(it.count)}次 · ${it.ips}人</div>
+      </div>`).join("");
+  }
+  $("filterTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    $("filterTabs").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderFilterBars(btn.dataset.kind);
+  });
+  renderFilterBars("room");
+
+  // 5. Corpus channels + quality badges
+  const maxLines = Math.max(...D.corpus_channels.map((x) => x.lines), 1);
+  $("corpusBarList").innerHTML = D.corpus_channels.map((ch) => `
+    <div class="bar-item" style="grid-template-columns: 82px 1fr 185px;">
+      <div class="bar-name">${ch.up_name}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, (ch.lines / maxLines) * 100).toFixed(1)}%;background:${ch.color}"></div></div>
+      <div class="bar-val mono">${(ch.lines / 10000).toFixed(1)}万条 · ${fmt(ch.bvids)}场 · ${fmt(Math.round(ch.hours))}h</div>
+    </div>`).join("");
+
+  const badges = [
+    { val: "99.7%", title: "Qwen3 融合 / 精录覆盖", desc: `${fmt(S.fused_parts)} 个融合分 P + ${fmt(S.qwen3_parts)} 个纯 Qwen3 v2 补录，消除碎裂断句与 BGM 乱码。` },
+    { val: "99.98%", title: "全库双模型声纹覆盖", desc: "CAM++ + WeSpeaker 双引擎标注 4,025 / 4,026 有效分 P，精准区分直播间与发言人。" },
+    { val: fmt(S.rules_fixed_lines), title: "专有名词纠词精修", desc: `v1.5 规则库含 ${S.correction_rules} 条替换规则 / ${S.fuzzy_groups} 组同音模糊词，全库 100% 幂等收敛。` },
+    { val: fmt(S.lyrics_fixed_lines), title: "原创曲官方歌词纠错", desc: `收录 ${S.lyrics_songs} 首官方原创曲歌词，演唱簇对齐精准修复 1,978 个分 P 的错词歌词。` },
+  ];
+  $("qualityBadges").innerHTML = badges.map((b) => `
+    <div class="q-badge">
+      <div class="q-badge-val mono">${b.val}</div>
+      <div class="q-badge-title">${b.title}</div>
+      <div class="q-badge-desc">${b.desc}</div>
+    </div>`).join("");
+
+  // 6. Timeline
+  $("timelineList").innerHTML = D.timeline.map((t) => `
+    <div class="tl-item">
+      <span class="tl-dot" style="background:${t.color}"></span>
+      <div class="tl-head">
+        <span class="tl-date mono">2026.${t.date}</span>
+        <span class="tl-ver" style="background:${t.color}">${t.ver}</span>
+        <span class="tl-title">${t.title}</span>
+        <span class="mono" style="margin-left:auto;font-size:11.5px;color:var(--ink-muted)">${t.commits} commits</span>
+      </div>
+      <p class="tl-desc">${t.desc}</p>
+    </div>`).join("");
+})();
+
+  </script>
+</body>
+</html>
