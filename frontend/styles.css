@@ -3216,13 +3216,36 @@ body.modal-open {
     color: var(--ink-muted);
   }
 
+  .export-download-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
   .export-download-btn {
     width: 100%;
     min-height: 33px;
     height: 33px;
-    padding: 0 12px;
+    padding: 0 8px;
     border-radius: 9px;
-    font-size: 13px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .export-download-xml-btn {
+    background: var(--accent-bg);
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+    color: var(--accent-ink);
+  }
+
+  .export-download-xml-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, var(--accent-bg));
+  }
+
+  .export-download-xml-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .export-status-msg {
@@ -3247,6 +3270,13 @@ body.modal-open {
     border: 1px solid var(--tag-change-border);
   }
 
+  .desktop-collapsed-export-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
   .desktop-collapsed-export-btn {
     display: inline-flex;
     align-items: center;
@@ -3262,11 +3292,22 @@ body.modal-open {
     font-weight: 600;
     cursor: pointer;
     flex-shrink: 0;
-    transition: transform 0.11s var(--ease-out), background 0.15s;
+    transition: transform 0.11s var(--ease-out), background 0.15s, border-color 0.15s;
   }
 
   .desktop-collapsed-export-btn:hover {
     background: var(--btn-primary-hover);
+  }
+
+  .desktop-collapsed-export-btn.is-xml {
+    background: var(--accent-bg);
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+    color: var(--accent-ink);
+  }
+
+  .desktop-collapsed-export-btn.is-xml:hover {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, var(--accent-bg));
   }
 
   .desktop-collapsed-export-btn:active {

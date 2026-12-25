@@ -470,7 +470,11 @@
     const clearSelBtn = $("exportClearSelBtn");
     const downloadBtn = $("exportDownloadBtn");
     const downloadLabel = $("exportDownloadLabel");
+    const downloadXmlBtn = $("exportDownloadXmlBtn");
+    const downloadXmlLabel = $("exportDownloadXmlLabel");
+    const collapsedExportGroup = $("desktopCollapsedExportGroup");
     const collapsedExportBtn = $("desktopCollapsedExportBtn");
+    const collapsedExportXmlBtn = $("desktopCollapsedExportXmlBtn");
 
     const count = state.exportSelected.size;
     const active = state.exportMode && state.hasSearched && !isMobileViewport();
@@ -499,11 +503,22 @@
       downloadBtn.disabled = count === 0;
     }
     if (downloadLabel) {
-      downloadLabel.textContent = count > 0 ? `导出 CSV（${count} 条）` : "导出 CSV";
+      downloadLabel.textContent = "导出 CSV";
+    }
+    if (downloadXmlBtn) {
+      downloadXmlBtn.disabled = count === 0;
+    }
+    if (downloadXmlLabel) {
+      downloadXmlLabel.textContent = "导出 XML";
+    }
+    if (collapsedExportGroup) {
+      collapsedExportGroup.classList.toggle("hidden", !(active && count > 0));
     }
     if (collapsedExportBtn) {
-      collapsedExportBtn.classList.toggle("hidden", !(active && count > 0));
       collapsedExportBtn.textContent = `导出 CSV（${count} 条）`;
+    }
+    if (collapsedExportXmlBtn) {
+      collapsedExportXmlBtn.textContent = `导出 XML（${count} 条）`;
     }
     const mobileExportTip = $("mobileExportTip");
     if (mobileExportTip) {
@@ -601,43 +616,52 @@
     return "未标注";
   }
 
-  function exportSelectedToCsv() {
-    const items = Array.from(state.exportSelected.values());
-    if (!items.length) return;
+  function xmlEscape(val) {
+    return String(val == null ? "" : val)
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+  }
 
-    const header = ["直播间", "发言人", "发布日期", "场次(BV号)", "分P", "场次标题", "字幕内容", "跳转时间", "跳转链接"];
-    const lines = [header.map(csvCell).join(",")];
+  function buildExportRecord(it) {
+    const links = buildJumpLinks(it);
+    const titleText = it.part_title && it.part_title !== it.title
+      ? `${it.title || ""} · ${it.part_title}`
+      : (it.title || "");
+    const timeRange = it.end_hms ? `${it.start_hms || ""} ~ ${it.end_hms}` : (it.start_hms || "");
+    const pageNum = Number(it.page || 1);
+    return {
+      id: it.id != null ? String(it.id) : "",
+      room: formatExportRoom(it),
+      speaker: formatExportSpeaker(it),
+      pub_date: it.pub_date || "",
+      bvid: it.bvid || "",
+      page: pageNum,
+      page_label: `P${pageNum}`,
+      title: titleText,
+      content: it.content || "",
+      time_range: timeRange,
+      start_sec: it.start_sec != null && Number.isFinite(Number(it.start_sec)) ? Math.max(0, Math.floor(Number(it.start_sec))) : "",
+      end_sec: it.end_sec != null && Number.isFinite(Number(it.end_sec)) ? Math.max(0, Math.floor(Number(it.end_sec))) : "",
+      jump_url: links.copyUrl
+    };
+  }
 
-    for (const it of items) {
-      const links = buildJumpLinks(it);
-      const titleText = it.part_title && it.part_title !== it.title
-        ? `${it.title || ""} · ${it.part_title}`
-        : (it.title || "");
-      const timeRange = it.end_hms ? `${it.start_hms || ""} ~ ${it.end_hms}` : (it.start_hms || "");
-      lines.push([
-        formatExportRoom(it),
-        formatExportSpeaker(it),
-        it.pub_date || "",
-        it.bvid || "",
-        `P${Number(it.page || 1)}`,
-        titleText,
-        it.content || "",
-        timeRange,
-        links.copyUrl
-      ].map(csvCell).join(","));
-    }
-
-    const csvContent = "\uFEFF" + lines.join("\r\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-
+  function buildExportFilename(ext, count) {
     const now = new Date();
     const pad = (n) => String(n).padStart(2, "0");
     const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
     const rawTag = ($("qInput") && $("qInput").value.trim()) || ($("bvidFilter") && $("bvidFilter").value.trim()) || "检索结果";
     const safeTag = rawTag.replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 24) || "检索结果";
-    const filename = `枝江字幕_${safeTag}_${stamp}_${items.length}条.csv`;
+    return `枝江字幕_${safeTag}_${stamp}_${count}条.${ext}`;
+  }
 
+  function triggerBlobDownload(content, mimeType, filename) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = filename;
@@ -646,8 +670,68 @@
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1200);
+  }
 
+  function exportSelectedToCsv() {
+    const items = Array.from(state.exportSelected.values());
+    if (!items.length) return;
+
+    const header = ["直播间", "发言人", "发布日期", "场次(BV号)", "分P", "场次标题", "字幕内容", "跳转时间", "跳转链接"];
+    const lines = [header.map(csvCell).join(",")];
+
+    for (const it of items) {
+      const rec = buildExportRecord(it);
+      lines.push([
+        rec.room,
+        rec.speaker,
+        rec.pub_date,
+        rec.bvid,
+        rec.page_label,
+        rec.title,
+        rec.content,
+        rec.time_range,
+        rec.jump_url
+      ].map(csvCell).join(","));
+    }
+
+    const csvContent = "\uFEFF" + lines.join("\r\n");
+    triggerBlobDownload(csvContent, "text/csv;charset=utf-8;", buildExportFilename("csv", items.length));
     showExportStatus(`已在本地生成并导出 ${items.length} 条至 CSV`, "is-success", 2800);
+  }
+
+  function exportSelectedToXml() {
+    const items = Array.from(state.exportSelected.values());
+    if (!items.length) return;
+
+    const queryText = ($("qInput") && $("qInput").value.trim()) || ($("bvidFilter") && $("bvidFilter").value.trim()) || "";
+    const exportedAt = new Date().toISOString();
+    const lines = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      `<zhijiang_subtitles exported_at="${xmlEscape(exportedAt)}" query="${xmlEscape(queryText)}" count="${items.length}">`
+    ];
+
+    items.forEach((it, idx) => {
+      const rec = buildExportRecord(it);
+      const idAttr = rec.id ? ` id="${xmlEscape(rec.id)}"` : "";
+      lines.push(`  <item index="${idx + 1}"${idAttr}>`);
+      lines.push(`    <room>${xmlEscape(rec.room)}</room>`);
+      lines.push(`    <speaker>${xmlEscape(rec.speaker)}</speaker>`);
+      lines.push(`    <pub_date>${xmlEscape(rec.pub_date)}</pub_date>`);
+      lines.push(`    <bvid>${xmlEscape(rec.bvid)}</bvid>`);
+      lines.push(`    <page>${xmlEscape(rec.page)}</page>`);
+      lines.push(`    <title>${xmlEscape(rec.title)}</title>`);
+      lines.push(`    <content>${xmlEscape(rec.content)}</content>`);
+      lines.push(`    <time_range>${xmlEscape(rec.time_range)}</time_range>`);
+      if (rec.start_sec !== "") lines.push(`    <start_sec>${rec.start_sec}</start_sec>`);
+      if (rec.end_sec !== "") lines.push(`    <end_sec>${rec.end_sec}</end_sec>`);
+      lines.push(`    <jump_url>${xmlEscape(rec.jump_url)}</jump_url>`);
+      lines.push("  </item>");
+    });
+
+    lines.push("</zhijiang_subtitles>");
+    const xmlContent = lines.join("\r\n") + "\r\n";
+    triggerBlobDownload(xmlContent, "application/xml;charset=utf-8;", buildExportFilename("xml", items.length));
+    showExportStatus(`已在本地生成并导出 ${items.length} 条至 XML`, "is-success", 2800);
   }
 
   function getAllMembers() {
@@ -2384,8 +2468,14 @@
     if ($("exportDownloadBtn")) {
       $("exportDownloadBtn").addEventListener("click", exportSelectedToCsv);
     }
+    if ($("exportDownloadXmlBtn")) {
+      $("exportDownloadXmlBtn").addEventListener("click", exportSelectedToXml);
+    }
     if ($("desktopCollapsedExportBtn")) {
       $("desktopCollapsedExportBtn").addEventListener("click", exportSelectedToCsv);
+    }
+    if ($("desktopCollapsedExportXmlBtn")) {
+      $("desktopCollapsedExportXmlBtn").addEventListener("click", exportSelectedToXml);
     }
     const mobileExportTipEl = $("mobileExportTip");
     const dismissMobileExportTipBtn = $("dismissMobileExportTipBtn");

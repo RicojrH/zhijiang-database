@@ -48,7 +48,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261225mps7" />
+  <link rel="stylesheet" href="./styles.css?v=20261225xml1" />
 </head>
 <body>
   <div class="spectrum-bar" aria-hidden="true"></div>
@@ -286,7 +286,7 @@
       </div>
     </section>
 
-    <!-- 桌面端结果页左下角独立卡片：本地勾选并导出 CSV（零额外服务端流量） -->
+    <!-- 桌面端结果页左下角独立卡片：本地勾选并导出 CSV / XML（零额外服务端流量） -->
     <section class="desktop-export-panel" id="desktopExportPanel" aria-label="批量选择并导出检索结果">
       <div class="export-idle-view" id="exportIdleView">
         <button type="button" class="export-trigger-btn" id="exportStartBtn">
@@ -297,7 +297,7 @@
           </svg>
           <span id="exportStartBtnLabel">选择并导出结果</span>
         </button>
-        <div class="export-idle-hint">本地生成 CSV · 单次最多 100 条 · 可跨页勾选</div>
+        <div class="export-idle-hint">本地生成 CSV / XML · 单次最多 100 条 · 可跨页勾选</div>
       </div>
 
       <div class="export-active-view hidden" id="exportActiveView">
@@ -312,14 +312,23 @@
             <button type="button" class="export-mini-btn export-exit-btn" id="exportExitBtn" title="退出批量选择模式">退出</button>
           </div>
         </div>
-        <button type="button" class="btn btn-primary export-download-btn" id="exportDownloadBtn" disabled>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-            <polyline points="7 10 12 15 17 10"></polyline>
-            <line x1="12" y1="15" x2="12" y2="3"></line>
-          </svg>
-          <span id="exportDownloadLabel">导出 CSV</span>
-        </button>
+        <div class="export-download-actions">
+          <button type="button" class="btn btn-primary export-download-btn" id="exportDownloadBtn" disabled>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span id="exportDownloadLabel">导出 CSV</span>
+          </button>
+          <button type="button" class="btn export-download-btn export-download-xml-btn" id="exportDownloadXmlBtn" disabled>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="16 18 22 12 16 6"></polyline>
+              <polyline points="8 6 2 12 8 18"></polyline>
+            </svg>
+            <span id="exportDownloadXmlLabel">导出 XML</span>
+          </button>
+        </div>
         <div class="export-status-msg hidden" id="exportStatusMsg" role="status" aria-live="polite"></div>
       </div>
     </section>
@@ -385,7 +394,7 @@
         </span>
         <div class="desktop-tip-body">
           <div class="desktop-tip-title">推荐使用电脑桌面端访问</div>
-          <div class="desktop-tip-desc">大屏支持左侧筛选 + 右侧看结果，并可勾选批量导出 CSV（最多 100 条）。</div>
+          <div class="desktop-tip-desc">大屏支持左侧筛选 + 右侧看结果，并可勾选批量导出 CSV / XML（最多 100 条）。</div>
         </div>
         <button type="button" class="desktop-tip-close" id="dismissDesktopTipBtn" aria-label="关闭提示" title="本次会话不再显示">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
@@ -431,7 +440,10 @@
           <span class="desktop-sidebar-badge hidden" id="desktopExpandCountBadge">0</span>
         </button>
         <span class="desktop-collapsed-summary" id="desktopCollapsedSummary"></span>
-        <button type="button" class="desktop-collapsed-export-btn hidden" id="desktopCollapsedExportBtn">导出 CSV</button>
+        <div class="desktop-collapsed-export-group hidden" id="desktopCollapsedExportGroup">
+          <button type="button" class="desktop-collapsed-export-btn" id="desktopCollapsedExportBtn">导出 CSV</button>
+          <button type="button" class="desktop-collapsed-export-btn is-xml" id="desktopCollapsedExportXmlBtn">导出 XML</button>
+        </div>
       </div>
 
       <div class="session-mode-bar hidden" id="sessionModeBar" role="status"></div>
@@ -449,7 +461,7 @@
             <line x1="12" y1="15" x2="12" y2="3"></line>
           </svg>
         </span>
-        <span class="mobile-export-tip-text">需要批量勾选导出 CSV？请前往<strong>电脑端</strong>操作（单次最多本地导出 100 条）</span>
+        <span class="mobile-export-tip-text">需要批量勾选导出 CSV / XML？请前往<strong>电脑端</strong>操作（单次最多本地导出 100 条）</span>
         <button type="button" class="mobile-export-tip-close" id="dismissMobileExportTipBtn" aria-label="关闭导出提示">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
             <line x1="18" y1="6" x2="6" y2="18"></line>
@@ -874,6 +886,6 @@
   </button>
 
   <script src="./config.js?v=20261217feedback9"></script>
-  <script src="./app.js?v=20261225mps7"></script>
+  <script src="./app.js?v=20261225xml1"></script>
 </body>
 </html>
