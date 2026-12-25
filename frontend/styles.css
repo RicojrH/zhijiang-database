@@ -2438,6 +2438,13 @@ mark {
   font-weight: 600;
 }
 
+.footer-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
 .footer-links {
   display: flex;
   flex-wrap: wrap;
@@ -2456,13 +2463,37 @@ mark {
   text-decoration: underline;
 }
 
-.footer-links a.footer-icp-link {
+.footer-beian {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 14px;
+  font-size: 12px;
+}
+
+.footer-beian a.footer-icp-link {
   color: var(--ink-muted);
+  text-decoration: none;
   font-weight: 500;
 }
 
-.footer-links a.footer-icp-link:hover {
+.footer-beian a.footer-icp-link:hover {
   color: var(--accent-ink);
+  text-decoration: underline;
+}
+
+.footer-beian a.footer-mps-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.footer-mps-icon {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex-shrink: 0;
 }
 
 /* 关于 / 作者弹窗 */
@@ -5291,6 +5322,12 @@ body.modal-open {
     align-items: flex-start;
     padding: 16px 14px calc(22px + env(safe-area-inset-bottom, 0px));
     font-size: 12px;
+  }
+  .footer-right {
+    align-items: flex-start;
+  }
+  .footer-beian {
+    justify-content: flex-start;
   }
   .footer-metrics {
     flex-wrap: wrap;

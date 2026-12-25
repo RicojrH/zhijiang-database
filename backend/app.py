@@ -171,6 +171,7 @@ def create_app(
             "favicon.svg",
             "favicon.ico",
             "apple-touch-icon.png",
+            "beian-mps.png",
         ):
             asset_file = FRONTEND_DIR / asset_name
             if asset_file.exists():
