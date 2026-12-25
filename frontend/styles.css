@@ -5323,6 +5323,9 @@ body.modal-open {
     padding: 16px 14px calc(22px + env(safe-area-inset-bottom, 0px));
     font-size: 12px;
   }
+  .footer-left {
+    max-width: 100%;
+  }
   .footer-right {
     align-items: flex-start;
   }
@@ -5330,8 +5333,16 @@ body.modal-open {
     justify-content: flex-start;
   }
   .footer-metrics {
-    flex-wrap: wrap;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
     line-height: 1.5;
+  }
+  .footer-metrics > span:not(.footer-metrics-dot) {
+    min-width: 0;
+  }
+  .footer-metrics-dot {
+    margin-top: 6px;
   }
 }
 
