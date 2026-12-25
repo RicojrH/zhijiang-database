@@ -1,0 +1,478 @@
+/* ==========================================================================
+   首次访问功能引导与使用帮助弹层（桌面端浮动气泡 + 手机端底部/顶部抽屉）
+   严格复用全站色彩、圆角、动效与浅/深色主题变量
+   ========================================================================== */
+
+.qa-tour-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: var(--accent-bg);
+}
+
+.qa-tour-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.qa-tour-banner-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.qa-tour-banner-desc {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+
+.qa-tour-replay-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--btn-primary-border, transparent);
+  background: var(--btn-primary-bg, var(--accent-ink));
+  color: var(--btn-primary-fg, #ffffff);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s var(--ease-out), opacity 0.15s ease, background 0.15s ease;
+}
+
+.qa-tour-replay-btn:hover {
+  opacity: 0.92;
+}
+
+.qa-tour-replay-btn:active {
+  transform: scale(0.95);
+}
+
+/* 引导总容器 */
+.zj-tour-root {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s var(--ease-out);
+}
+
+.zj-tour-root.is-open {
+  opacity: 1;
+}
+
+.zj-tour-root.is-closing {
+  opacity: 0;
+}
+
+/* 拦截底层误触；居中欢迎态时自带半透明遮罩 */
+.zj-tour-blocker {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  background: transparent;
+  transition: background 0.24s var(--ease-out);
+}
+
+.zj-tour-root.is-centered .zj-tour-blocker {
+  background: rgba(17, 22, 34, 0.54);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+html[data-theme="dark"] .zj-tour-root.is-centered .zj-tour-blocker {
+  background: rgba(0, 0, 0, 0.72);
+}
+
+/* 聚光灯挖孔高亮框 */
+.zj-tour-spotlight {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  border-radius: 14px;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 0 0 5px color-mix(in srgb, var(--accent) 24%, transparent),
+    0 0 0 9999px rgba(17, 22, 34, 0.56);
+  opacity: 0;
+  transition:
+    top 0.28s var(--ease-out),
+    left 0.28s var(--ease-out),
+    width 0.28s var(--ease-out),
+    height 0.28s var(--ease-out),
+    border-radius 0.24s var(--ease-out),
+    opacity 0.2s ease;
+}
+
+html[data-theme="dark"] .zj-tour-spotlight {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    0 0 0 5px color-mix(in srgb, var(--accent) 28%, transparent),
+    0 0 0 9999px rgba(0, 0, 0, 0.74);
+}
+
+.zj-tour-root.has-target .zj-tour-spotlight {
+  opacity: 1;
+}
+
+/* 引导卡片（桌面端浮动定位；居中态视口正中） */
+.zj-tour-card {
+  position: fixed;
+  z-index: 9992;
+  width: min(388px, calc(100vw - 32px));
+  background: var(--modal-bg, var(--surface));
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  pointer-events: auto;
+  transform: translate3d(0, 8px, 0) scale(0.98);
+  opacity: 0;
+  transition:
+    top 0.28s var(--ease-out),
+    left 0.28s var(--ease-out),
+    transform 0.24s var(--ease-out),
+    opacity 0.2s ease;
+}
+
+.zj-tour-root.is-open .zj-tour-card {
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 1;
+}
+
+.zj-tour-root.is-closing .zj-tour-card {
+  transform: translate3d(0, 8px, 0) scale(0.97);
+  opacity: 0;
+}
+
+/* 顶部六色应援光带，呼应主站 spectrum-bar */
+.zj-tour-spectrum {
+  height: 3px;
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    var(--c-jiaran) 0%,
+    var(--c-beila) 20%,
+    var(--c-nailin) 40%,
+    var(--c-xiangwan) 60%,
+    var(--c-xinyi) 80%,
+    var(--c-sinuo) 100%
+  );
+}
+
+.zj-tour-inner {
+  padding: 16px 18px 15px;
+}
+
+.zj-tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.zj-tour-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.zj-tour-step-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.zj-tour-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zj-tour-close {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.12s var(--ease-out);
+}
+
+.zj-tour-close:hover {
+  background: var(--control-hover-bg);
+  color: var(--ink);
+}
+
+.zj-tour-close:active {
+  transform: scale(0.92);
+}
+
+.zj-tour-title {
+  margin: 0 0 7px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.zj-tour-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.zj-tour-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 11px;
+}
+
+.zj-tour-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.zj-tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid var(--divider);
+}
+
+.zj-tour-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.zj-tour-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: width 0.2s var(--ease-out), background 0.18s ease;
+}
+
+.zj-tour-dot.is-active {
+  width: 18px;
+  background: var(--accent);
+}
+
+.zj-tour-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.zj-tour-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 33px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--control-bg);
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s var(--ease-out), background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.zj-tour-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--control-hover-bg);
+  color: var(--ink);
+}
+
+.zj-tour-btn:active {
+  transform: scale(0.95);
+}
+
+.zj-tour-btn-skip {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  padding: 0 8px;
+}
+
+.zj-tour-btn-skip:hover {
+  background: var(--control-bg);
+  border-color: transparent;
+  color: var(--ink-secondary);
+}
+
+.zj-tour-btn-primary {
+  border-color: var(--btn-primary-border, transparent);
+  background: var(--btn-primary-bg, var(--accent-ink));
+  color: var(--btn-primary-fg, #ffffff);
+  padding: 0 15px;
+}
+
+.zj-tour-btn-primary:hover {
+  border-color: var(--btn-primary-border, transparent);
+  background: var(--btn-primary-hover, var(--accent-ink));
+  color: var(--btn-primary-fg, #ffffff);
+  opacity: 0.94;
+}
+
+.zj-tour-extra-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 9px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.zj-tour-extra-link:hover {
+  text-decoration: underline;
+}
+
+/* 手机端：原生底部/顶部抽屉停靠，永不越界、不遮挡底部导航栏 */
+@media (max-width: 640px) {
+  .qa-tour-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 12px;
+  }
+
+  .qa-tour-replay-btn {
+    width: 100%;
+    justify-content: center;
+    height: 34px;
+  }
+
+  .zj-tour-card.is-mobile-bottom {
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: 0 !important;
+    width: 100%;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: 18px 18px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    transform: translate3d(0, 24px, 0);
+  }
+
+  .zj-tour-root.is-open .zj-tour-card.is-mobile-bottom {
+    transform: translate3d(0, 0, 0);
+  }
+
+  .zj-tour-root.is-closing .zj-tour-card.is-mobile-bottom {
+    transform: translate3d(0, 24px, 0);
+  }
+
+  .zj-tour-card.is-mobile-top {
+    left: 10px !important;
+    right: 10px !important;
+    top: calc(10px + env(safe-area-inset-top, 0px)) !important;
+    bottom: auto !important;
+    width: auto;
+    border-radius: 16px;
+    transform: translate3d(0, -18px, 0);
+  }
+
+  .zj-tour-root.is-open .zj-tour-card.is-mobile-top {
+    transform: translate3d(0, 0, 0);
+  }
+
+  .zj-tour-root.is-closing .zj-tour-card.is-mobile-top {
+    transform: translate3d(0, -18px, 0);
+  }
+
+  .zj-tour-inner {
+    padding: 15px 16px 14px;
+  }
+
+  .zj-tour-title {
+    font-size: 15.5px;
+  }
+
+  .zj-tour-desc {
+    font-size: 13px;
+  }
+
+  .zj-tour-btn {
+    height: 36px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zj-tour-root,
+  .zj-tour-blocker,
+  .zj-tour-spotlight,
+  .zj-tour-card,
+  .zj-tour-dot {
+    transition: none !important;
+  }
+}

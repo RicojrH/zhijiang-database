@@ -275,7 +275,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   transition: max-width 0.22s ease;
 }
 
@@ -317,12 +317,13 @@ body {
   font-size: 12px;
   color: var(--ink-muted);
   display: block;
+  white-space: nowrap;
 }
 
 .header-nav {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .label-mobile {
@@ -346,9 +347,9 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   height: 36px;
-  padding: 0 13px;
+  padding: 0 11px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--control-bg);
@@ -3430,7 +3431,7 @@ body.modal-open {
 }
 
 /* 中宽桌面/平板导航防挤换行 */
-@media (min-width: 641px) and (max-width: 1060px) {
+@media (min-width: 641px) and (max-width: 1140px) {
   :root {
     --desktop-header-h: 58px;
   }

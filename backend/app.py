@@ -166,7 +166,9 @@ def create_app(
 
         for asset_name in (
             "styles.css",
+            "tour.css",
             "app.js",
+            "tour.js",
             "config.js",
             "favicon.svg",
             "favicon.ico",
