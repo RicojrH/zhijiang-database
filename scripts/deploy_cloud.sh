@@ -178,6 +178,31 @@ EOF
 
 rm -f /etc/nginx/sites-enabled/default
 ln -sf /etc/nginx/sites-available/zhijiang /etc/nginx/sites-enabled/zhijiang
+
+# 将 Nginx 日志保留周期由默认 14 天延长至 365 天（按日期归档 + gzip 压缩，全年约 ~55MB），支撑月报与年报统计
+cat > /etc/logrotate.d/nginx <<'EOF'
+/var/log/nginx/*.log {
+	daily
+	missingok
+	rotate 365
+	dateext
+	dateformat -%Y%m%d
+	compress
+	delaycompress
+	notifempty
+	create 0640 www-data adm
+	sharedscripts
+	prerotate
+		if [ -d /etc/logrotate.d/httpd-prerotate ]; then \
+			run-parts /etc/logrotate.d/httpd-prerotate; \
+		fi \
+	endscript
+	postrotate
+		invoke-rc.d nginx rotate >/dev/null 2>&1
+	endscript
+}
+EOF
+
 nginx -t
 systemctl enable nginx
 systemctl restart nginx
