@@ -5327,10 +5327,26 @@ body.modal-open {
     max-width: 100%;
   }
   .footer-right {
+    width: 100%;
     align-items: flex-start;
+    gap: 8px;
+  }
+  .footer-links {
+    width: 100%;
+    gap: 6px 8px;
+    font-size: clamp(10.5px, 2.9vw, 12px);
+  }
+  .footer-links > * {
+    white-space: nowrap;
   }
   .footer-beian {
-    justify-content: flex-start;
+    width: 100%;
+    justify-content: center;
+    gap: 6px 12px;
+    font-size: clamp(10.5px, 2.95vw, 12px);
+  }
+  .footer-beian a.footer-icp-link {
+    white-space: nowrap;
   }
   .footer-metrics {
     display: flex;
