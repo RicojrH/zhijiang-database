@@ -2560,6 +2560,10 @@ mark {
   align-items: center;
 }
 
+.footer-links-group {
+  display: contents;
+}
+
 .footer-links a {
   color: var(--ink-secondary);
   text-decoration: none;
@@ -5468,24 +5472,36 @@ body.modal-open {
   }
   .footer-inner {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    text-align: center;
     padding: 16px 14px calc(22px + env(safe-area-inset-bottom, 0px));
     font-size: 12px;
   }
   .footer-left {
     max-width: 100%;
+    align-items: center;
   }
   .footer-right {
     width: 100%;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
   }
   .footer-links {
     width: 100%;
-    gap: 6px 8px;
-    font-size: clamp(10.5px, 2.9vw, 12px);
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: clamp(11px, 3vw, 12px);
   }
-  .footer-links > * {
+  .footer-links-group {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: 14px;
+    width: 100%;
+  }
+  .footer-links-group > * {
     white-space: nowrap;
   }
   .footer-beian {
@@ -5493,6 +5509,7 @@ body.modal-open {
     justify-content: center;
     gap: 6px 12px;
     font-size: clamp(10.5px, 2.95vw, 12px);
+    padding-top: 2px;
   }
   .footer-beian a.footer-icp-link {
     white-space: nowrap;
@@ -5501,10 +5518,12 @@ body.modal-open {
     display: flex;
     flex-wrap: nowrap;
     align-items: flex-start;
+    justify-content: center;
     line-height: 1.5;
   }
   .footer-metrics-list {
     gap: 2px 10px;
+    justify-content: center;
   }
   .footer-metric-sep {
     display: none;
