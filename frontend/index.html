@@ -4,11 +4,38 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="description" content="枝江直播回放 AI 字幕语料库检索：覆盖嘉然、贝拉、乃琳、向晚、心宜、思诺近 6 年直播回放，面向二创剪辑的毫秒级台词与热梗检索工具。" />
+  <meta name="description" content="枝江数据库（枝江字幕检索）：面向二创剪辑师与粉丝的公益直播回放台词与热梗检索站。覆盖嘉然、贝拉、乃琳、向晚、心宜、思诺近 6 年直播回放，支持声纹发言人筛选、同音模糊搜索、前后上下文展开与 B 站原片秒级空降。" />
+  <meta name="keywords" content="枝江数据库,枝江字幕检索,枝江字幕库,A-SOUL字幕检索,嘉然,贝拉,乃琳,向晚,心宜,思诺,直播回放台词检索,二创素材" />
+  <link rel="canonical" href="https://zjdb.mprlzy.top/" />
   <title>枝江字幕检索 · 直播回放台词与热梗语料库</title>
-  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
-  <link rel="icon" href="./favicon.ico" sizes="any" />
-  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
+  <link rel="shortcut icon" href="/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="zh_CN" />
+  <meta property="og:site_name" content="枝江字幕检索" />
+  <meta property="og:title" content="枝江字幕检索 · 直播回放台词与热梗语料库" />
+  <meta property="og:description" content="面向二创剪辑师与粉丝的公益直播回放台词与热梗检索站，覆盖嘉然、贝拉、乃琳、向晚、心宜、思诺近 6 年直播回放，支持声纹发言人筛选、同音模糊搜索与 B 站原片秒级空降。" />
+  <meta property="og:url" content="https://zjdb.mprlzy.top/" />
+  <meta property="og:image" content="https://zjdb.mprlzy.top/favicon-192x192.png" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="枝江字幕检索 · 直播回放台词与热梗语料库" />
+  <meta name="twitter:description" content="面向二创剪辑师与粉丝的公益直播回放台词与热梗检索站，覆盖嘉然、贝拉、乃琳、向晚、心宜、思诺近 6 年直播回放。" />
+  <meta name="twitter:image" content="https://zjdb.mprlzy.top/favicon-192x192.png" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      "name": "枝江字幕检索",
+      "alternateName": ["枝江数据库", "枝江字幕库"],
+      "url": "https://zjdb.mprlzy.top/",
+      "description": "面向二创剪辑师与粉丝的公益直播回放台词与热梗检索站，覆盖嘉然、贝拉、乃琳、向晚、心宜、思诺近 6 年直播回放，支持声纹发言人筛选、同音模糊搜索、前后上下文展开与 B 站原片秒级空降。"
+    }
+  </script>
   <script>
     (function () {
       try {
@@ -460,7 +487,7 @@
   </footer>
 
   <!-- 精简 Q&A 弹窗 -->
-  <div class="modal-backdrop hidden" id="qaModal" role="dialog" aria-modal="true" aria-labelledby="qaModalTitle">
+  <div class="modal-backdrop hidden" id="qaModal" role="dialog" aria-modal="true" aria-labelledby="qaModalTitle" data-nosnippet>
     <div class="modal-card qa-modal-card">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
@@ -556,7 +583,7 @@
   </div>
 
   <!-- 更新日志弹窗 -->
-  <div class="modal-backdrop hidden" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle">
+  <div class="modal-backdrop hidden" id="changelogModal" role="dialog" aria-modal="true" aria-labelledby="changelogModalTitle" data-nosnippet>
     <div class="modal-card changelog-modal-card">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">
@@ -797,7 +824,7 @@
   </div>
 
   <!-- 作者与开源项目弹窗 -->
-  <div class="modal-backdrop hidden" id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-backdrop hidden" id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" data-nosnippet>
     <div class="modal-card">
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="modal-head">

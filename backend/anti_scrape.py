@@ -58,6 +58,7 @@ ROBOTS_TXT_CONTENT = (
     "Disallow: /docs\n"
     "Disallow: /redoc\n"
     "Disallow: /openapi.json\n"
+    "Sitemap: https://zjdb.mprlzy.top/sitemap.xml\n"
     "\n"
     "User-agent: GPTBot\n"
     "Disallow: /\n"

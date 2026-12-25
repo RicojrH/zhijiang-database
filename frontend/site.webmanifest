@@ -1,0 +1,27 @@
+{
+  "name": "枝江字幕检索 · 直播回放台词与热梗语料库",
+  "short_name": "枝江字幕检索",
+  "description": "面向二创剪辑师与粉丝的公益直播回放台词与热梗检索站，覆盖嘉然、贝拉、乃琳、向晚、心宜、思诺近 6 年直播回放。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#576690",
+  "icons": [
+    {
+      "src": "/favicon-48x48.png",
+      "sizes": "48x48",
+      "type": "image/png"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

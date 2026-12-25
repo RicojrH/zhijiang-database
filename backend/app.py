@@ -170,7 +170,11 @@ def create_app(
             "config.js",
             "favicon.svg",
             "favicon.ico",
+            "favicon-48x48.png",
+            "favicon-192x192.png",
             "apple-touch-icon.png",
+            "site.webmanifest",
+            "sitemap.xml",
             "beian-mps.png",
         ):
             asset_file = FRONTEND_DIR / asset_name
