@@ -1427,13 +1427,19 @@
       return;
     }
     el.classList.remove("hidden");
-    const searchPart = Number(v.total_searches || 0) > 0
-      ? ` · 累计检索 <strong>${formatNumber(v.total_searches)}</strong> 次` +
-        (Number(v.today_searches || 0) > 0 ? `（今日 <strong>${formatNumber(v.today_searches)}</strong>）` : "")
-      : "";
+    const parts = [
+      `<span class="footer-metric-item">累计访客 <strong>${formatNumber(v.total_uv)}</strong> 人（今日 <strong>${formatNumber(v.today_uv)}</strong>）</span>`,
+      `<span class="footer-metric-item">累计访问 <strong>${formatNumber(v.total_pv)}</strong> 次</span>`,
+    ];
+    if (Number(v.total_searches || 0) > 0) {
+      const todaySearch = Number(v.today_searches || 0) > 0
+        ? `（今日 <strong>${formatNumber(v.today_searches)}</strong>）`
+        : "";
+      parts.push(`<span class="footer-metric-item">累计检索 <strong>${formatNumber(v.total_searches)}</strong> 次${todaySearch}</span>`);
+    }
     el.innerHTML =
       `<span class="footer-metrics-dot" aria-hidden="true"></span>` +
-      `<span>累计访客 <strong>${formatNumber(v.total_uv)}</strong> 人（今日 <strong>${formatNumber(v.today_uv)}</strong>）· 累计访问 <strong>${formatNumber(v.total_pv)}</strong> 次${searchPart}</span>`;
+      `<span class="footer-metrics-list">${parts.join('<span class="footer-metric-sep" aria-hidden="true">·</span>')}</span>`;
   }
 
   function formatDbSize(mbVal) {

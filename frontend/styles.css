@@ -2438,6 +2438,22 @@ mark {
   font-weight: 600;
 }
 
+.footer-metrics-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.footer-metric-item {
+  white-space: nowrap;
+}
+
+.footer-metric-sep {
+  color: var(--ink-muted);
+}
+
 .footer-right {
   display: flex;
   flex-direction: column;
@@ -5354,8 +5370,11 @@ body.modal-open {
     align-items: flex-start;
     line-height: 1.5;
   }
-  .footer-metrics > span:not(.footer-metrics-dot) {
-    min-width: 0;
+  .footer-metrics-list {
+    gap: 2px 10px;
+  }
+  .footer-metric-sep {
+    display: none;
   }
   .footer-metrics-dot {
     margin-top: 6px;
