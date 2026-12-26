@@ -291,6 +291,51 @@ def cmd_normalize_corpus(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_correct_lyrics(args: argparse.Namespace) -> int:
+    from .lyric_corrector import run_corpus_lyric_correction
+
+    cfg = load_config(db_path=args.db)
+    db = CorpusDB(cfg.db_path)
+    songs = [s.strip() for s in args.song.split(",") if s.strip()] if args.song else None
+    res = run_corpus_lyric_correction(
+        db,
+        dry_run=args.dry_run,
+        song_filter=songs,
+        limit_parts=args.limit_parts,
+        scan_all=args.all_parts,
+        workers=args.workers,
+        progress_cb=lambda m: print(m, flush=True),
+    )
+    _print_json(res)
+    return 0
+
+
+def cmd_update_lyrics(args: argparse.Namespace) -> int:
+    from .lyrics_library import add_qq_song, discover_new_songs, update_lyrics_library
+
+    if args.discover:
+        _print_json(discover_new_songs())
+        return 0
+    if args.add_qq:
+        singers = [s.strip() for s in args.singers.split(",") if s.strip()] if args.singers else None
+        res = add_qq_song(
+            args.add_qq.strip(),
+            song_type=args.type,
+            singers=singers,
+            title=args.title,
+        )
+        _print_json(res)
+        return 0
+    titles = [t.strip() for t in args.title.split(",") if t.strip()] if args.title else None
+    res = update_lyrics_library(
+        refresh=args.refresh,
+        titles=titles,
+        progress_cb=lambda m: print(m, flush=True),
+    )
+    _print_json(res)
+    return 0
+
+
 def cmd_backfill_asr(args: argparse.Namespace) -> int:
     from .asr_backfill import run_asr_backfill
 
@@ -868,6 +913,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_norm.add_argument("--dry-run", action="store_true", help="仅预览将修正条数与样例，不写库")
     p_norm.add_argument("--batch-size", type=int, default=500, help="每事务更新条数（默认 500）")
     p_norm.set_defaults(func=cmd_normalize_corpus)
+
+    p_lyrics = sub.add_parser(
+        "correct-lyrics",
+        help="按 config/lyrics/zhijiang_original_songs.json 对存量数据库执行枝江原创曲歌词对齐纠错（FTS5 加速）",
+    )
+    p_lyrics.add_argument("--dry-run", action="store_true", help="仅预览将修正条数与样例，不写库")
+    p_lyrics.add_argument("--song", default=None, help="仅处理指定歌名（逗号分隔）")
+    p_lyrics.add_argument("--limit-parts", type=int, default=None, help="最多扫描的候选分 P 数")
+    p_lyrics.add_argument("--all-parts", action="store_true", help="扫描全库所有分 P（不经 FTS5 过滤，100% 召回）")
+    p_lyrics.add_argument("--workers", type=int, default=8, help="并行只读扫描进程数（默认 8）")
+    p_lyrics.set_defaults(func=cmd_correct_lyrics)
+
+    p_ulyr = sub.add_parser(
+        "update-lyrics",
+        help="更新/发现枝江成员原创曲官方歌词库（config/lyrics/zhijiang_original_songs.json）",
+    )
+    p_ulyr.add_argument("--refresh", action="store_true", help="全量重新抓取已有歌词")
+    p_ulyr.add_argument("--discover", action="store_true", help="列出 QQ 音乐上成员新发布但未收录的歌曲")
+    p_ulyr.add_argument("--add-qq", default=None, help="新增一首 QQ 音乐歌曲 mid 到歌词库")
+    p_ulyr.add_argument("--type", default="solo", choices=("solo", "duo", "group"), help="新歌类型")
+    p_ulyr.add_argument("--singers", default=None, help="演唱成员（逗号分隔）")
+    p_ulyr.add_argument("--title", default=None, help="指定歌名（更新时可逗号分隔）")
+    p_ulyr.set_defaults(func=cmd_update_lyrics)
 
     p_asr = sub.add_parser(
         "backfill-asr",

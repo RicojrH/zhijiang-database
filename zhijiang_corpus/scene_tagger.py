@@ -69,6 +69,14 @@ COLLAB_TITLE_KEYWORDS = (
     "合作直播",
 )
 
+_WATCHALONG_TITLE_RE = re.compile(
+    r"(?:一起看|初看|来看|影厅|放映室|看电影|看剧|看番|看二创|舞台鉴赏|歌曲世界杯|陪我看|拉片有约)",
+    re.IGNORECASE,
+)
+_SOLO_CHAT_TITLE_RE = re.compile(
+    r"(?:后日谈|幕后大揭秘|聊聊生日会|【(?:1D|2D|2\.5D|电台)】)",
+    re.IGNORECASE,
+)
 _TUJI_TAG_RE = re.compile(r"【[^】]*突击[^】]*】")
 _TUJI_MULTI_HINTS = (
     "双播",
@@ -258,15 +266,24 @@ def classify_video_scene(
 
     is_tuji_title = bool(_TUJI_TAG_RE.search(title))
     tuji_multi_hits = _match_keywords(f"{title} {part_title}", _TUJI_MULTI_HINTS)
+    is_watchalong_title = bool(_WATCHALONG_TITLE_RE.search(title))
+    is_solo_chat_title = bool(_SOLO_CHAT_TITLE_RE.search(title))
 
-    if is_tuji_title and not title_other_members and not tuji_multi_hits:
+    if is_watchalong_title and not title_other_members and not group_hits and not duo_hits and not collab_hits:
+        new_scene = "solo"
+        confidence = 0.90
+        reasons.append("标题为单人观影/放映/看演唱会/鉴赏，归为单播")
+    elif is_tuji_title and not title_other_members and not tuji_multi_hits:
         new_scene = "solo"
         confidence = 0.90
         reasons.append("标题含【突击】且未标注双人/多人联机，归为单播")
-    elif special_hits:
+    elif special_hits and not is_watchalong_title and "后日谈" not in title and "幕后" not in title and "聊聊生日会" not in title:
         new_scene = "special"
         confidence = 0.90
-    elif group_hits or len(detected_others) >= 2:
+    elif group_hits or (
+        len(detected_others) >= 2
+        and not (is_solo_chat_title and not title_other_members and total_cue_hits < 6)
+    ):
         new_scene = "group"
         if group_hits and len(detected_others) >= 2:
             confidence = 0.95
@@ -274,7 +291,15 @@ def classify_video_scene(
             confidence = 0.85
         else:
             confidence = 0.78
-    elif duo_hits or collab_hits or len(detected_others) == 1:
+    elif (
+        duo_hits
+        or collab_hits
+        or len(title_other_members) == 1
+        or (
+            len(detected_others) == 1
+            and not (is_solo_chat_title and total_cue_hits < 4)
+        )
+    ):
         if duo_hits or collab_hits or (len(title_other_members) == 1) or (
             len(active_sub_members) == 1
             and (

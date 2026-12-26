@@ -40,7 +40,7 @@ _DOMAIN_HOTWORDS: Tuple[str, ...] = tuple(
             "向晚", "向晚大魔王", "Ava", "顶碗人", "小晚", "晚晚", "晚宝", "晚比", "晚总", "晚指导", "王向晚", "晚言晚语",
             "心宜", "心宜不是心仪", "心宜 Fiona", "Fiona", "心旷神宜", "心球仪", "宜宝", "小宜", "宜总", "宜姐", "球宝", "小心思", "小海豹", "今日宜心动", "沦陷讯号",
             "思诺", "思诺snow", "Gladys", "小海诺", "小海螺", "小螺", "诺宝", "小诺", "诺姐", "让风传递我的思念", "让海听见我的声音", "大狮子", "八老师", "爱七日",
-            "枝江娱乐", "闪耀舞台", "枝江大学", "枝江学院", "枝江大楼", "枝江醋鱼", "枝江醋驼", "枝江", "a-soul", "asoul", "一个魂", "珈乐", "皇珈骑士", "王力口乐",
+            "枝江娱乐", "闪耀舞台", "枝江大学", "枝江学院", "枝江大楼", "枝江醋鱼", "枝江醋驼", "枝江", "a-soul", "asoul", "aulos", "一个魂", "珈乐", "皇珈骑士", "王力口乐",
             "驼驼", "驼姐", "驼子", "姐姐驼", "企鹅驼", "领导驼", "妈妈驼", "导演驼", "剪辑驼", "A驼", "B驼", "驼老师", "阿草",
             "乃贝", "喜拉乃", "嘉晚饭", "糖瓷碗", "果丹皮", "憨次方", "晚贝乐然琳",
             "小作文", "切片man", "同接", "歌回", "单播", "双播", "电台回", "杂谈回", "B限", "企业势", "个人势", "箱推", "弹幕姬", "难绷", "绷不住", "嗑CP", "颜文字", "社牛", "现充", "地狱笑话", "管人痴",
@@ -123,6 +123,7 @@ _DEDUP_HOMOPHONE_MAP: Tuple[Tuple[str, str], ...] = tuple(
             ("贝拉克拉", "贝拉kira"), ("贝拉kila", "贝拉kira"), ("贝拉killa", "贝拉kira"), ("贝拉quila", "贝拉kira"),
             ("贝拉k拉", "贝拉kira"), ("贝拉k啦", "贝拉kira"), ("贝拉t啦", "贝拉kira"), ("贝拉提拉", "贝拉kira"), ("贝拉基拉", "贝拉kira"),
             ("a索", "asoul"), ("asou", "asoul"), ("a色", "asoul"), ("aso", "asoul"), ("a兽", "asoul"), ("a首", "asoul"),
+            ("奥洛斯", "aulos"), ("奥勒斯", "aulos"), ("阿罗斯", "aulos"), ("奥罗斯", "aulos"), ("阿洛斯", "aulos"), ("阿勒斯", "aulos"),
             ("明朝", "鸣潮"), ("明潮", "鸣潮"), ("名潮", "鸣潮"), ("艾米斯", "爱弥斯"), ("千笑", "千咲"), ("千孝", "千咲"), ("守暗人", "守岸人"), ("维丽奈", "维里奈"), ("战霜", "战双"), ("帕米什", "帕弥什"),
         ),
         key=lambda kv: len(kv[0]),
@@ -397,9 +398,17 @@ def fuse_qwen3_and_official_subtitles(
             stats.official_foreign_music_dropped += len(cl)
             continue
 
-        is_valid_zh_music = (cjk >= 6 and cjk_ratio >= 0.72) or (
-            len(cl) >= 2 and cjk >= 10 and cjk_ratio >= 0.65
+        # 按词等价权重折算英文拉丁字母（1 个英文词 ≈ 3.6 字母 ≈ 1 个中文词单元），
+        # 避免《困就不起来》等中英混唱原创曲因英文副歌字母数偏高被误判为纯英文 BGM 而整首丢弃
+        lat = info["lat"]
+        eff_total = cjk + lat * 0.28
+        eff_cjk_ratio = (cjk / eff_total) if eff_total > 0 else 0.0
+        is_valid_zh_music = (
+            (cjk >= 6 and eff_cjk_ratio >= 0.72)
+            or (len(cl) >= 2 and cjk >= 10 and eff_cjk_ratio >= 0.65)
+            or (len(cl) >= 4 and cjk >= 35 and eff_cjk_ratio >= 0.55)
         )
+        is_bilingual_zh_song = bool(is_valid_zh_music and len(cl) >= 4 and cjk >= 35)
         # 仅当官方演唱歌词覆盖明显优于 Qwen3 时才由官方接管该演唱区，避免歌回里 Qwen3 识别更全反被降级
         override_q = (
             is_valid_zh_music
@@ -419,6 +428,11 @@ def fuse_qwen3_and_official_subtitles(
                 if pos + 1 < len(cl):
                     gaps_neighbor.append(max(0.0, float(o_list[cl[pos + 1]]["start_sec"]) - oe_i))
                 min_gap = min(gaps_neighbor) if gaps_neighbor else float("inf")
+
+                # 中英混唱中文曲（如《困就不起来》）内部合法的英文副歌句予以保留
+                if is_bilingual_zh_song and lc == 0 and ll >= 4 and min_gap <= 6.0:
+                    valid_music_idx.add(i)
+                    continue
 
                 # 拦截间奏边缘孤立的 1~2 字幻觉行（如贝斯 Solo 中的 `♪ 声东 ♪`）及孤立单字残片（如 `♪ 为 ♪`）
                 if lc <= 1 and (ll > 0 or min_gap > 0.5):
@@ -660,6 +674,8 @@ def fuse_qwen3_and_official_subtitles(
         if is_noise_line(text):
             continue
         s_sec, e_sec = normalize_timestamp(item.get("start_sec", 0.0), item.get("end_sec", 0.0))
+        if e_sec <= s_sec:
+            e_sec = round(s_sec + max(0.3, min(2.0, len(text) * 0.2)), 2)
         key = (s_sec, e_sec, text)
         if key in seen:
             continue

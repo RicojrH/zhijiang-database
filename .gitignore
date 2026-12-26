@@ -14,9 +14,5 @@ data/*.json
 data/.session_secret
 data/cache/
 data/tmp_asr/
-promo_video/node_modules/
-promo_video/out/
-promo_video/qa/
-promo_video/audio/
-promo_video/.showreel-editor/
+workbench/
 !data/.gitkeep

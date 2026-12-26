@@ -4,4 +4,5 @@ uvicorn>=0.32.0
 python-dotenv>=1.0.1
 qrcode>=8.0
 zhconv>=1.4.3
+pypinyin>=0.53.0
 pytest>=8.3.0

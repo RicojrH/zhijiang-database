@@ -35,6 +35,7 @@
 ### 3. 高性能中文全文检索
 - 采用 **SQLite WAL + FTS5 外部内容索引 + 中英混排字符级分词**，568 万+ 条精修语料实测查询响应 **100~190 ms**，首页统计基于 `videos` 元数据表耗时 **< 5 ms**。
 - 内置 [config/correction_rules.json](config/correction_rules.json) 分级专有名词纠错规则（支持历史时间界限条件规则与复合词保护）及同音/别称模糊扩展词表（如搜 `小海诺` 自动兼容 `小海螺/小螺`，搜 `心宜` 兼容未替换的 `心仪`），全局繁转简（`zhconv`）。
+- 内置 [config/lyrics/zhijiang_original_songs.json](config/lyrics/zhijiang_original_songs.json) 枝江成员（嘉然、贝拉、乃琳、向晚、心宜、思诺、珈乐）37 首原创团曲/双人曲/个人单曲官方歌词库，通过**演唱簇验证 + 模糊拼音对齐**在入库时实时纠错，彻底防止歌词误识且绝不误伤日常口播。
 - 内置轻量规则场景初筛（含 `【突击】` 单播优先策略与人工锁定防覆盖保护）。
 
 ### 4. 多源字幕采集、Qwen3-ASR v2 互补融合与 WSL2 vLLM 极速推理
@@ -80,6 +81,7 @@
 ├── config/
 │   ├── up_list.json                  # 6 位成员 UID、应援色、粉丝名与「直播回放」合集 ID
 │   ├── correction_rules.json         # 分级专有名词纠错规则（含时间条件）与同音模糊词表
+│   ├── lyrics/zhijiang_original_songs.json # 枝江 37 首原创团曲/双人曲/单曲官方歌词库
 │   ├── announcements.json            # 站点公告与更新动态（实时生效，无需重启服务）
 │   └── feedback.json                 # 两站共用反馈开关与 B 站 UID（实时生效）
 ├── zhijiang_corpus/                  # 核心引擎层
@@ -88,6 +90,7 @@
 │   ├── ingest.py                     # 合集/指定 BV 增量抓取、官方字幕复检覆盖 ASR 与本地导入
 │   ├── archive_sync.py               # 飞书早期录播与二创计画 10 合集去重补录、多 P 净化与标签校准
 │   ├── cleaner.py / normalizer.py    # 字幕清洗、繁转简与专有名词纠错
+│   ├── lyrics_library.py / lyric_corrector.py # 枝江原创曲官方歌词库管理与演唱簇拼音对齐纠错引擎
 │   ├── tokenizer.py / search.py      # 中英混排字符级分词、全文/声纹复合检索与 ASR 来源分类
 │   ├── asr_backfill.py               # 多引擎本地 GPU ASR（Qwen3-ASR v2 / WSL2 vLLM / ForcedAligner / Whisper）
 │   ├── subtitle_fusion.py            # Qwen3-ASR v2 + B 站官方字幕互补融合、演唱保留、BGM 乱码过滤与声纹继承
@@ -147,8 +150,10 @@ python run.py ingest-up all --limit 5
 python run.py ingest-bvid BV1xx411c7mD --preview
 python run.py ingest-bvid BV1xx411c7mD
 
-# 4. 专有名词纠错 + 场景初筛 + FTS5 索引优化
+# 4. 专有名词纠错 + 原创曲歌词对齐纠错 + 场景初筛 + FTS5 索引优化
 python run.py normalize-corpus
+python run.py correct-lyrics --all-parts --workers 8
+python run.py update-lyrics --discover        # 发现 QQ 音乐成员新发布但未收录的原创新歌
 python run.py tag-scenes --only-unknown
 python run.py optimize-db
 

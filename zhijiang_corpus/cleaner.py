@@ -76,12 +76,20 @@ def clean_subtitle_text(
     return text
 
 
+_WAITING_BGM_GIBBERISH_RE = re.compile(
+    r"(?:瓦吉尼亚|天马比奇|西撒那里|not\s+only\s+all)",
+    re.IGNORECASE,
+)
+
+
 def is_noise_line(text: str, drop_music_tags: bool = True) -> bool:
     if not text:
         return True
     if _NOISE_ONLY_RE.match(text):
         return True
     if drop_music_tags and _PURE_TAG_RE.match(text):
+        return True
+    if _WAITING_BGM_GIBBERISH_RE.search(text):
         return True
     return False
 

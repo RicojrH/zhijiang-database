@@ -744,8 +744,19 @@ class CorpusDB:
         subtitles: Sequence[SubtitleRow],
         *,
         replace_existing: bool = False,
+        apply_lyric_corrections: bool = True,
     ) -> Tuple[int, int]:
         """事务性写入视频分 P 元数据与字幕列表，返回 (新增条数, 忽略重复条数)."""
+        effective_subtitles: Sequence[SubtitleRow] = subtitles
+        if apply_lyric_corrections and len(subtitles) >= 2:
+            try:
+                from .lyric_corrector import correct_subtitle_rows
+
+                effective_subtitles, _lyric_edits = correct_subtitle_rows(subtitles)
+            except Exception:
+                # 歌词库缺失或异常时绝不阻断正常字幕入库
+                effective_subtitles = subtitles
+
         with self.session() as conn:
             existing = conn.execute(
                 "SELECT scene_type, is_visible FROM videos WHERE bvid = ? AND page = ?",
@@ -794,7 +805,7 @@ class CorpusDB:
                     effective_visible,
                     s.source,
                 )
-                for s in subtitles
+                for s in effective_subtitles
             ]
 
             conn.executemany(
@@ -845,30 +856,53 @@ class CorpusDB:
         reason: str = "",
         lock: bool = False,
     ) -> int:
-        """更新指定视频（或分 P）的 scene_type，并同步到 subtitles 表."""
+        """更新指定视频（或分 P）的 scene_type，并同步到 subtitles 表.
+
+        若场次类型在单人(solo)与多人(duo/group/special)或双人/团播之间发生变更，
+        自动清空该分 P 的 voiceprint_status 与过期的 extra_meta.voiceprint_candidates，
+        防止旧的多成员声纹标签残留在新场景上。
+        """
         if scene_type not in VALID_SCENE_TYPES:
             raise ValueError(
                 f"无效 scene_type={scene_type!r}，可选值：{VALID_SCENE_TYPES}"
             )
         with self.session() as conn:
             if page is None:
-                cur = conn.execute(
-                    """
-                    UPDATE videos
-                       SET scene_type = ?,
-                           scene_confidence = ?,
-                           scene_reason = ?,
-                           scene_locked = CASE WHEN ? = 1 THEN 1 ELSE scene_locked END,
-                           updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-                     WHERE bvid = ?
-                    """,
-                    (scene_type, confidence, reason, 1 if lock else 0, bvid),
-                )
-                conn.execute(
-                    "UPDATE subtitles SET scene_type = ? WHERE bvid = ?",
-                    (scene_type, bvid),
-                )
+                prev_rows = conn.execute(
+                    "SELECT page, scene_type, voiceprint_status, extra_meta FROM videos WHERE bvid = ?",
+                    (bvid,),
+                ).fetchall()
             else:
+                prev_rows = conn.execute(
+                    "SELECT page, scene_type, voiceprint_status, extra_meta FROM videos WHERE bvid = ? AND page = ?",
+                    (bvid, page),
+                ).fetchall()
+
+            updated = 0
+            for prev in prev_rows:
+                pg = int(prev["page"])
+                old_sc = str(prev["scene_type"] or "unknown")
+                old_vp = str(prev["voiceprint_status"] or "")
+                vp_pool_changed = (
+                    old_sc != "unknown"
+                    and old_sc != scene_type
+                    and (
+                        old_sc == "solo"
+                        or scene_type == "solo"
+                        or (old_sc == "duo") != (scene_type == "duo")
+                    )
+                )
+                new_vp = "" if vp_pool_changed else old_vp
+                new_meta_str = str(prev["extra_meta"] or "{}")
+                if vp_pool_changed:
+                    try:
+                        meta_obj = json.loads(new_meta_str) if new_meta_str else {}
+                    except Exception:
+                        meta_obj = {}
+                    if isinstance(meta_obj, dict) and "voiceprint_candidates" in meta_obj:
+                        meta_obj.pop("voiceprint_candidates", None)
+                        new_meta_str = json.dumps(meta_obj, ensure_ascii=False)
+
                 cur = conn.execute(
                     """
                     UPDATE videos
@@ -876,16 +910,28 @@ class CorpusDB:
                            scene_confidence = ?,
                            scene_reason = ?,
                            scene_locked = CASE WHEN ? = 1 THEN 1 ELSE scene_locked END,
+                           voiceprint_status = ?,
+                           extra_meta = ?,
                            updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                      WHERE bvid = ? AND page = ?
                     """,
-                    (scene_type, confidence, reason, 1 if lock else 0, bvid, page),
+                    (
+                        scene_type,
+                        confidence,
+                        reason,
+                        1 if lock else 0,
+                        new_vp,
+                        new_meta_str,
+                        bvid,
+                        pg,
+                    ),
                 )
                 conn.execute(
                     "UPDATE subtitles SET scene_type = ? WHERE bvid = ? AND page = ?",
-                    (scene_type, bvid, page),
+                    (scene_type, bvid, pg),
                 )
-            return cur.rowcount
+                updated += max(0, int(cur.rowcount or 0))
+            return updated
 
     def update_visibility(
         self, bvid: str, page: Optional[int], is_visible: int

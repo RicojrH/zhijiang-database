@@ -195,6 +195,23 @@ def extract_extra_meta_candidates(extra_meta: Any) -> List[str]:
     return parse_voiceprint_candidates(meta.get("voiceprint_candidates"), strict=False)
 
 
+_ASOUL_GROUP_MEMBERS = ("嘉然", "贝拉", "乃琳", "向晚")
+_XS_GROUP_MEMBERS = ("心宜", "思诺")
+_CROSS_GROUP_TITLE_RE = re.compile(
+    r"(?:枝江综艺|全员|大联欢|枝江春节|枝江跨年|枝江！我们来啦|音乐茶话会|老板，我要去上班|偶像运动会)",
+    re.IGNORECASE,
+)
+_DUO_CP_TITLE_HINTS: Tuple[Tuple[Tuple[str, ...], Tuple[str, str]], ...] = (
+    (("琳嘉", "嘉琳", "乃嘉", "嘉乃", "然琳", "琳然"), ("嘉然", "乃琳")),
+    (("嘉贝", "贝嘉", "然贝", "贝然", "拉然", "然拉"), ("嘉然", "贝拉")),
+    (("乃贝", "贝乃", "拉琳", "琳拉"), ("贝拉", "乃琳")),
+    (("嘉晚", "晚嘉", "嘉晚饭"), ("嘉然", "向晚")),
+    (("晚贝", "贝晚"), ("向晚", "贝拉")),
+    (("晚琳", "琳晚", "晚乃"), ("向晚", "乃琳")),
+    (("小心思", "心诺", "宜诺", "诺宜"), ("心宜", "思诺")),
+)
+
+
 def active_candidates_for_video(
     *,
     up_name: str,
@@ -204,7 +221,7 @@ def active_candidates_for_video(
     candidates: Optional[Sequence[str]] = None,
     extra_meta: Any = None,
 ) -> List[str]:
-    """根据显式候选名单、场次类型、发布日期与标题先验确定本场合法候选发言人集合."""
+    """根据显式候选名单、场次类型、发布日期、团别边界与标题先验确定本场合法候选发言人集合."""
     explicit = parse_voiceprint_candidates(candidates, strict=False)
     if explicit:
         return explicit
@@ -219,26 +236,55 @@ def active_candidates_for_video(
     d = (pub_date or "")[:10]
     t = title or ""
     t_lower = t.lower()
+    mentioned_in_title = [
+        m
+        for m in VOICEPRINT_MEMBERS
+        if any(alias in t_lower for alias in _MEMBER_TITLE_ALIASES.get(m, (m,)))
+    ]
+    mentioned_others = [m for m in mentioned_in_title if m != up_name]
+    is_cross_group = bool(_CROSS_GROUP_TITLE_RE.search(t))
+
+    # 1) 双播场次：优先通过标题点名或常见 CP 简称精准缩窄至 2 人
+    if scene_type == "duo" and up_name in VOICEPRINT_MEMBERS:
+        if len(mentioned_others) == 1:
+            return [up_name, mentioned_others[0]]
+        for hints, pair in _DUO_CP_TITLE_HINTS:
+            if up_name in pair and any(h in t for h in hints):
+                return [up_name, pair[1] if pair[0] == up_name else pair[0]]
+        if up_name in _XS_GROUP_MEMBERS and not mentioned_others:
+            return ["心宜", "思诺"]
+
+    # 2) 心宜 / 思诺场次：默认严格限定在 ["心宜", "思诺"] 内，
+    #    仅当标题明确提及 A-SOUL 成员或枝江全员综艺时才开放 A-SOUL 候选，根除跨团声纹串台！
+    if up_name in _XS_GROUP_MEMBERS:
+        has_asoul_in_title = any(m in _ASOUL_GROUP_MEMBERS for m in mentioned_in_title)
+        if not is_cross_group and not has_asoul_in_title:
+            return ["心宜", "思诺"]
+
+    # 3) A-SOUL 成员场次：默认严格限定在 A-SOUL 成员内，
+    #    仅当标题明确提及心宜/思诺/小心思或枝江全员综艺时才加入心宜/思诺，根除 3 人团播误标心宜/思诺！
+    if up_name in (*_ASOUL_GROUP_MEMBERS, "A-SOUL"):
+        asoul_cands = ["嘉然", "贝拉", "乃琳"]
+        if (not d or d <= "2024-04-30") or "向晚" in mentioned_in_title:
+            asoul_cands.append("向晚")
+        has_xs_in_title = (
+            any(m in _XS_GROUP_MEMBERS for m in mentioned_in_title)
+            or "小心思" in t
+        )
+        if d >= "2023-10-10" and (is_cross_group or has_xs_in_title):
+            asoul_cands.extend(["心宜", "思诺"])
+        if up_name in VOICEPRINT_MEMBERS and up_name not in asoul_cands:
+            asoul_cands.append(up_name)
+        return asoul_cands
+
     if not d:
         cands = list(VOICEPRINT_MEMBERS)
     else:
         cands = ["嘉然", "贝拉", "乃琳"]
-        if d <= "2024-04-30" or "向晚" in t or "晚晚" in t:
+        if d <= "2024-04-30" or "向晚" in mentioned_in_title:
             cands.append("向晚")
         if d >= "2023-10-10":
             cands.extend(["心宜", "思诺"])
-
-    if scene_type == "duo" and up_name in VOICEPRINT_MEMBERS:
-        mentioned_others = [
-            m
-            for m in VOICEPRINT_MEMBERS
-            if m != up_name and any(alias in t_lower for alias in _MEMBER_TITLE_ALIASES.get(m, (m,)))
-        ]
-        if len(mentioned_others) == 1:
-            return [up_name, mentioned_others[0]]
-        # 小心思双人专属标题/场次缩窄到 2 选 1，准确率接近 98%+
-        if up_name in ("心宜", "思诺") and not mentioned_others:
-            return ["心宜", "思诺"]
 
     if up_name in VOICEPRINT_MEMBERS and up_name not in cands:
         cands.append(up_name)
@@ -935,22 +981,35 @@ class VoiceprintEngine:
         *,
         need_wesp: bool,
     ) -> None:
-        norms_c = np.linalg.norm(raw_c, axis=-1, keepdims=True)
-        vcs = raw_c / np.maximum(norms_c, 1e-8)
+        raw_c32 = np.asarray(raw_c, dtype=np.float32)
+        norms_c = np.linalg.norm(raw_c32, axis=-1, keepdims=True)
+        safe_norms_c = np.where(np.isfinite(norms_c) & (norms_c > 1e-8), norms_c, 1.0)
+        vcs = np.where(np.isfinite(raw_c32), raw_c32 / safe_norms_c, 0.0)
         if not need_wesp or raw_w is None:
             for local_i, orig_idx in enumerate(orig_indices):
-                if float(norms_c[local_i, 0]) <= 1e-8:
+                nc = float(norms_c[local_i, 0])
+                if not np.isfinite(nc) or nc <= 1e-8 or not np.all(np.isfinite(vcs[local_i])):
                     continue
                 out[orig_idx] = (vcs[local_i], None)
             return
 
-        norms_w = np.linalg.norm(raw_w, axis=-1, keepdims=True)
-        vws = raw_w / np.maximum(norms_w, 1e-8)
+        raw_w32 = np.asarray(raw_w, dtype=np.float32)
+        norms_w = np.linalg.norm(raw_w32, axis=-1, keepdims=True)
+        safe_norms_w = np.where(np.isfinite(norms_w) & (norms_w > 1e-8), norms_w, 1.0)
+        vws = np.where(np.isfinite(raw_w32), raw_w32 / safe_norms_w, 0.0)
         vjs = _l2_norm(
             np.concatenate([self.w_camp * vcs, self.w_wesp * vws], axis=-1).astype(np.float32)
         )
         for local_i, orig_idx in enumerate(orig_indices):
-            if float(norms_c[local_i, 0]) <= 1e-8 or float(norms_w[local_i, 0]) <= 1e-8:
+            nc = float(norms_c[local_i, 0])
+            nw = float(norms_w[local_i, 0])
+            if (
+                not np.isfinite(nc)
+                or nc <= 1e-8
+                or not np.isfinite(nw)
+                or nw <= 1e-8
+                or not np.all(np.isfinite(vjs[local_i]))
+            ):
                 continue
             out[orig_idx] = (vcs[local_i], vjs[local_i])
 
@@ -1435,63 +1494,107 @@ class VoiceprintEngine:
             batch_int16_fetcher=batch_int16_fetcher,
         )
 
-        raw_results: List[Tuple[int, float, float, str, float]] = [
-            (sid, s0, e0, "", 0.0) for sid, s0, e0, _ in subtitles
-        ]
-        fallback_line_indices: List[int] = []
-        fallback_spans: List[Tuple[int, int]] = []
+        def _score_phase1(
+            use_cands: Sequence[str],
+        ) -> Tuple[List[Tuple[int, float, float, str, float]], List[int], List[Tuple[int, int]]]:
+            res_list: List[Tuple[int, float, float, str, float]] = [
+                (sid, s0, e0, "", 0.0) for sid, s0, e0, _ in subtitles
+            ]
+            fb_indices: List[int] = []
+            fb_spans: List[Tuple[int, int]] = []
 
-        for line_idx, ((sid, s0, e0, _), (mode, ref)) in enumerate(zip(subtitles, line_plans)):
-            if mode == "single":
-                pair = phase1_pairs[ref]
-                if pair is None:
+            for line_idx, ((sid, s0, e0, _), (mode, ref)) in enumerate(zip(subtitles, line_plans)):
+                if mode == "single":
+                    pair = phase1_pairs[ref]
+                    if pair is None:
+                        continue
+                    lbl, _, _, cs, pr = self.score_window(pair[0], pair[1], use_cands)
+                    conf = round(
+                        min(0.99, max(0.0, 0.5 * cs + 0.5 * pr))
+                        if lbl != NON_MEMBER_LABEL
+                        else max(0.0, 1.0 - cs),
+                        3,
+                    )
+                    res_list[line_idx] = (sid, s0, e0, lbl, conf)
                     continue
-                lbl, _, _, cs, pr = self.score_window(pair[0], pair[1], cands)
-                conf = round(
-                    min(0.99, max(0.0, 0.5 * cs + 0.5 * pr))
-                    if lbl != NON_MEMBER_LABEL
-                    else max(0.0, 1.0 - cs),
-                    3,
-                )
-                raw_results[line_idx] = (sid, s0, e0, lbl, conf)
-                continue
 
-            ord_sp: List[str] = []
-            votes: Counter[str] = Counter()
-            best_conf: Dict[str, float] = {}
-            for seg_idx in ref:
-                pair = phase1_pairs[seg_idx]
-                if pair is None:
-                    continue
-                lbl, sps, is_ov, cs, pr = self.score_window(pair[0], pair[1], cands)
-                if lbl == NON_MEMBER_LABEL or not sps:
-                    continue
-                if is_ov:
-                    for sp in sps:
+                ord_sp: List[str] = []
+                votes: Counter[str] = Counter()
+                best_conf: Dict[str, float] = {}
+                for seg_idx in ref:
+                    pair = phase1_pairs[seg_idx]
+                    if pair is None:
+                        continue
+                    lbl, sps, is_ov, cs, pr = self.score_window(pair[0], pair[1], use_cands)
+                    if lbl == NON_MEMBER_LABEL or not sps:
+                        continue
+                    if is_ov:
+                        for sp in sps:
+                            votes[sp] += 1
+                            best_conf[sp] = max(best_conf.get(sp, 0.0), 0.5 * cs + 0.5 * pr)
+                            if sp not in ord_sp:
+                                ord_sp.append(sp)
+                    elif pr >= 0.72 and cs >= 0.42:
+                        sp = sps[0]
                         votes[sp] += 1
                         best_conf[sp] = max(best_conf.get(sp, 0.0), 0.5 * cs + 0.5 * pr)
                         if sp not in ord_sp:
                             ord_sp.append(sp)
-                elif pr >= 0.72 and cs >= 0.42:
-                    sp = sps[0]
-                    votes[sp] += 1
-                    best_conf[sp] = max(best_conf.get(sp, 0.0), 0.5 * cs + 0.5 * pr)
-                    if sp not in ord_sp:
-                        ord_sp.append(sp)
 
-            uniq = [s for s in ord_sp if votes[s] >= 1]
-            if not uniq:
-                fallback_line_indices.append(line_idx)
-                # 回退整句统一对齐到 5 档粗桶（80/120/180/260/360 帧），避免 EXHAUSTIVE cuDNN 为偶发长句反复搜参
-                fallback_spans.append(_bounds(s0, e0, bucket_override=_SOLO_BUCKET_SAMPLES))
-            elif len(uniq) == 1:
-                sp = uniq[0]
-                raw_results[line_idx] = (sid, s0, e0, sp, round(min(0.99, best_conf[sp]), 3))
-            else:
-                top2 = sorted(uniq, key=lambda s: votes[s], reverse=True)[:2]
-                top2_ord = [s for s in ord_sp if s in top2]
-                conf = round(min(0.99, max(best_conf[s] for s in top2_ord)), 3)
-                raw_results[line_idx] = (sid, s0, e0, "+".join(top2_ord), conf)
+                uniq = [s for s in ord_sp if votes[s] >= 1]
+                if not uniq:
+                    fb_indices.append(line_idx)
+                    # 回退整句统一对齐到 5 档粗桶（80/120/180/260/360 帧），避免 EXHAUSTIVE cuDNN 为偶发长句反复搜参
+                    fb_spans.append(_bounds(s0, e0, bucket_override=_SOLO_BUCKET_SAMPLES))
+                elif len(uniq) == 1:
+                    sp = uniq[0]
+                    res_list[line_idx] = (sid, s0, e0, sp, round(min(0.99, best_conf[sp]), 3))
+                else:
+                    top2 = sorted(uniq, key=lambda s: votes[s], reverse=True)[:2]
+                    top2_ord = [s for s in ord_sp if s in top2]
+                    conf = round(min(0.99, max(best_conf[s] for s in top2_ord)), 3)
+                    res_list[line_idx] = (sid, s0, e0, "+".join(top2_ord), conf)
+            return res_list, fb_indices, fb_spans
+
+        raw_results, fallback_line_indices, fallback_spans = _score_phase1(cands)
+
+        # 双播自动裁剪未出场成员：若 scene_type=='duo' 且未手工锁定候选，
+        # 复用已提取的 Phase 1 声纹向量（零额外 GPU 开销）：
+        #   a) 若仅主播一人占 >= 92%（其余候选合计 < 8%），说明实际为误标单播，自动缩窄为 [up_name]；
+        #   b) 若初筛含 >=3 人且主播+第一搭档占 >= 80% 且第一搭档 >= 2.5 倍第 3 人，裁掉未到场第 3 人。
+        if (
+            scene_type == "duo"
+            and len(cands) >= 2
+            and up_name in cands
+            and not candidates
+            and not extract_extra_meta_candidates(extra_meta)
+        ):
+            solo_counts: Counter[str] = Counter()
+            for _, _, _, lbl, _ in raw_results:
+                if lbl in cands:
+                    solo_counts[lbl] += 1
+            total_member_lines = sum(solo_counts.values())
+            others_ranked = sorted(
+                [(m, solo_counts[m]) for m in cands if m != up_name],
+                key=lambda kv: kv[1],
+                reverse=True,
+            )
+            if total_member_lines >= 100 and others_ranked:
+                top_partner, top_cnt = others_ranked[0]
+                second_cnt = others_ranked[1][1] if len(others_ranked) > 1 else 0
+                others_sum = sum(cnt for _, cnt in others_ranked)
+                if solo_counts[up_name] >= 250 and (others_sum / float(total_member_lines)) < 0.08:
+                    cands = [up_name]
+                    raw_results, fallback_line_indices, fallback_spans = _score_phase1(cands)
+                elif (
+                    len(cands) > 2
+                    and solo_counts[up_name] >= 40
+                    and top_cnt >= 60
+                    and (solo_counts[up_name] + top_cnt) / float(total_member_lines) >= 0.80
+                    and (second_cnt == 0 or top_cnt >= 2.5 * second_cnt)
+                ):
+                    cands = [up_name, top_partner]
+                    raw_results, fallback_line_indices, fallback_spans = _score_phase1(cands)
 
         # Phase 2: 仅对滑窗未达成高置信投票的少量长句，整句流式批量回退识别一次
         if fallback_spans:
