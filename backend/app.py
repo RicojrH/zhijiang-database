@@ -180,6 +180,8 @@ def create_app(
             "styles.css",
             "tour.css",
             "app.js",
+            "qrcode-lite.js",
+            "share-card.js",
             "tour.js",
             "config.js",
             "favicon.svg",
