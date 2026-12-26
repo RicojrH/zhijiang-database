@@ -5261,16 +5261,16 @@ body.modal-open {
     width: auto;
     max-width: none;
   }
-  /* 手机端操作栏：主按钮打开 B 站置顶，次要操作三等分排在下方 */
+  /* 手机端操作栏：主按钮打开 B 站置顶，次要操作四等分排在下方（本场模式三等分） */
   .hit-actions {
     order: 6;
     margin-top: 10px;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 7px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
   }
   .hit-actions.in-session {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .act-link {
     min-width: 0;
@@ -5549,5 +5549,163 @@ body.modal-open {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+
+/* ─── 台词分享卡片弹窗 ─────────────────────────────────────── */
+.share-card-modal {
+  max-width: 580px;
+  width: min(580px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.share-card-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.share-theme-pills {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--control-bg);
+  border: 1px solid var(--border);
+}
+
+.share-theme-pill {
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+}
+
+.share-theme-pill:hover {
+  color: var(--ink);
+}
+
+.share-theme-pill.is-active {
+  background: var(--surface);
+  color: var(--accent-ink);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.1);
+}
+
+.share-card-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.share-opt-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.share-opt-check input {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.share-card-stage {
+  border-radius: 14px;
+  background: var(--control-bg);
+  border: 1px solid var(--border);
+  padding: 12px;
+  max-height: min(56vh, 480px);
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.share-card-preview-img {
+  display: block;
+  width: 100%;
+  max-width: 460px;
+  height: auto;
+  border-radius: 12px;
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.12);
+}
+
+.share-card-status {
+  min-height: 18px;
+  font-size: 12px;
+  color: var(--ink-muted);
+  text-align: center;
+}
+
+.share-card-status.is-ok {
+  color: #16a34a;
+}
+
+.share-card-status.is-warn {
+  color: #d97706;
+}
+
+.share-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.share-card-tip {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.share-card-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.share-card-copy-btn {
+  padding: 7px 14px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+
+@media (max-width: 720px) {
+  .share-card-modal {
+    width: 100%;
+    max-width: none;
+  }
+  .share-card-stage {
+    max-height: 46vh;
+    padding: 8px;
+  }
+  .share-card-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .share-card-tip {
+    text-align: center;
+  }
+  .share-card-btns {
+    margin-left: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
   }
 }

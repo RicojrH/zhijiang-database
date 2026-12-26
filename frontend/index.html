@@ -48,7 +48,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261226footer1" />
+  <link rel="stylesheet" href="./styles.css?v=20261227share1" />
   <link rel="stylesheet" href="./tour.css?v=20261225tour3" />
 </head>
 <body>
@@ -905,6 +905,44 @@
     </div>
   </div>
 
+  <!-- 分享卡片预览弹窗 -->
+  <div class="modal-backdrop hidden" id="shareCardModal" role="dialog" aria-modal="true" aria-labelledby="shareCardModalTitle" data-nosnippet>
+    <div class="modal-card share-card-modal">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-head">
+        <h3 id="shareCardModalTitle">生成台词分享卡片</h3>
+        <button type="button" class="nav-btn" id="closeShareCardBtn">关闭</button>
+      </div>
+      <div class="share-card-controls">
+        <div class="share-theme-pills" role="group" aria-label="卡片风格">
+          <button type="button" class="share-theme-pill is-active" data-share-theme="light">晨光白</button>
+          <button type="button" class="share-theme-pill" data-share-theme="dark">剧场黑</button>
+          <button type="button" class="share-theme-pill" data-share-theme="member">应援色</button>
+        </div>
+        <div class="share-theme-pills" role="group" aria-label="台词字体">
+          <button type="button" class="share-theme-pill is-active" data-share-font="serif">宋体</button>
+          <button type="button" class="share-theme-pill" data-share-font="sans">黑体</button>
+        </div>
+        <div class="share-card-toggles">
+          <label class="share-opt-check"><input type="checkbox" id="shareOptContext" /><span>附带上下文</span></label>
+          <label class="share-opt-check"><input type="checkbox" id="shareOptHighlight" checked /><span>高亮搜索词</span></label>
+          <label class="share-opt-check"><input type="checkbox" id="shareOptQr" checked /><span>扫码引流码</span></label>
+        </div>
+      </div>
+      <div class="share-card-stage">
+        <img id="shareCardPreviewImg" class="share-card-preview-img" alt="枝江台词分享卡片预览" />
+      </div>
+      <div class="share-card-status" id="shareCardStatus" aria-live="polite"></div>
+      <div class="share-card-footer">
+        <span class="share-card-tip">手机端可直接长按上方图片保存或转发</span>
+        <div class="share-card-btns">
+          <button type="button" class="nav-btn" id="shareCardDownloadBtn">保存 PNG</button>
+          <button type="button" class="btn-primary share-card-copy-btn" id="shareCardCopyImgBtn">一键复制图片</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 作者与开源项目弹窗 -->
   <div class="modal-backdrop hidden" id="aboutModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" data-nosnippet>
     <div class="modal-card">
@@ -955,7 +993,9 @@
   </button>
 
   <script src="./config.js?v=20261217feedback9"></script>
-  <script src="./app.js?v=20261226reports1"></script>
+  <script src="./qrcode-lite.js?v=20261227share1"></script>
+  <script src="./share-card.js?v=20261227share5"></script>
+  <script src="./app.js?v=20261227share1"></script>
   <script src="./tour.js?v=20261225tour3"></script>
 </body>
 </html>

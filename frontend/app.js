@@ -1019,7 +1019,7 @@
   };
 
   function syncModalBodyLock() {
-    const anyModalOpen = ["aboutModal", "qaModal", "changelogModal"].some((id) => {
+    const anyModalOpen = ["aboutModal", "qaModal", "changelogModal", "shareCardModal"].some((id) => {
       const el = $(id);
       return el && !el.classList.contains("hidden") && !el.classList.contains("is-closing");
     });
@@ -1985,6 +1985,9 @@
                 <button type="button" class="act-link copy-btn" data-copy="${esc(links.copyUrl)}">
                   <span class="label-desktop">复制链接</span><span class="label-mobile">复制</span>
                 </button>
+                <button type="button" class="act-link share-card-btn" data-share-id="${it.id}" title="生成带成员应援色与扫码入口的高清台词分享卡片">
+                  <span class="label-desktop">分享卡片</span><span class="label-mobile">分享图</span>
+                </button>
                 <a class="act-link act-web-link" href="${esc(links.href)}" target="_blank" rel="noopener noreferrer"
                   title="打开 B 站原视频，若播放器恢复历史进度可手动拖至 ${esc(it.start_hms)}">
                   B站原片 (${esc(links.shortHms)}) ↗
@@ -2031,6 +2034,45 @@
             const origHtml = btn.innerHTML;
             btn.textContent = "复制失败";
             setTimeout(() => { btn.innerHTML = origHtml; }, 1200);
+          });
+        });
+      });
+
+      $("hitList").querySelectorAll(".share-card-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = Number(btn.dataset.shareId);
+          const item = state.currentItems.find((x) => Number(x.id) === id);
+          if (!item || !window.ZhijiangShareCard) return;
+          const shareModal = $("shareCardModal");
+          const totalSubs = state.stats && state.stats.total_subtitles
+            ? `${Math.floor(state.stats.total_subtitles / 10000)}万+`
+            : "574万+";
+          window.ZhijiangShareCard.open(item, {
+            query: ($("qInput") && $("qInput").value) || "",
+            totalSubtitlesText: totalSubs,
+            openModal: () => openModalAnimated(shareModal),
+            closeModal: (immediate) => {
+              if (!shareModal) return;
+              if (immediate) {
+                shareModal.classList.add("hidden");
+                shareModal.classList.remove("is-closing");
+                syncModalBodyLock();
+              } else {
+                closeModalAnimated(shareModal);
+              }
+            },
+            fetchContext: async (targetItem) => {
+              const qs = new URLSearchParams({
+                page: String(targetItem.page || 1),
+                start_sec: String(Math.max(0, Number(targetItem.start_sec || 0) - 20)),
+                end_sec: String(Number(targetItem.start_sec || 0) + 20),
+                limit: "25"
+              });
+              const r = await fetchProtectedApi(`${API_BASE}/api/v1/videos/${encodeURIComponent(targetItem.bvid)}/subtitles?${qs.toString()}`);
+              if (!r.ok) throw new Error("context fetch failed");
+              const resData = await r.json();
+              return resData.items || [];
+            }
           });
         });
       });
@@ -2714,9 +2756,28 @@
       attachSheetSwipeDismiss(changelogModal, ".modal-card", ".changelog-timeline", closeChangelogModal);
     }
 
+    const shareCardModal = $("shareCardModal");
+    const closeShareCardModal = (immediate) => {
+      if (!shareCardModal) return;
+      if (immediate) {
+        shareCardModal.classList.add("hidden");
+        shareCardModal.classList.remove("is-closing");
+        syncModalBodyLock();
+      } else {
+        closeModalAnimated(shareCardModal);
+      }
+    };
+    if (shareCardModal) {
+      shareCardModal.addEventListener("click", (e) => {
+        if (e.target === shareCardModal) closeShareCardModal(false);
+      });
+      attachSheetSwipeDismiss(shareCardModal, ".modal-card", ".share-card-stage", closeShareCardModal);
+    }
+
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
       if ($("mobileFilterSheet") && $("mobileFilterSheet").classList.contains("is-open")) setMobileFiltersOpen(false);
+      if (shareCardModal && !shareCardModal.classList.contains("hidden")) closeShareCardModal();
       if (changelogModal && !changelogModal.classList.contains("hidden")) closeChangelogModal();
       if (qaModal && !qaModal.classList.contains("hidden")) closeQaModal();
       if ($("aboutModal") && !$("aboutModal").classList.contains("hidden")) closeModal();
