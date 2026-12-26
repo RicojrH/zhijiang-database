@@ -92,6 +92,7 @@
       document.getElementById("closeFilterSheetBtn")?.click();
     }
     const modalPairs = [
+      ["shareCardModal", "closeShareCardBtn"],
       ["qaModal", "closeQaModalBtn"],
       ["changelogModal", "closeChangelogModalBtn"],
       ["aboutModal", "closeModalBtn"],
@@ -105,7 +106,7 @@
   }
 
   function hasAnyBlockingModalOpen() {
-    const ids = ["qaModal", "changelogModal", "aboutModal"];
+    const ids = ["shareCardModal", "qaModal", "changelogModal", "aboutModal"];
     for (const id of ids) {
       const el = document.getElementById(id);
       if (el && !el.classList.contains("hidden")) return true;
@@ -160,6 +161,7 @@
             <button type="button" class="act-link" tabindex="-1"><span class="label-desktop">前后上下文</span><span class="label-mobile">上下文</span></button>
             <button type="button" class="act-link" tabindex="-1">查本场</button>
             <button type="button" class="act-link" tabindex="-1"><span class="label-desktop">复制链接</span><span class="label-mobile">复制</span></button>
+            <button type="button" class="act-link" tabindex="-1"><span class="label-desktop">分享卡片</span><span class="label-mobile">分享图</span></button>
             <span class="act-link act-web-link">B站原片 (42:18) ↗</span>
             <span class="act-link act-app-link">打开 B 站 (42:18) ↗</span>
           </div>
@@ -193,6 +195,7 @@
             <button type="button" class="act-link" tabindex="-1"><span class="label-desktop">前后上下文</span><span class="label-mobile">上下文</span></button>
             <button type="button" class="act-link" tabindex="-1">查本场</button>
             <button type="button" class="act-link" tabindex="-1"><span class="label-desktop">复制链接</span><span class="label-mobile">复制</span></button>
+            <button type="button" class="act-link" tabindex="-1"><span class="label-desktop">分享卡片</span><span class="label-mobile">分享图</span></button>
             <span class="act-link act-web-link">B站原片 (1:15:04) ↗</span>
             <span class="act-link act-app-link">打开 B 站 (1:15:04) ↗</span>
           </div>
@@ -362,11 +365,11 @@
     steps.push({
       id: "result-card",
       kicker: "搜出结果后",
-      title: "看前后上下文、查本场与 B 站秒级空降",
+      title: "看上下文、查本场、生成分享图与秒级空降",
       desc: mobile
-        ? "搜出结果后以台词正文优先展示：每条卡片支持展开前后 25 秒上下文、「查本场」浏览整场完整字幕、一键复制，并唤起 B 站 App 秒级空降。"
-        : "搜出结果后自动切为左侧筛选 + 右侧结果的宽屏双栏：每条卡片支持展开前后 25 秒上下文、「查本场」看整场字幕、反馈准确度，并秒级空降 B 站原片。",
-      chips: ["前后 25 秒上下文", "查本场整场字幕", "B 站秒级空降"],
+        ? "搜出结果后以台词正文优先展示：每条卡片支持展开前后 25 秒上下文、「查本场」浏览整场完整字幕、点「分享图」一键生成高清台词卡片发群，并唤起 B 站 App 秒级空降。"
+        : "搜出结果后自动切为左侧筛选 + 右侧结果的宽屏双栏：每条卡片支持展开前后 25 秒上下文、「查本场」看整场字幕、点「分享卡片」一键生成高清台词图发群，并秒级空降 B 站原片。",
+      chips: ["前后 25 秒上下文", "一键生成分享图", "B 站秒级空降"],
       target: () => document.querySelector("#hitList .hit-card") || document.getElementById("resultsSection"),
       placement: "bottom",
       beforeEnter: () => enterResultsDemo(false),
