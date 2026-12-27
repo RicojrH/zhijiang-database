@@ -482,7 +482,7 @@ def ingest_bvids(
                                 speaker_name=str(r.get("speaker_name") or ""),
                                 speaker_conf=float(r.get("speaker_conf") or 0.0),
                                 is_visible=1,
-                                source=FUSED_SUBTITLE_SOURCE,
+                                source=str(r.get("source") or FUSED_SUBTITLE_SOURCE),
                             )
                             for r in fused_dicts
                         ]
@@ -494,6 +494,7 @@ def ingest_bvids(
                             "official_gap_filled": fstats.official_gap_filled,
                             "official_singing_kept": fstats.official_singing_kept,
                             "official_music_dropped": fstats.official_music_dropped,
+                            "official_profanity_dropped": fstats.official_profanity_dropped,
                             "singing_regions": fstats.singing_regions,
                             "qwen_hotword_protected": fstats.qwen_hotword_protected,
                             "official_homophone_deduped": fstats.official_homophone_deduped,
@@ -1379,7 +1380,7 @@ def upgrade_asr_with_official_subtitles(
                             speaker_name=str(r.get("speaker_name") or ""),
                             speaker_conf=float(r.get("speaker_conf") or 0.0),
                             is_visible=old_visible,
-                            source=FUSED_SUBTITLE_SOURCE,
+                            source=str(r.get("source") or FUSED_SUBTITLE_SOURCE),
                         )
                         for r in fused_dicts
                     ]
@@ -1396,14 +1397,20 @@ def upgrade_asr_with_official_subtitles(
                         "official_gap_filled": fstats.official_gap_filled,
                         "official_singing_kept": fstats.official_singing_kept,
                         "official_music_dropped": fstats.official_music_dropped,
+                        "official_profanity_dropped": fstats.official_profanity_dropped,
                         "singing_regions": fstats.singing_regions,
                         "speakers_inherited": fstats.speakers_inherited,
                         "voiceprint_preserved": next_vp_status == "ok",
                         "fused_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     }
+                    prof_tag = (
+                        f"-粗口拦截:{fstats.official_profanity_dropped}"
+                        if fstats.official_profanity_dropped > 0
+                        else ""
+                    )
                     fusion_detail = (
                         f" (Q:{fstats.qwen_kept}+补漏:{fstats.official_gap_filled}"
-                        f"+演唱:{fstats.official_singing_kept}-乱码:{fstats.official_music_dropped})"
+                        f"+演唱:{fstats.official_singing_kept}-乱码:{fstats.official_music_dropped}{prof_tag})"
                     )
                 else:
                     rows = [

@@ -4197,7 +4197,7 @@ def run_asr_backfill(
                                 speaker_name=str(r.get("speaker_name") or ""),
                                 speaker_conf=float(r.get("speaker_conf") or 0.0),
                                 is_visible=int(v.get("is_visible", 1)),
-                                source=FUSED_SUBTITLE_SOURCE,
+                                source=str(r.get("source") or FUSED_SUBTITLE_SOURCE),
                             )
                             for r in fused_dicts
                         ]
@@ -4217,6 +4217,7 @@ def run_asr_backfill(
                             "official_gap_filled": fstats.official_gap_filled,
                             "official_singing_kept": fstats.official_singing_kept,
                             "official_music_dropped": fstats.official_music_dropped,
+                            "official_profanity_dropped": fstats.official_profanity_dropped,
                             "singing_regions": fstats.singing_regions,
                             "qwen_hotword_protected": fstats.qwen_hotword_protected,
                             "official_homophone_deduped": fstats.official_homophone_deduped,

@@ -4241,11 +4241,121 @@
       "id": "jp_sumimasen_nima_t1",
       "tier": 1,
       "target": "すみません",
-      "pattern": "(?:苏|是)尼玛(?:谁呀|塞)|(?<![\\u4e00-\\u9fff])尼玛塞",
+      "pattern": "(?:苏|是)尼玛(?:谁呀|塞)|(?<![\\u4e00-\\u9fff])尼玛塞|(?:斯密|丝密|斯米|死米|死密|司密)[巴马妈]塞",
       "fts_probes": [
-        "尼玛"
+        "尼玛",
+        "巴塞",
+        "马塞",
+        "妈塞"
       ],
-      "note": "修复日语「すみません」被 ASR 误识为 苏尼玛谁呀 / 是尼玛塞 / 尼玛塞"
+      "note": "修复日语「すみません」被 ASR 误识为 苏尼玛谁呀 / 是尼玛塞 / 尼玛塞 / 斯密巴塞 / 斯密马塞"
+    },
+    {
+      "id": "jp_tasukete_t1",
+      "tier": 1,
+      "target": "たすけて",
+      "pattern": "(?:打死|大死|塔死)给[的得德]",
+      "fts_probes": [
+        "打死给",
+        "大死给",
+        "塔死给"
+      ],
+      "note": "修复日语「たすけて（救命）」被 ASR 误识为 打死给的 / 大死给的 等暴力怪话"
+    },
+    {
+      "id": "jp_sugoi_t1",
+      "tier": 1,
+      "target": "すごい",
+      "pattern": "(?:我死|卧死)可以",
+      "fts_probes": [
+        "我死可以",
+        "卧死可以"
+      ],
+      "note": "修复日语「すごい（好厉害）」被 ASR 误识为 我死可以 / 卧死可以"
+    },
+    {
+      "id": "jp_wakaranai_t1",
+      "tier": 1,
+      "target": "わからない",
+      "pattern": "瓦嘎奈|瓦卡奈|哇嘎奈",
+      "fts_probes": [
+        "瓦嘎奈",
+        "瓦卡奈",
+        "哇嘎奈"
+      ],
+      "note": "修复日语「わからない（不知道）」被 ASR 误识为 瓦嘎奈 / 瓦卡奈 / 哇嘎奈"
+    },
+    {
+      "id": "jp_itaiyo_t1",
+      "tier": 1,
+      "target": "痛いよ",
+      "pattern": "一[袋呆]哟",
+      "fts_probes": [
+        "一袋哟",
+        "一呆哟"
+      ],
+      "note": "修复日语「痛いよ（好痛）」被 ASR 误识为 一袋哟 / 一呆哟"
+    },
+    {
+      "id": "lyric_tiaolouji_baby_t1",
+      "tier": 1,
+      "target": "Baby",
+      "pattern": "卑鄙(?=我们的感情)",
+      "fts_probes": [
+        "卑鄙"
+      ],
+      "note": "修复《跳楼机》歌词「Baby我们的感情」被 ASR 误识为 卑鄙我们的感情"
+    },
+    {
+      "id": "meme_chiruxiabo_t1",
+      "tier": 1,
+      "target": "耻辱下播",
+      "pattern": "吃肉下播",
+      "fts_probes": [
+        "吃肉下播"
+      ],
+      "note": "修复「耻辱下播」被 ASR 误识为 吃肉下播"
+    },
+    {
+      "id": "member_sinuo_gladys_t1",
+      "tier": 1,
+      "target": "思诺 Gladys",
+      "pattern": "snoglad(?:ies|ys)",
+      "ignore_case": true,
+      "fts_probes": [
+        "snogladies",
+        "snogladys"
+      ],
+      "note": "修复口播「思诺 Gladys」被 ASR 连拼误识为 Snogladies"
+    },
+    {
+      "id": "nick_yibao_zou_t2",
+      "tier": 2,
+      "target": "宜宝",
+      "pattern": "(?<=揍)医保",
+      "up_names": [
+        "心宜",
+        "思诺"
+      ],
+      "fts_probes": [
+        "揍医保"
+      ],
+      "note": "修复「伤心不能揍宜宝」被 ASR 误识为 伤心不能揍医保"
+    },
+    {
+      "id": "nick_zouyibao_t2",
+      "tier": 2,
+      "target": "揍宜宝",
+      "pattern": "(?:(?<=不准|不要|你要)|(?<=不可以|什么要|谁说要))做医保|做医保(?=啊|？|\\?)|造鱼宝",
+      "up_names": [
+        "心宜",
+        "思诺"
+      ],
+      "fts_probes": [
+        "做医保",
+        "造鱼宝"
+      ],
+      "note": "修复心宜/思诺场次「揍宜宝」被 ASR 误识为 做医保 / 造鱼宝"
     }
   ],
   "fuzzy_groups": [

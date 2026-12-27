@@ -389,3 +389,94 @@ def test_manual_subtitle_edit_preserved_across_replace_and_normalization(tmp_pat
     assert [(r["content"], r["source"]) for r in final_rows] == [
         ("全新人工SRT精校版小粒Q", "manual_srt_verified")
     ]
+
+
+def test_new_jp_and_weird_asr_correction_rules():
+    assert apply_domain_corrections("打死给的，打死给的，OK来了。") == "たすけて，たすけて，OK来了。"
+    assert apply_domain_corrections("哦哦哦，我死可以！") == "哦哦哦，すごい！"
+    assert apply_domain_corrections("斯密巴塞，好吧没关系") == "すみません，好吧没关系"
+    assert apply_domain_corrections("等会儿，瓦嘎奈，") == "等会儿，わからない，"
+    assert apply_domain_corrections("痛痛痛一袋哟一袋哟") == "痛痛痛痛いよ痛いよ"
+    assert apply_domain_corrections("是，卑鄙我们的感情哎！") == "是，Baby我们的感情哎！"
+    assert apply_domain_corrections("不可以，吃肉下播了") == "不可以，耻辱下播了"
+    assert apply_domain_corrections("我是来自枝江的 Snogladies") == "我是来自枝江的 思诺 Gladys"
+    assert apply_domain_corrections("我是伤心不能揍医保", up_name="心宜") == "我是伤心不能揍宜宝"
+    assert apply_domain_corrections("什么要做医保？", up_name="心宜") == "什么要揍宜宝？"
+    assert apply_domain_corrections("造鱼宝不准用铁柱哦", up_name="心宜") == "揍宜宝不准用铁柱哦"
+    # Routine medical insurance context outside 心宜/思诺 must stay untouched
+    assert apply_domain_corrections("去医院报销医保", up_name="心宜") == "去医院报销医保"
+    assert apply_domain_corrections("这个反派太卑鄙了", up_name="心宜") == "这个反派太卑鄙了"
+
+
+def test_fusion_blocks_official_profanity_and_preserves_manual_edits():
+    from zhijiang_corpus.subtitle_fusion import is_official_profanity_hallucination
+
+    # False-positive safety checks on normal Chinese phrases
+    assert is_official_profanity_hallucination("他妈妈很温柔") is False
+    assert is_official_profanity_hallucination("什么叫做爱情") is False
+    assert is_official_profanity_hallucination("看到那几把剑了吗") is False
+    assert is_official_profanity_hallucination("回我妈的一些消息") is False
+    assert is_official_profanity_hallucination("想邀个直升机把我们带到那天上去") is False
+    # True-positive checks on real B站 ai-zh profanity hallucinations
+    assert is_official_profanity_hallucination("我他妈从热门滑的呀") is True
+    assert is_official_profanity_hallucination("天尼玛") is True
+    assert is_official_profanity_hallucination("让汗水进来干屁眼") is True
+    assert is_official_profanity_hallucination("嘻嘻妈的") is True
+    assert is_official_profanity_hallucination("卧槽") is True
+    assert is_official_profanity_hallucination("一跳哎我你吗") is True
+
+    qwen = [
+        # Manually verified fix on Qwen3 track (must survive fusion & block shifted official duplicate)
+        {
+            "start_sec": 38.0,
+            "end_sec": 41.0,
+            "content": "一跳，哎？往里吗？",
+            "speaker_name": "思诺",
+            "speaker_conf": 0.9,
+            "source": "manual_edited",
+        },
+        {
+            "start_sec": 100.0,
+            "end_sec": 103.0,
+            "content": "大家晚上好呀！",
+            "speaker_name": "心宜",
+            "speaker_conf": 0.95,
+            "source": "asr_qwen3",
+        },
+    ]
+    official = [
+        # Slightly time-shifted official misrecognition near manual_edited row -> MUST be blocked
+        {"start_sec": 37.6, "end_sec": 40.6, "content": "一跳哎我你吗"},
+        # Uncorroborated official gap-fill profanity hallucinations -> MUST be dropped
+        {"start_sec": 60.0, "end_sec": 62.5, "content": "我他妈从热门滑的呀"},
+        {"start_sec": 65.0, "end_sec": 67.0, "content": "天尼玛"},
+        {"start_sec": 70.0, "end_sec": 72.0, "content": "让汗水进来干屁眼"},
+        {"start_sec": 75.0, "end_sec": 77.0, "content": "卧槽"},
+        # Repairable official gap-fill (打死给的 -> たすけて) -> repaired & rescued cleanly!
+        {"start_sec": 80.0, "end_sec": 82.0, "content": "打死给的"},
+        # Normal legitimate gap-fill -> preserved
+        {"start_sec": 85.0, "end_sec": 88.0, "content": "他妈妈还给我发了消息"},
+        # Official singing cluster with one profanity hallucination line -> only bad line dropped
+        {"start_sec": 200.0, "end_sec": 204.0, "content": "♪ 正常的第一句中文歌词在这里 ♪"},
+        {"start_sec": 204.0, "end_sec": 208.0, "content": "♪ 阿娜达尼玛和我 ♪"},
+        {"start_sec": 208.0, "end_sec": 212.0, "content": "♪ 正常的第三句中文歌词收尾啦 ♪"},
+        {"start_sec": 212.0, "end_sec": 216.0, "content": "♪ 正常的第四句中文歌词继续唱 ♪"},
+    ]
+
+    fused, stats = fuse_qwen3_and_official_subtitles(
+        qwen, official, up_name="心宜", pub_date="2026-12-27", scene_type="duo"
+    )
+    texts = [r["content"] for r in fused]
+
+    assert "一跳，哎？往里吗？" in texts
+    assert next(r["source"] for r in fused if r["content"] == "一跳，哎？往里吗？") == "manual_edited"
+    assert not any("我你吗" in t for t in texts)
+    assert not any("我他妈" in t for t in texts)
+    assert not any("天尼玛" in t for t in texts)
+    assert not any("干屁眼" in t for t in texts)
+    assert not any("卧槽" in t for t in texts)
+    assert not any("阿娜达尼玛" in t for t in texts)
+    assert "たすけて" in texts
+    assert "他妈妈还给我发了消息" in texts
+    assert "♪ 正常的第一句中文歌词在这里 ♪" in texts
+    assert stats.official_profanity_dropped == 5

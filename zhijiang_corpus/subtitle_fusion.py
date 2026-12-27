@@ -19,9 +19,42 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .cleaner import clean_subtitle_text, is_noise_line, normalize_timestamp
+from .db import is_manual_subtitle_source
 
 FUSED_SUBTITLE_LAN = "fused-qwen3-ai-zh"
 FUSED_SUBTITLE_SOURCE = "fused_qwen3_official"
+
+# B站官方 ai-zh 补漏/演唱轨专用的脏话与严重怪话幻觉防火墙：
+# 官方 ai-zh 在尖叫、多人叠音、日文拟声词或强伴奏片段极易产生无中生有的粗口/低俗空耳
+# （如“我他妈从热门滑的呀”“天尼玛”“让汗水进来干屁眼”“卧槽”“嘻嘻妈的”“打死给的”“我你吗”等）。
+# 注意：融合阶段会先执行 clean_subtitle_text（让「秋冬妈的->ちょっと待って」「打死给的->たすけて」等可修复规则先纠偏），
+# 仅拦截纠错后仍残留粗口/低俗幻觉且未被 Qwen3 佐证的官方补漏行，绝不误伤 Qwen3 正常口语及日常词（如他妈妈/叫做爱情/几把剑）。
+_OFFICIAL_PROFANITY_HALLUCINATION_RE = re.compile(
+    "|".join(
+        (
+            r"傻[逼屄比笔]|煞笔|沙比|妈[逼批]|马逼|二逼|狗逼|装逼|撕逼|逼死",
+            r"草泥马|草拟[吗妈]|草你妈|操你|操他|操她|操妈|肏",
+            r"我操|卧槽|我草|我槽|沃草|窝草|握草",
+            r"(?<![爸我他她老阿干])妈的(?!话|眼|手|爱|味|菜|饭|房|包|衣|照|声|消|微|大|心)",
+            r"(?:他|她)妈(?!妈|咪|呀|耶|的?(?:话|眼|手|爱|味|菜|饭|房|包|衣|照|声|消|微|大|心))",
+            r"尼玛|你玛",
+            r"鸡巴|寄吧|(?<![这那一两三四五六七八九十几多])几把(?!剑|枪|刀|椅|伞|扇|刷|锁|钥|尺|壶|锤|斧|剪|菜|葱|蒜|草|土|米|沙|火)",
+            r"傻[吊屌]|怕屌|屌丝|死妈|死全家|干死|日你|日狗|狗日",
+            r"婊子|贱人|骚货|狗屎|吃屎|拉屎|屁眼|奶子|强奸|嫖娼|畜生|杂种",
+            r"(?<!叫)做爱(?!情|心|豆)|性交",
+            r"(?<![A-Za-z])(?:fuck(?:ing|ed|er)?|shit(?:ty)?|bitch(?:es)?|cunt|whore|slut|motherfucker|dickhead|asshole|nmsl|cnm|wcnm|tmd|rnm)(?![A-Za-z])",
+            r"(?:打死|大死|塔死)给[的得德]|(?:我死|卧死)可以|我你吗|我爸在打我",
+        )
+    ),
+    re.IGNORECASE,
+)
+
+
+def is_official_profanity_hallucination(text: str) -> bool:
+    """判定经词表纠错后的官方 ai-zh 补漏/演唱行是否仍含高危粗口或低俗空耳幻觉."""
+    if not text:
+        return False
+    return bool(_OFFICIAL_PROFANITY_HALLUCINATION_RE.search(text))
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _KANA_RE = re.compile(r"[\u3040-\u30ff]")
@@ -162,6 +195,7 @@ class FusionStats:
     official_singing_kept: int = 0
     official_music_dropped: int = 0
     official_foreign_music_dropped: int = 0
+    official_profanity_dropped: int = 0
     singing_regions: int = 0
     speakers_inherited: int = 0
     speakers_unlabeled: int = 0
@@ -248,7 +282,15 @@ def fuse_qwen3_and_official_subtitles(
         stats.output_total = len(out)
         return out, stats
     if not o_list:
-        out = [dict(x, source="asr_qwen3") for x in q_list]
+        out = [
+            dict(
+                x,
+                source=str(x.get("source"))
+                if is_manual_subtitle_source(x.get("source"))
+                else "asr_qwen3",
+            )
+            for x in q_list
+        ]
         stats.qwen_kept = len(out)
         stats.output_total = len(out)
         return out, stats
@@ -446,6 +488,16 @@ def fuse_qwen3_and_official_subtitles(
                         stats.official_music_dropped += 1
                         continue
                 if lc >= 2 or (lc >= 1 and ll == 0):
+                    cleaned_m = clean_subtitle_text(
+                        str(o_list[i].get("content") or ""),
+                        up_name=up_name,
+                        pub_date=pub_date,
+                    )
+                    if is_noise_line(cleaned_m) or is_official_profanity_hallucination(cleaned_m):
+                        stats.official_music_dropped += 1
+                        if is_official_profanity_hallucination(cleaned_m):
+                            stats.official_profanity_dropped += 1
+                        continue
                     valid_music_idx.add(i)
                 else:
                     stats.official_music_dropped += 1
@@ -485,7 +537,8 @@ def fuse_qwen3_and_official_subtitles(
     kept_q: List[Dict[str, Any]] = []
     for q in q_list:
         qs, qe = float(q["start_sec"]), float(q["end_sec"])
-        if _in_singing_region(qs, qe):
+        q_is_manual = is_manual_subtitle_source(q.get("source"))
+        if not q_is_manual and _in_singing_region(qs, qe):
             q_dur = max(0.05, qe - qs)
             ov_music = [
                 (ms, me, m_hot)
@@ -515,8 +568,9 @@ def fuse_qwen3_and_official_subtitles(
                     else:
                         continue
         item = dict(q)
-        item["source"] = FUSED_SUBTITLE_SOURCE
-        item["_origin"] = "qwen3"
+        item["source"] = str(q.get("source")) if q_is_manual else FUSED_SUBTITLE_SOURCE
+        item["_origin"] = "manual" if q_is_manual else "qwen3"
+        item["_is_manual"] = q_is_manual
         kept_q.append(item)
     stats.qwen_kept = len(kept_q)
 
@@ -535,9 +589,22 @@ def fuse_qwen3_and_official_subtitles(
             if float(kept_q[k]["end_sec"]) >= win_s and float(kept_q[k]["start_sec"]) <= win_e
         ]
 
+    def _overlaps_manual_edit(os_: float, oe: float, nearby: Sequence[Dict[str, Any]]) -> bool:
+        """若官方字幕落在人工精校行的时间保护带内，直接跳过以防偏移的官方误识行与人工稿并存."""
+        dur = max(0.05, oe - os_)
+        o_mid = 0.5 * (os_ + oe)
+        for q in nearby:
+            if not q.get("_is_manual"):
+                continue
+            qs, qe = float(q["start_sec"]), float(q["end_sec"])
+            ov = _interval_overlap(os_, oe, qs, qe)
+            if ov >= 0.25 or (ov / dur) >= 0.20 or (qs - 0.45 <= o_mid <= qe + 0.45):
+                return True
+        return False
+
     # 3. 补齐层：
-    #    - 在官方中文演唱覆盖区内：采用官方有效演唱/歌词行（但不覆盖已被热词/插话护栏保留的 Qwen3 行）；
-    #    - 非音乐行（含歌间插话与普通口语区）：统一做时间重叠 + 文本/同音去重，严防官方错词重复污染 Qwen3 主轨。
+    #    - 在官方中文演唱覆盖区内：采用官方有效演唱/歌词行（但不覆盖已被热词/插话/人工精校护栏保留的 Qwen3 行）；
+    #    - 非音乐行（含歌间插话与普通口语区）：统一做时间重叠 + 文本/同音去重 + 粗口幻觉拦截，严防官方错词重复污染 Qwen3 主轨。
     rescued_o: List[Dict[str, Any]] = []
     for idx, o in enumerate(o_list):
         os_, oe = float(o["start_sec"]), float(o["end_sec"])
@@ -547,7 +614,9 @@ def fuse_qwen3_and_official_subtitles(
         if is_music:
             if idx not in valid_music_idx:
                 continue
-            ov_q = _query_q_window(os_, oe)
+            ov_q = _query_q_window(os_ - 0.5, oe + 0.5)
+            if _overlaps_manual_edit(os_, oe, ov_q):
+                continue
             ov = sum(_interval_overlap(os_, oe, float(q["start_sec"]), float(q["end_sec"])) for q in ov_q)
             dur = max(0.05, oe - os_)
             if _in_singing_region(os_, oe):
@@ -572,8 +641,19 @@ def fuse_qwen3_and_official_subtitles(
         # 非音乐口语行（无论是否在演唱区内，均严格尊重已保留的 Qwen3 主轨，绝不覆盖 Qwen3 口语）
         dur = max(0.05, oe - os_)
         nearby_q = _query_q_window(os_ - 2.5, oe + 2.5)
+        if _overlaps_manual_edit(os_, oe, nearby_q):
+            continue
         ov = sum(_interval_overlap(os_, oe, float(q["start_sec"]), float(q["end_sec"])) for q in nearby_q)
         if (ov / dur) >= 0.30 or ov >= 0.65:
+            continue
+
+        # 先按词表纠错再检查粗口/怪话幻觉防火墙：可修复的空耳（如 打死给的->たすけて）照常纠偏，
+        # 无法修复的官方粗口/低俗幻觉（如 我他妈从热门滑的呀 / 天尼玛 / 卧槽 / 干屁眼 / 我你吗）直接拦截不污染融合稿
+        o_cleaned = clean_subtitle_text(content, up_name=up_name, pub_date=pub_date)
+        if is_noise_line(o_cleaned):
+            continue
+        if is_official_profanity_hallucination(o_cleaned):
+            stats.official_profanity_dropped += 1
             continue
 
         o_norm = _norm_text(content)
@@ -666,12 +746,16 @@ def fuse_qwen3_and_official_subtitles(
     final_rows: List[Dict[str, Any]] = []
     seen: set[Tuple[float, float, str]] = set()
     for item in merged:
-        text = clean_subtitle_text(
-            str(item.get("content") or ""),
-            up_name=up_name,
-            pub_date=pub_date,
-        )
-        if is_noise_line(text):
+        item_is_manual = bool(item.get("_is_manual"))
+        if item_is_manual:
+            text = str(item.get("content") or "").strip()
+        else:
+            text = clean_subtitle_text(
+                str(item.get("content") or ""),
+                up_name=up_name,
+                pub_date=pub_date,
+            )
+        if not text or (not item_is_manual and is_noise_line(text)):
             continue
         s_sec, e_sec = normalize_timestamp(item.get("start_sec", 0.0), item.get("end_sec", 0.0))
         if e_sec <= s_sec:
@@ -728,7 +812,7 @@ def fuse_qwen3_and_official_subtitles(
                 "content": text,
                 "speaker_name": spk,
                 "speaker_conf": conf,
-                "source": FUSED_SUBTITLE_SOURCE,
+                "source": str(item.get("source")) if item_is_manual else FUSED_SUBTITLE_SOURCE,
             }
         )
 
