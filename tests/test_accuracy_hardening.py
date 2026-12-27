@@ -230,3 +230,162 @@ def test_waiting_room_bgm_gibberish_filtered():
     assert is_noise_line("♪ 天马比奇比亚伊耶卡通不用 ♪") is True
     assert is_noise_line("You're not only all get that") is True
     assert is_noise_line("大家好呀我是心宜") is False
+
+
+def test_correction_rule_xiaoliq():
+    assert apply_domain_corrections("你是不是小弟 Q？什么？") == "你是不是小粒Q？什么？"
+    assert apply_domain_corrections("就是晚晚，不是小弟 Q。") == "就是晚晚，不是小粒Q。"
+    assert apply_domain_corrections("小丽Q和小力q") == "小粒Q和小粒Q"
+
+
+def test_manual_subtitle_edit_preserved_across_replace_and_normalization(tmp_path):
+    from zhijiang_corpus.db import CorpusDB, SubtitleRow, VideoRecord
+    from zhijiang_corpus.normalizer import run_corpus_normalization
+    from zhijiang_corpus.search import SearchQuery, SearchService
+
+    db = CorpusDB(tmp_path / "manual_guard.db")
+    db.init_db()
+    vid = VideoRecord(
+        bvid="BV1ManGuard01",
+        page=2,
+        up_name="A-SOUL",
+        title="卡拉OK回",
+        pub_date="2021-07-30",
+        duration_sec=3600,
+        subtitle_lan="ai-zh",
+        subtitle_status="ok",
+        line_count=2,
+        scene_type="group",
+    )
+    orig_rows = [
+        SubtitleRow(
+            up_name="A-SOUL",
+            bvid="BV1ManGuard01",
+            page=2,
+            pub_date="2021-07-30",
+            start_sec=470.03,
+            end_sec=471.55,
+            content="你是不是小弟 Q？什么？",
+            scene_type="group",
+            speaker_name="贝拉",
+            speaker_conf=0.92,
+            source="bilibili_ai",
+        ),
+        SubtitleRow(
+            up_name="A-SOUL",
+            bvid="BV1ManGuard01",
+            page=2,
+            pub_date="2021-07-30",
+            start_sec=480.0,
+            end_sec=482.0,
+            content="普通未修改台词",
+            scene_type="group",
+            source="bilibili_ai",
+        ),
+    ]
+    db.save_video_and_subtitles(vid, orig_rows, replace_existing=True)
+
+    with db.session() as conn:
+        sid = int(
+            conn.execute(
+                "SELECT id FROM subtitles WHERE bvid='BV1ManGuard01' AND start_sec=470.03"
+            ).fetchone()["id"]
+        )
+
+    # 1. 人工修字应自动标记为 manual_edited
+    res = db.update_subtitle_content(sid, "你是不是小粒Q？什么？")
+    assert res is not None
+    assert res["source"] == "manual_edited"
+
+    # 2. 后续 Qwen3 融合整分 P 重写（replace_existing=True）不应覆盖人工改好的行，且不应留下重复机器行
+    fused_vid = VideoRecord(
+        bvid="BV1ManGuard01",
+        page=2,
+        up_name="A-SOUL",
+        title="卡拉OK回",
+        pub_date="2021-07-30",
+        duration_sec=3600,
+        subtitle_lan="fused-qwen3-ai-zh",
+        subtitle_status="ok",
+        line_count=2,
+        scene_type="group",
+    )
+    fused_rows = [
+        SubtitleRow(
+            up_name="A-SOUL",
+            bvid="BV1ManGuard01",
+            page=2,
+            pub_date="2021-07-30",
+            start_sec=470.10,
+            end_sec=471.50,
+            content="你是不是小弟 Q？什么？",
+            scene_type="group",
+            source="fused_qwen3_official",
+        ),
+        SubtitleRow(
+            up_name="A-SOUL",
+            bvid="BV1ManGuard01",
+            page=2,
+            pub_date="2021-07-30",
+            start_sec=480.0,
+            end_sec=482.0,
+            content="融合更新后的台词",
+            scene_type="group",
+            source="fused_qwen3_official",
+        ),
+    ]
+    db.save_video_and_subtitles(fused_vid, fused_rows, replace_existing=True)
+
+    svc = SearchService(db)
+    hit = svc.search(SearchQuery(q="小粒Q", fuzzy=False, limit=10))
+    assert hit["pagination"]["total"] == 1
+    assert hit["items"][0]["content"] == "你是不是小粒Q？什么？"
+    assert hit["items"][0]["source"] == "manual_edited"
+    assert hit["items"][0]["speaker_name"] == "贝拉"
+
+    # 不应残留被覆盖的机器错字行，未人工编辑的行应正常更新
+    with db.session() as conn:
+        all_rows = conn.execute(
+            "SELECT content, source FROM subtitles WHERE bvid='BV1ManGuard01' ORDER BY start_sec"
+        ).fetchall()
+    assert [(r["content"], r["source"]) for r in all_rows] == [
+        ("你是不是小粒Q？什么？", "manual_edited"),
+        ("融合更新后的台词", "fused_qwen3_official"),
+    ]
+
+    # 3. 批量词表清洗也应保护人工精校行不被擅自改写
+    with db.session() as conn:
+        mid = int(
+            conn.execute(
+                "SELECT id FROM subtitles WHERE bvid='BV1ManGuard01' AND source='manual_edited'"
+            ).fetchone()["id"]
+        )
+    db.update_subtitle_content(mid, "故意保留贝拉Killer原样")
+    stats = run_corpus_normalization(db, dry_run=False)
+    assert stats["updated"] == 0
+    with db.session() as conn:
+        kept = conn.execute("SELECT content FROM subtitles WHERE id=?", (mid,)).fetchone()["content"]
+    assert kept == "故意保留贝拉Killer原样"
+
+    # 4. 当新写入的整分 P 全为 manual_* 精校稿时，允许正常替换旧手工稿
+    manual_override = [
+        SubtitleRow(
+            up_name="A-SOUL",
+            bvid="BV1ManGuard01",
+            page=2,
+            pub_date="2021-07-30",
+            start_sec=470.03,
+            end_sec=471.55,
+            content="全新人工SRT精校版小粒Q",
+            scene_type="group",
+            source="manual_srt_verified",
+        ),
+    ]
+    db.save_video_and_subtitles(fused_vid, manual_override, replace_existing=True)
+    with db.session() as conn:
+        final_rows = conn.execute(
+            "SELECT content, source FROM subtitles WHERE bvid='BV1ManGuard01'"
+        ).fetchall()
+    assert [(r["content"], r["source"]) for r in final_rows] == [
+        ("全新人工SRT精校版小粒Q", "manual_srt_verified")
+    ]

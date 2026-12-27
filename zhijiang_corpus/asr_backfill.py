@@ -51,7 +51,7 @@ from .cleaner import (
     normalize_timestamp,
 )
 from .config import AppConfig, PROJECT_ROOT
-from .db import CorpusDB, SubtitleRow, VideoRecord, _parse_extra_meta
+from .db import CorpusDB, SubtitleRow, VideoRecord, _parse_extra_meta, is_manual_subtitle_source
 from .scene_tagger import classify_video_scene
 
 ProgressCallback = Callable[[str], None]
@@ -4450,7 +4450,8 @@ def resplit_legacy_asr(
         with db.session() as conn:
             orig_rows = conn.execute(
                 """
-                SELECT start_sec, end_sec, content, scene_type, is_visible, source
+                SELECT start_sec, end_sec, content, scene_type, is_visible, source,
+                       speaker_name, speaker_conf
                   FROM subtitles
                  WHERE bvid = ? AND page = ?
                  ORDER BY start_sec ASC, id ASC
@@ -4470,6 +4471,32 @@ def resplit_legacy_asr(
                 sc = str(r["scene_type"])
                 vis = int(r["is_visible"])
                 src = str(r["source"])
+                spk = str(r["speaker_name"] or "")
+                spk_conf = round(float(r["speaker_conf"] or 0.0), 3)
+
+                if is_manual_subtitle_source(src):
+                    ns, ne = normalize_timestamp(s0, e0)
+                    key = (ns, ne, txt)
+                    if key not in seen:
+                        seen.add(key)
+                        new_rows.append(
+                            (
+                                up_name,
+                                bvid,
+                                page,
+                                pub_date,
+                                ns,
+                                ne,
+                                txt,
+                                tokenize_for_fts(txt),
+                                sc,
+                                spk,
+                                spk_conf,
+                                vis,
+                                src,
+                            )
+                        )
+                    continue
 
                 pieces = _split_text_proportionally(s0, e0, txt, max_chars=max_chars)
                 if len(pieces) != 1 or (pieces and pieces[0][2] != txt):
@@ -4498,6 +4525,8 @@ def resplit_legacy_asr(
                             cleaned,
                             tokenize_for_fts(cleaned),
                             sc,
+                            spk,
+                            spk_conf,
                             vis,
                             src,
                         )
@@ -4510,23 +4539,35 @@ def resplit_legacy_asr(
                     lyric_items = [(float(r[4]), float(r[5]), str(r[6])) for r in new_rows]
                     fixed_texts, lyric_edits = correct_part_lyrics(lyric_items)
                     if lyric_edits:
-                        changed = True
-                        new_rows = [
-                            (
-                                r[0],
-                                r[1],
-                                r[2],
-                                r[3],
-                                r[4],
-                                r[5],
-                                fixed_texts[idx_r],
-                                tokenize_for_fts(fixed_texts[idx_r]),
-                                r[8],
-                                r[9],
-                                r[10],
+                        updated_rows: List[Tuple[Any, ...]] = []
+                        any_lyric_changed = False
+                        for idx_r, r in enumerate(new_rows):
+                            if is_manual_subtitle_source(r[12]):
+                                updated_rows.append(r)
+                                continue
+                            new_txt = fixed_texts[idx_r]
+                            if new_txt != r[6]:
+                                any_lyric_changed = True
+                            updated_rows.append(
+                                (
+                                    r[0],
+                                    r[1],
+                                    r[2],
+                                    r[3],
+                                    r[4],
+                                    r[5],
+                                    new_txt,
+                                    tokenize_for_fts(new_txt),
+                                    r[8],
+                                    r[9],
+                                    r[10],
+                                    r[11],
+                                    r[12],
+                                )
                             )
-                            for idx_r, r in enumerate(new_rows)
-                        ]
+                        if any_lyric_changed:
+                            changed = True
+                            new_rows = updated_rows
                 except Exception:
                     pass
 
@@ -4543,8 +4584,8 @@ def resplit_legacy_asr(
                         INSERT OR IGNORE INTO subtitles (
                             up_name, bvid, page, pub_date,
                             start_sec, end_sec, content, content_fts,
-                            scene_type, is_visible, source
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            scene_type, speaker_name, speaker_conf, is_visible, source
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         new_rows,
                     )

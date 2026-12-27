@@ -582,30 +582,36 @@ def test_delta_sync_remaps_feedback_after_subtitle_edit_and_preserves_deleted_sn
     assert item_after_shift["start_sec"] == shifted_start
     assert item_after_shift["subtitle_content"] == edited_text
 
-    # 测试 save_video_and_subtitles(replace_existing=True) 同样保留并重映射反馈关联
+    # 测试 save_video_and_subtitles(replace_existing=True) 默认防覆盖保护人工改字并重映射反馈关联；
+    # 显式 preserve_manual_edits=False 时才允许以官方覆盖版替换并重映射反馈
     vid_meta = cloud_db.get_video(bvid, page)
     assert vid_meta is not None
-    cloud_db.save_video_and_subtitles(
-        VideoRecord(
+    replace_vid = VideoRecord(
+        bvid=bvid,
+        page=page,
+        up_name=str(vid_meta["up_name"]),
+        pub_date=str(vid_meta["pub_date"]),
+        title=str(vid_meta["title"]),
+        subtitle_status="ok",
+    )
+    replace_rows = [
+        SubtitleRow(
+            up_name=str(vid_meta["up_name"]),
             bvid=bvid,
             page=page,
-            up_name=str(vid_meta["up_name"]),
             pub_date=str(vid_meta["pub_date"]),
-            title=str(vid_meta["title"]),
-            subtitle_status="ok",
-        ),
-        [
-            SubtitleRow(
-                up_name=str(vid_meta["up_name"]),
-                bvid=bvid,
-                page=page,
-                pub_date=str(vid_meta["pub_date"]),
-                start_sec=shifted_start,
-                end_sec=shifted_end,
-                content="官方字幕覆盖版",
-            )
-        ],
-        replace_existing=True,
+            start_sec=shifted_start,
+            end_sec=shifted_end,
+            content="官方字幕覆盖版",
+        )
+    ]
+    cloud_db.save_video_and_subtitles(replace_vid, replace_rows, replace_existing=True)
+    item_after_protected = cloud_svc.list_feedback(status=0)["items"][0]
+    assert item_after_protected["subtitle_exists"] == 1
+    assert item_after_protected["subtitle_content"] == edited_text
+
+    cloud_db.save_video_and_subtitles(
+        replace_vid, replace_rows, replace_existing=True, preserve_manual_edits=False
     )
     item_after_replace = cloud_svc.list_feedback(status=0)["items"][0]
     assert item_after_replace["subtitle_exists"] == 1

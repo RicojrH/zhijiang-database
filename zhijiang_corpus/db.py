@@ -20,6 +20,17 @@ _SUBTITLE_INVISIBLE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff\x00-\x08
 _SUBTITLE_MULTISPACE_RE = re.compile(r"\s+")
 _FEEDBACK_COMPARE_STRIP_RE = re.compile(r"""[，。！？、,.!?;；:：'"“”‘’（）()【】\[\]\s]""")
 
+# 人工精校/手工改字来源集合：在整分 P 融合、重录或批量词表清洗时受防覆盖保护
+MANUAL_SUBTITLE_SOURCES: Tuple[str, ...] = (
+    "manual_edited",
+    "manual_verified",
+    "manual_srt_verified",
+)
+
+
+def is_manual_subtitle_source(source: Any) -> bool:
+    return str(source or "").strip().lower() in MANUAL_SUBTITLE_SOURCES
+
 _FEEDBACK_SNAPSHOT_COLUMNS: Tuple[Tuple[str, str], ...] = (
     ("bvid", "TEXT NOT NULL DEFAULT ''"),
     ("page", "INTEGER NOT NULL DEFAULT 1"),
@@ -226,6 +237,118 @@ def repair_mismatched_feedback_refs(conn: sqlite3.Connection) -> int:
             )
             repaired += 1
     return repaired
+
+
+def capture_part_manual_edits(
+    conn: sqlite3.Connection,
+    bvid: str,
+    page: int,
+) -> List[Dict[str, Any]]:
+    """在整分 P 删除/重录前，捕获该分 P 内所有人工编辑或人工精校的字幕行."""
+    placeholders = ",".join("?" for _ in MANUAL_SUBTITLE_SOURCES)
+    rows = conn.execute(
+        f"""
+        SELECT up_name, bvid, page, pub_date, start_sec, end_sec,
+               content, scene_type, speaker_name, speaker_conf, is_visible, source
+          FROM subtitles
+         WHERE bvid = ? AND page = ? AND source IN ({placeholders})
+         ORDER BY start_sec ASC, id ASC
+        """,
+        (bvid, int(page), *MANUAL_SUBTITLE_SOURCES),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def restore_part_manual_edits(
+    conn: sqlite3.Connection,
+    bvid: str,
+    page: int,
+    manual_rows: Sequence[Dict[str, Any]],
+    *,
+    effective_scene: Optional[str] = None,
+    effective_visible: Optional[int] = None,
+) -> int:
+    """在整分 P 字幕重插完成后，将此前捕获的人工修改行按时间区间自动回填保护，避免被重录/融合覆盖."""
+    if not manual_rows:
+        return 0
+
+    placeholders = ",".join("?" for _ in MANUAL_SUBTITLE_SOURCES)
+    restored = 0
+    for m in manual_rows:
+        m_start = round(float(m["start_sec"]), 2)
+        m_end = round(float(m["end_sec"]), 2)
+        m_dur = max(0.05, m_end - m_start)
+        m_content = str(m["content"] or "").strip()
+        if not m_content:
+            continue
+
+        # 查找新插入的非手工字幕中，与该人工行时间高度重叠或起止几乎一致的机器行，移除后再回填人工行
+        candidates = conn.execute(
+            f"""
+            SELECT id, start_sec, end_sec, speaker_name, speaker_conf
+              FROM subtitles
+             WHERE bvid = ? AND page = ?
+               AND source NOT IN ({placeholders})
+               AND end_sec >= ? AND start_sec <= ?
+             ORDER BY start_sec ASC, id ASC
+            """,
+            (bvid, int(page), *MANUAL_SUBTITLE_SOURCES, m_start - 0.5, m_end + 0.5),
+        ).fetchall()
+
+        drop_ids: List[int] = []
+        best_spk = str(m.get("speaker_name") or "")
+        best_conf = round(float(m.get("speaker_conf") or 0.0), 3)
+        best_ov = -1.0
+        for c in candidates:
+            c_start = float(c["start_sec"])
+            c_end = float(c["end_sec"])
+            c_dur = max(0.05, c_end - c_start)
+            ov = min(c_end, m_end) - max(c_start, m_start)
+            near_exact = abs(c_start - m_start) <= 0.35 and abs(c_end - m_end) <= 0.35
+            if near_exact or (ov > 0.0 and (ov / m_dur >= 0.5 or ov / c_dur >= 0.5)):
+                drop_ids.append(int(c["id"]))
+                if not best_spk and str(c["speaker_name"] or "") and ov > best_ov:
+                    best_ov = ov
+                    best_spk = str(c["speaker_name"] or "")
+                    best_conf = round(float(c["speaker_conf"] or 0.0), 3)
+
+        if drop_ids:
+            drop_ph = ",".join("?" for _ in drop_ids)
+            conn.execute(f"DELETE FROM subtitles WHERE id IN ({drop_ph})", drop_ids)
+
+        scene_val = str(m.get("scene_type") or "unknown")
+        if scene_val == "unknown" and effective_scene:
+            scene_val = effective_scene
+        vis_val = int(effective_visible) if effective_visible is not None else int(m.get("is_visible", 1))
+        src_val = str(m.get("source") or "manual_edited")
+
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO subtitles (
+                up_name, bvid, page, pub_date,
+                start_sec, end_sec, content, content_fts,
+                scene_type, speaker_name, speaker_conf, is_visible, source
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(m["up_name"]),
+                bvid,
+                int(page),
+                str(m["pub_date"]),
+                m_start,
+                m_end,
+                m_content,
+                tokenize_for_fts(m_content),
+                scene_val,
+                best_spk,
+                best_conf,
+                vis_val,
+                src_val,
+            ),
+        )
+        restored += 1
+
+    return restored
 
 
 def capture_part_feedback_refs(
@@ -745,6 +868,7 @@ class CorpusDB:
         *,
         replace_existing: bool = False,
         apply_lyric_corrections: bool = True,
+        preserve_manual_edits: bool = True,
     ) -> Tuple[int, int]:
         """事务性写入视频分 P 元数据与字幕列表，返回 (新增条数, 忽略重复条数)."""
         effective_subtitles: Sequence[SubtitleRow] = subtitles
@@ -756,6 +880,10 @@ class CorpusDB:
             except Exception:
                 # 歌词库缺失或异常时绝不阻断正常字幕入库
                 effective_subtitles = subtitles
+
+        incoming_all_manual = bool(effective_subtitles) and all(
+            is_manual_subtitle_source(s.source) for s in effective_subtitles
+        )
 
         with self.session() as conn:
             existing = conn.execute(
@@ -771,8 +899,11 @@ class CorpusDB:
                 effective_visible = existing["is_visible"]
 
             feedback_refs: List[Dict[str, Any]] = []
+            manual_edits: List[Dict[str, Any]] = []
             if replace_existing:
                 feedback_refs = capture_part_feedback_refs(conn, video.bvid, video.page)
+                if preserve_manual_edits and not incoming_all_manual:
+                    manual_edits = capture_part_manual_edits(conn, video.bvid, video.page)
                 conn.execute(
                     "DELETE FROM subtitles WHERE bvid = ? AND page = ?",
                     (video.bvid, video.page),
@@ -818,6 +949,16 @@ class CorpusDB:
                 """,
                 rows_to_insert,
             )
+
+            if manual_edits:
+                restore_part_manual_edits(
+                    conn,
+                    video.bvid,
+                    video.page,
+                    manual_edits,
+                    effective_scene=effective_scene,
+                    effective_visible=effective_visible,
+                )
 
             if feedback_refs:
                 remap_part_feedback_refs(conn, video.bvid, video.page, feedback_refs)
@@ -1466,7 +1607,7 @@ class CorpusDB:
         with self.session() as conn:
             row = conn.execute(
                 """
-                SELECT id, bvid, page, start_sec, end_sec, content
+                SELECT id, bvid, page, start_sec, end_sec, content, source
                   FROM subtitles
                  WHERE id = ?
                 """,
@@ -1478,8 +1619,10 @@ class CorpusDB:
             old_start = round(float(row["start_sec"]), 2)
             old_end = round(float(row["end_sec"]), 2)
             old_content = str(row["content"] or "")
+            old_source = str(row["source"] or "")
             new_start = old_start if start_sec is None else round(float(start_sec), 2)
             new_end = old_end if end_sec is None else round(float(end_sec), 2)
+            new_source = old_source if is_manual_subtitle_source(old_source) else "manual_edited"
 
             if new_start < 0.0 or new_end < 0.0:
                 raise ValueError("起止秒数不能为负数")
@@ -1503,10 +1646,11 @@ class CorpusDB:
                            SET content = ?,
                                content_fts = ?,
                                start_sec = ?,
-                               end_sec = ?
+                               end_sec = ?,
+                               source = ?
                          WHERE id = ?
                         """,
-                        (cleaned, new_fts, new_start, new_end, int(subtitle_id)),
+                        (cleaned, new_fts, new_start, new_end, new_source, int(subtitle_id)),
                     )
                 except sqlite3.IntegrityError as exc:
                     raise ValueError("该分 P 同一时间段已存在完全相同的字幕内容") from exc
@@ -1547,6 +1691,7 @@ class CorpusDB:
             "old_end_sec": old_end,
             "start_sec": new_start,
             "end_sec": new_end,
+            "source": new_source if changed else old_source,
             "changed": changed,
         }
 

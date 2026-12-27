@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from .config import PROJECT_ROOT
-from .db import CorpusDB
+from .db import CorpusDB, is_manual_subtitle_source
 from .tokenizer import build_fts_query, tokenize_for_fts, tokenize_list
 
 DEFAULT_RULES_PATH = PROJECT_ROOT / "config" / "correction_rules.json"
@@ -421,12 +421,15 @@ def run_corpus_normalization(
 
         with db.session() as conn:
             rows = conn.execute(
-                f"SELECT id, up_name, bvid, page, pub_date, content FROM subtitles WHERE id IN ({ph})",
+                f"SELECT id, up_name, bvid, page, pub_date, content, source FROM subtitles WHERE id IN ({ph})",
                 chunk,
             ).fetchall()
 
             to_update: List[Tuple[str, str, int, str, int]] = []
             for r in rows:
+                if is_manual_subtitle_source(r["source"]):
+                    unchanged_count += 1
+                    continue
                 sid = int(r["id"])
                 up_name = str(r["up_name"])
                 pub_date = str(r["pub_date"] or "")
