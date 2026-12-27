@@ -144,8 +144,8 @@
           ctx.fillRect(
             x + pad + c * cell,
             y + pad + r * cell,
-            Math.ceil(cell + 0.15),
-            Math.ceil(cell + 0.15)
+            cell + 0.08,
+            cell + 0.08
           );
         }
       }
@@ -237,10 +237,14 @@
     const footerH = showQr ? 128 : 112;
     const H = topMetaH + beforeH + quoteH + afterH + srcH + footerH + 54;
 
+    const SCALE = 2.5; // 2250px 超清 Retina 分辨率，手机端放大与发群压缩后依然锐利
     const canvas = document.createElement("canvas");
-    canvas.width = W;
-    canvas.height = H;
+    canvas.width = Math.round(W * SCALE);
+    canvas.height = Math.round(H * SCALE);
     const ctx = canvas.getContext("2d");
+    ctx.scale(SCALE, SCALE);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
 
     const isDark = theme === "dark";
     const isPoster = theme === "member";
