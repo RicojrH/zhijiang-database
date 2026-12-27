@@ -4103,6 +4103,149 @@
         "博得之门"
       ],
       "note": "修复游戏《博德之门》误识为 伯德之门 / 博得之门"
+    },
+    {
+      "id": "meme_xiaoliq_t1",
+      "tier": 1,
+      "target": "小粒Q",
+      "pattern": "小[粒丽力立利栗弟]\\s*[Qq]",
+      "fts_probes": [
+        "小弟Q",
+        "小弟 Q",
+        "小丽Q",
+        "小丽 Q",
+        "小力Q",
+        "小力 Q",
+        "小立Q",
+        "小利Q",
+        "小栗Q",
+        "小粒q",
+        "小粒 Q"
+      ],
+      "note": "修复枝江经典梗「小粒Q」被 ASR 误识为 小弟 Q / 小丽Q / 小力Q 等变体"
+    },
+    {
+      "id": "jp_sabishii_t1",
+      "tier": 1,
+      "target": "さびしい",
+      "pattern": "傻逼[戏西系性心兮气些]|傻逼，心(?=\\s*night)",
+      "ignore_case": true,
+      "fts_probes": [
+        "傻逼"
+      ],
+      "note": "修复日语「さびしい（寂寞）」被 ASR 误识为 傻逼戏 / 傻逼西 / 傻逼系 / 傻逼兮 等粗口变体"
+    },
+    {
+      "id": "jp_chottomatte_t1",
+      "tier": 1,
+      "target": "ちょっと待って",
+      "pattern": "(?:秋冬|秋豆|求豆|抽豆|超多|抽多|桥豆|乔豆|巧豆|敲豆|球豆|丘豆|求求?他|敲他)妈的|(?<![a-zA-Z0-9\\u4e00-\\u9fff])豆妈的(?=，音乐停一下)",
+      "fts_probes": [
+        "妈的"
+      ],
+      "note": "修复日语「ちょっと待って（等一下）」被 ASR 误识为 秋冬妈的 / 求豆妈的 / 求他妈的 / 敲他妈的 等粗口变体"
+    },
+    {
+      "id": "brand_zhijiang_zhizhang_t2",
+      "tier": 2,
+      "target": "枝江",
+      "pattern": "(?:子)?智障(?=娱乐|游乐|大街|的朋友|小伙伴们|动物园|艺术生|东北的|的\\s*gamer|的?\\s*rapper|哥们|姐们|是新\\s*FIONA)|(?:(?<=我们)|(?<=刚来)|(?<=来))智障(?=也有|的时候)",
+      "ignore_case": true,
+      "fts_probes": [
+        "智障"
+      ],
+      "note": "仅在强枝江专有搭配下修复「枝江」被误识为「智障」，保留人工智障与正常口语语境"
+    },
+    {
+      "id": "typo_zhizuo_zhizhang_t2",
+      "tier": 2,
+      "target": "制作",
+      "pattern": "智障(?=了一个晚上|了一晚上)",
+      "fts_probes": [
+        "智障"
+      ],
+      "note": "修复「制作了一晚上」被 ASR 误识为「智障了一晚上」"
+    },
+    {
+      "id": "album_shenjingzhi_t1",
+      "tier": 1,
+      "target": "《神经志》",
+      "pattern": "《神经智障》",
+      "fts_probes": [
+        "神经智障"
+      ],
+      "note": "修复丁世光专辑《神经志》被误识为《神经智障》"
+    },
+    {
+      "id": "game_chaojijima_t1",
+      "tier": 1,
+      "target": "超级鸡马",
+      "pattern": "超级鸡巴",
+      "fts_probes": [
+        "超级鸡巴"
+      ],
+      "note": "修复游戏《超级鸡马》被 ASR 误识为 超级鸡巴"
+    },
+    {
+      "id": "food_wasabi_t2",
+      "tier": 2,
+      "target": "wasabi",
+      "pattern": "玩傻逼(?=，他看起来不像是会吃剩鱼)",
+      "fts_probes": [
+        "玩傻逼"
+      ],
+      "note": "修复「wasabi（芥末）」在生鱼片语境下被 ASR 误识为 玩傻逼"
+    },
+    {
+      "id": "lyric_cangmang_t1",
+      "tier": 1,
+      "target": "苍茫的天涯",
+      "pattern": "操妈的，天涯",
+      "fts_probes": [
+        "操妈的"
+      ],
+      "note": "修复《最炫民族风》歌词「苍茫的天涯」被 ASR 误识为 操妈的，天涯"
+    },
+    {
+      "id": "music_paodiao_t1",
+      "tier": 1,
+      "target": "跑调",
+      "pattern": "怕屌",
+      "fts_probes": [
+        "怕屌"
+      ],
+      "note": "修复唱歌「跑调」被 ASR 误识为 怕屌"
+    },
+    {
+      "id": "meme_diecici_t2",
+      "tier": 2,
+      "target": "叠词词",
+      "pattern": "屌丝字(?=叠词词)",
+      "fts_probes": [
+        "屌丝字"
+      ],
+      "note": "修复「叠词词」被 ASR 误识为 屌丝字"
+    },
+    {
+      "id": "typo_sima_sima_t1",
+      "tier": 1,
+      "target": "死嘛",
+      "pattern": "(?<=[笑爱])死妈",
+      "fts_probes": [
+        "笑死妈",
+        "爱死妈"
+      ],
+      "note": "修复「笑死嘛 / 爱死嘛」被 ASR 误识为 笑死妈 / 爱死妈"
+    },
+    {
+      "id": "jp_sumimasen_nima_t1",
+      "tier": 1,
+      "target": "すみません",
+      "pattern": "(?:苏|是)尼玛(?:谁呀|塞)|(?<![\\u4e00-\\u9fff])尼玛塞",
+      "fts_probes": [
+        "尼玛"
+      ],
+      "note": "修复日语「すみません」被 ASR 误识为 苏尼玛谁呀 / 是尼玛塞 / 尼玛塞"
     }
   ],
   "fuzzy_groups": [
@@ -4526,7 +4669,8 @@
       "小粒Q",
       "小粒q",
       "小丽Q",
-      "小力Q"
+      "小力Q",
+      "小弟Q"
     ],
     [
       "顶碗人",
