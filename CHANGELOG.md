@@ -1,5 +1,17 @@
 # 更新记录
 
+## 2026-12-28 — 首页成员卡片「最新录播」展示、多 P 排序修复与字幕质量防线加固
+
+### 前端体验与统计接口升级
+- **成员卡片展示各自最新录播**：[db.py](zhijiang_corpus/db.py) 的 `get_stats()` 新增按 `up_name` 分区窗口查询，为 `by_up` 中每位成员返回各自最新一场已收录录播（`bvid`、`page`、`title`、`pub_date`、`video_url`）；[app.js](frontend/app.js) 与 [styles.css](frontend/styles.css) 在桌面与移动端成员卡片底部新增「最新」录播行，支持点击标题直达 B 站原片、点击卡片其余区域继续按直播间筛选，并保留键盘可访问性。
+- **修复多 P 场次「最新录播」偶发显示非首 P**：将 [db.py](zhijiang_corpus/db.py) 中 `latest_video` 排序调整为 `ORDER BY pub_date DESC, pub_ts DESC, page ASC, updated_at DESC`，避免多线程声纹标注写回时间先后导致同场视频误显 P2/P4。
+- **新手功能引导同步更新**：在 [tour.js](frontend/tour.js) 中新增首页成员卡片聚光灯步骤，介绍各成员最新录播直达与快速筛选用法；同时在 [index.html](frontend/index.html) 更新站内更新日志。
+- **分享卡片超清画质**：[share-card.js](frontend/share-card.js) 渲染分辨率提升至 2.5× 超清（2250px 宽）。
+
+### 字幕融合防线与人工精校保护
+- **官方字幕脏词幻觉防火墙与纠词补充**：[subtitle_fusion.py](zhijiang_corpus/subtitle_fusion.py) 新增官方字幕脏词幻觉过滤，[correction_rules.json](config/correction_rules.json) 新增 21 条高频语音误识纠词规则。
+- **全链路人工精校保护**：[db.py](zhijiang_corpus/db.py)、[normalizer.py](zhijiang_corpus/normalizer.py)、[asr_backfill.py](zhijiang_corpus/asr_backfill.py) 与 [ingest.py](zhijiang_corpus/ingest.py) 全面保护后台人工修正过的字幕，在词表规范化、历史重断句及官方字幕融合时自动保留不被覆盖。
+
 ## 2026-12-27 — A-SOUL 六周年精校入库与全库准确度深度排查治理
 
 ### A-SOUL 六周年纪念直播逐帧逐句精校

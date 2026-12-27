@@ -317,6 +317,13 @@ def test_fastapi_endpoints_public_and_admin_separation(tmp_path: Path) -> None:
     assert st["latest_video"] is not None
     assert st["latest_video"]["bvid"].startswith("BV1")
     assert st["latest_video"]["video_url"].startswith("https://www.bilibili.com/video/")
+    assert st["by_up"]
+    for up_item in st["by_up"]:
+        if up_item["ok_parts"] > 0:
+            lv = up_item.get("latest_video")
+            assert lv is not None
+            assert lv["bvid"].startswith("BV1")
+            assert lv["video_url"].startswith("https://www.bilibili.com/video/")
     assert isinstance(st["announcements"], list)
     assert "visitors" in st and st["visitors"]["total_uv"] == 0
     # 校验访问统计：同一浏览器二次访问 UV 去重、PV 累加，爬虫不计入
@@ -3214,6 +3221,83 @@ def test_asr_backfill_broken_pipe_and_worker_crash_no_deadlock(
     )
     assert summary2.wall_sec < 10.0
     assert summary2.parts_ok == 0
+
+
+def test_stats_latest_video_prefers_page_one_and_populates_by_up(tmp_path: Path) -> None:
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord
+
+    db = CorpusDB(tmp_path / "latest_p1.db")
+    db.init_db()
+    # 乃琳同一场多 P：故意把 P2 的 updated_at 设得比 P1 更晚，模拟多线程声纹乱序写回
+    for page, updated_at in ((1, "2026-12-27T17:09:52Z"), (2, "2026-12-27T17:10:07Z")):
+        db.save_video_and_subtitles(
+            VideoRecord(
+                bvid="BV1MULTIPAGE1",
+                page=page,
+                cid=1000 + page,
+                up_name="乃琳",
+                title="【直播回放】【突击】鸣潮4.0！ 2026年12月27日14点场",
+                pub_date="2026-12-28",
+                pub_ts=1798390245,
+                duration_sec=3600,
+                subtitle_lan="fused-qwen3-ai-zh",
+                subtitle_status="ok",
+            ),
+            [
+                SubtitleRow(
+                    bvid="BV1MULTIPAGE1",
+                    page=page,
+                    up_name="乃琳",
+                    pub_date="2026-12-28",
+                    start_sec=1.0,
+                    end_sec=3.0,
+                    content=f"测试P{page}",
+                )
+            ],
+        )
+        with db.session() as conn:
+            conn.execute(
+                "UPDATE videos SET updated_at = ? WHERE bvid = ? AND page = ?",
+                (updated_at, "BV1MULTIPAGE1", page),
+            )
+    # 思诺另一场较早回放
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1SINUO00001",
+            page=1,
+            cid=2001,
+            up_name="思诺",
+            title="【直播回放】【电台】爱七日～ 2026年12月27日23点场",
+            pub_date="2026-12-28",
+            pub_ts=1798389676,
+            duration_sec=5400,
+            subtitle_lan="fused-qwen3-ai-zh",
+            subtitle_status="ok",
+        ),
+        [
+            SubtitleRow(
+                bvid="BV1SINUO00001",
+                page=1,
+                up_name="思诺",
+                pub_date="2026-12-28",
+                start_sec=1.0,
+                end_sec=3.0,
+                content="晚安电台",
+            )
+        ],
+    )
+
+    st = db.get_stats()
+    assert st["latest_video"]["bvid"] == "BV1MULTIPAGE1"
+    assert st["latest_video"]["page"] == 1
+    assert st["latest_video"]["video_url"] == "https://www.bilibili.com/video/BV1MULTIPAGE1/"
+
+    by_up = {row["up_name"]: row for row in st["by_up"]}
+    assert by_up["乃琳"]["latest_video"]["bvid"] == "BV1MULTIPAGE1"
+    assert by_up["乃琳"]["latest_video"]["page"] == 1
+    assert by_up["思诺"]["latest_video"]["bvid"] == "BV1SINUO00001"
+    assert by_up["思诺"]["latest_video"]["page"] == 1
+
 
 
 

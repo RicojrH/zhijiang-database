@@ -1799,6 +1799,48 @@ html[data-theme="dark"] .hot-rank-badge.is-hot {
   font-variant-numeric: tabular-nums;
 }
 
+.member-card-latest {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--divider);
+  font-size: 12px;
+  line-height: 1.42;
+  color: var(--ink-muted);
+  margin-top: auto;
+}
+
+.member-latest-tag {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 1px 5px;
+  margin-top: 1px;
+  border-radius: 5px;
+  background: var(--m-bg);
+  color: var(--m-ink);
+}
+
+.member-latest-link {
+  color: var(--ink-secondary);
+  text-decoration: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  transition: color 0.14s;
+}
+
+.member-latest-link:hover {
+  color: var(--m-ink);
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 2px;
+}
+
 /* 检索结果区域与上下翻页栏 */
 .results-section {
   margin-top: 20px;
@@ -5017,6 +5059,18 @@ body.modal-open {
     color: var(--ink-muted);
     margin-top: 2px;
     font-variant-numeric: tabular-nums;
+  }
+  .member-card-latest {
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid var(--divider);
+    gap: 5px;
+    font-size: 11px;
+    line-height: 1.38;
+  }
+  .member-latest-tag {
+    font-size: 10px;
+    padding: 1px 4px;
   }
 
   /* 严禁爬取提示沉底至首页末尾，保持清晰但不压迫首屏 */

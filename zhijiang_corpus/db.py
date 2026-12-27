@@ -1889,10 +1889,47 @@ class CorpusDB:
                  WHERE subtitle_status = 'ok'
                    AND is_visible = 1
                    AND pub_date != ''
-                 ORDER BY pub_date DESC, pub_ts DESC, updated_at DESC, page ASC
+                 ORDER BY pub_date DESC, pub_ts DESC, page ASC, updated_at DESC
                  LIMIT 1
                 """
             ).fetchone()
+            latest_by_up_rows = conn.execute(
+                """
+                SELECT up_name, bvid, page, title, pub_date, pub_ts
+                  FROM (
+                    SELECT up_name, bvid, page, title, pub_date, pub_ts,
+                           ROW_NUMBER() OVER (
+                             PARTITION BY up_name
+                             ORDER BY pub_date DESC, pub_ts DESC, page ASC, updated_at DESC
+                           ) AS rn
+                      FROM videos
+                     WHERE subtitle_status = 'ok'
+                       AND is_visible = 1
+                       AND pub_date != ''
+                  )
+                 WHERE rn = 1
+                """
+            ).fetchall()
+
+        latest_by_up: Dict[str, Dict[str, Any]] = {}
+        for r in latest_by_up_rows:
+            up_key = str(r["up_name"] or "")
+            u_bvid = str(r["bvid"] or "")
+            u_page = int(r["page"] or 1)
+            u_url = (
+                f"https://www.bilibili.com/video/{u_bvid}/?p={u_page}"
+                if u_page > 1
+                else f"https://www.bilibili.com/video/{u_bvid}/"
+            )
+            latest_by_up[up_key] = {
+                "bvid": u_bvid,
+                "page": u_page,
+                "title": str(r["title"] or ""),
+                "pub_date": str(r["pub_date"] or ""),
+                "video_url": u_url,
+            }
+        for row in by_up:
+            row["latest_video"] = latest_by_up.get(str(row.get("up_name") or ""))
 
         latest_video: Optional[Dict[str, Any]] = None
         if latest_video_row:

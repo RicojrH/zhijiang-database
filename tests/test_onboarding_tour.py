@@ -41,5 +41,7 @@ def test_frontend_has_help_entries_and_tour_assets() -> None:
     assert "zj_corpus_tour_v1_done" in tour_js
     assert "desktopExportPanel" in tour_js
     assert "enterResultsDemo" in tour_js
+    assert "member-cards" in tour_js
+    assert "#memberGrid" in tour_js
     assert "is-mobile-bottom" in tour_css
     assert "is-mobile-top" in tour_css

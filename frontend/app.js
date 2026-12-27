@@ -1610,8 +1610,22 @@
       const partsText = stat ? `${formatNumber(stat.ok_parts)} 个分P` : "—";
       const linesText = stat ? `${formatNumber(stat.subtitle_lines)} 条字幕` : "—";
       const linesShort = stat ? `${formatCompactWan(stat.subtitle_lines)}条` : "—";
+      const lv = stat && stat.latest_video && stat.latest_video.bvid ? stat.latest_video : null;
+      let latestHtml = "";
+      if (lv) {
+        const cleanTitle = (lv.title || lv.bvid).replace(/^【直播回放】\s*/, "");
+        const partSuffix = lv.page && lv.page > 1 ? ` · P${lv.page}` : "";
+        const fullTitle = `最新录播：${lv.title || lv.bvid}${partSuffix}`;
+        const href = esc(lv.video_url || `https://www.bilibili.com/video/${lv.bvid}/`);
+        latestHtml = `
+          <div class="member-card-latest">
+            <span class="member-latest-tag">最新</span>
+            <a class="member-latest-link" href="${href}" target="_blank" rel="noopener noreferrer" title="${esc(fullTitle)}">${esc(cleanTitle)}${esc(partSuffix)}</a>
+          </div>
+        `;
+      }
       return `
-        <button type="button" class="member-card" data-up="${esc(m.up_name)}"
+        <div class="member-card" role="button" tabindex="0" data-up="${esc(m.up_name)}"
           style="--m-color:${color};--m-bg:${t.bg};--m-ink:${t.ink};">
           <div class="member-card-top">
             <div class="member-id">
@@ -1628,14 +1642,24 @@
             <span>${partsText}</span>
             <span>${linesText}</span>
           </div>
-        </button>
+          ${latestHtml}
+        </div>
       `;
     }).join("");
 
     $("memberGrid").querySelectorAll(".member-card").forEach((card) => {
-      card.addEventListener("click", () => {
+      card.addEventListener("click", (e) => {
+        if (e.target && e.target.closest && e.target.closest("a")) return;
         toggleMember(card.dataset.up || "", true, true);
         window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      card.addEventListener("keydown", (e) => {
+        if (e.target && e.target.closest && e.target.closest("a")) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleMember(card.dataset.up || "", true, true);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
       });
     });
 

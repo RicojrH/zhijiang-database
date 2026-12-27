@@ -362,6 +362,21 @@
       });
     }
 
+    if (!inResults) {
+      steps.push({
+        id: "member-cards",
+        kicker: "收录概览",
+        title: "成员卡片直看各自最新录播",
+        desc: mobile
+          ? "首页下方成员色卡展示每位成员的字幕规模与最新已收录录播：点卡片可快速按该直播间筛选，点底部「最新」标题可直达 B 站原片。"
+          : "首页下方每位成员卡片展示当前收录分 P、字幕条数与该成员最新一场已收录录播：点卡片可快速按该直播间筛选，点底部「最新」标题可直达 B 站原片。",
+        chips: ["一眼看各人最新场次", "点击标题直达原片", "点击卡片快速筛选"],
+        target: "#memberGrid",
+        placement: "top",
+        beforeEnter: exitResultsDemo,
+      });
+    }
+
     steps.push({
       id: "result-card",
       kicker: "搜出结果后",
