@@ -43,5 +43,7 @@ def test_frontend_has_help_entries_and_tour_assets() -> None:
     assert "enterResultsDemo" in tour_js
     assert "member-cards" in tour_js
     assert "#memberGrid" in tour_js
+    assert "is-empty" in tour_js
+    assert "data-tour-demo-card" in tour_css
     assert "is-mobile-bottom" in tour_css
     assert "is-mobile-top" in tour_css

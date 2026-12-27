@@ -62,6 +62,13 @@
   transform: scale(0.95);
 }
 
+/* 引导演示结果卡取消渐入延迟，确保首帧即刻可测量并被聚光灯准确定位 */
+.hit-card[data-tour-demo-card] {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
 /* 引导总容器 */
 .zj-tour-root {
   position: fixed;

@@ -25,7 +25,10 @@
   function isElementVisible(el) {
     if (!el || !el.isConnected) return false;
     const style = window.getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) === 0) {
+    if (style.display === "none" || style.visibility === "hidden") {
+      return false;
+    }
+    if (Number(style.opacity) === 0 && (!style.animationName || style.animationName === "none")) {
       return false;
     }
     const r = el.getBoundingClientRect();
@@ -227,6 +230,7 @@
         hitListHtml: hitList ? hitList.innerHTML : "",
         summaryText: summaryEl ? summaryEl.textContent : "",
         mobileTipHidden: mobileTip ? mobileTip.classList.contains("hidden") : false,
+        mobileTipEmpty: mobileTip ? mobileTip.classList.contains("is-empty") : false,
         idleHidden: idleView ? idleView.classList.contains("hidden") : false,
         activeHidden: activeView ? activeView.classList.contains("hidden") : true,
         countText: countText ? countText.textContent : "0",
@@ -246,7 +250,9 @@
     }
     const showExport = Boolean(withExportActive && !isMobile());
     if (hitList) hitList.innerHTML = buildDemoHitCardsHtml(showExport);
-    if (mobileTip) mobileTip.classList.remove("hidden");
+    if (mobileTip) {
+      mobileTip.classList.remove("hidden", "is-empty", "is-dismissing");
+    }
     document.body.classList.toggle("is-export-mode", showExport);
     if (idleView) idleView.classList.toggle("hidden", showExport);
     if (activeView) activeView.classList.toggle("hidden", !showExport);
@@ -279,7 +285,10 @@
     if (results) results.classList.add("hidden");
     if (hitList) hitList.innerHTML = snap.hitListHtml;
     if (summaryEl) summaryEl.textContent = snap.summaryText;
-    if (mobileTip) mobileTip.classList.toggle("hidden", snap.mobileTipHidden);
+    if (mobileTip) {
+      mobileTip.classList.toggle("hidden", snap.mobileTipHidden);
+      mobileTip.classList.toggle("is-empty", snap.mobileTipEmpty);
+    }
     if (idleView) idleView.classList.toggle("hidden", snap.idleHidden);
     if (activeView) activeView.classList.toggle("hidden", snap.activeHidden);
     if (countText) countText.textContent = snap.countText;
@@ -371,7 +380,13 @@
           ? "首页下方成员色卡展示每位成员的字幕规模与最新已收录录播：点卡片可快速按该直播间筛选，点底部「最新」标题可直达 B 站原片。"
           : "首页下方每位成员卡片展示当前收录分 P、字幕条数与该成员最新一场已收录录播：点卡片可快速按该直播间筛选，点底部「最新」标题可直达 B 站原片。",
         chips: ["一眼看各人最新场次", "点击标题直达原片", "点击卡片快速筛选"],
-        target: "#memberGrid",
+        target: () => {
+          if (isMobile()) {
+            const firstRow = Array.from(document.querySelectorAll("#memberGrid .member-card")).slice(0, 2);
+            if (firstRow.length) return firstRow;
+          }
+          return document.getElementById("memberGrid");
+        },
         placement: "top",
         beforeEnter: exitResultsDemo,
       });
@@ -504,7 +519,7 @@
     });
   }
 
-  function scrollTargetIntoView(elements) {
+  function scrollTargetIntoView(elements, instant) {
     if (!elements.length) return;
     if (elements.some((el) => isFixedOrSticky(el))) return;
     const rect = getUnionRect(elements);
@@ -512,8 +527,11 @@
     const vh = window.innerHeight;
     const headerH = getHeaderHeight();
     const mobile = isMobile();
-    const topSafe = headerH + 16;
-    const bottomSafe = mobile ? Math.min(265, Math.round(vh * 0.44)) : 120;
+    const cardH = cardEl ? Math.ceil(cardEl.getBoundingClientRect().height || 0) : 0;
+    const topSafe = headerH + 14;
+    const bottomSafe = mobile
+      ? Math.min(Math.max(cardH + 18, 250), Math.round(vh * 0.48))
+      : 120;
     const visibleH = Math.max(120, vh - topSafe - bottomSafe);
 
     if (rect.top >= topSafe && rect.bottom <= vh - bottomSafe) return;
@@ -522,8 +540,8 @@
     if (!mobile && rect.height < visibleH) {
       targetScrollY = window.scrollY + rect.top - Math.max(topSafe, (vh - rect.height) * 0.28);
     }
-    targetScrollY = Math.max(0, targetScrollY);
-    window.scrollTo({ top: targetScrollY, behavior: "smooth" });
+    targetScrollY = Math.max(0, Math.round(targetScrollY));
+    window.scrollTo({ top: targetScrollY, behavior: instant ? "auto" : "smooth" });
   }
 
   function clampSpotRect(raw, pad) {
@@ -579,7 +597,8 @@
     spotlightEl.style.height = `${Math.round(spot.height)}px`;
 
     if (mobile) {
-      const dockTop = spot.bottom > vh - 140 && spot.top > vh * 0.45;
+      const cardH = Math.ceil(cardEl.getBoundingClientRect().height || 240);
+      const dockTop = spot.bottom > vh - cardH - 12 && spot.top > cardH + 20;
       cardEl.classList.add(dockTop ? "is-mobile-top" : "is-mobile-bottom");
       cardEl.style.left = "";
       cardEl.style.top = "";
@@ -654,9 +673,11 @@
     if (!step) return;
     currentIndex = index;
 
+    const wasResults = isResultsView();
     if (typeof step.beforeEnter === "function") {
       try { step.beforeEnter(); } catch (_) {}
     }
+    const viewSwitched = wasResults !== isResultsView();
 
     rootEl.querySelector("[data-tour-step-pill]").textContent = `${index + 1} / ${activeSteps.length}`;
     rootEl.querySelector("[data-tour-kicker]").textContent = step.kicker || "";
@@ -687,8 +708,14 @@
     rootEl.querySelector("[data-tour-next]").textContent = isFirst ? "开始引导" : (isLast ? "开始检索" : "下一步");
 
     const elements = resolveTargetElements(step.target);
-    scrollTargetIntoView(elements);
+    scrollTargetIntoView(elements, viewSwitched);
     positionOverlay();
+    requestAnimationFrame(() => {
+      if (!isOpen || currentIndex !== index) return;
+      const elNow = resolveTargetElements(step.target);
+      if (elNow.length) scrollTargetIntoView(elNow, viewSwitched);
+      positionOverlay();
+    });
     setTimeout(schedulePosition, 120);
     setTimeout(schedulePosition, 340);
   }
