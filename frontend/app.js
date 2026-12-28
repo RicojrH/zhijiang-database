@@ -145,9 +145,16 @@
     return resp;
   }
 
+  function getAuthorBilibiliUrl() {
+    const uid = String(state.feedback.bilibiliUid || "").replace(/\D+/g, "");
+    if (uid) return `https://space.bilibili.com/${uid}`;
+    return state.site.author_bilibili_url || "https://space.bilibili.com/396896138";
+  }
+
   function feedbackControlHtml(it) {
     const id = Number(it.id);
     if (!state.feedback.enabled) return "";
+    const dmUrl = getAuthorBilibiliUrl();
     const reasonsHtml = FEEDBACK_REASONS.map((item) => `
       <button type="button" class="feedback-reason" data-feedback-reason="${item.value}" data-feedback-id="${id}">
         ${esc(item.label)}
@@ -160,6 +167,7 @@
         <div class="feedback-popover hidden" id="feedback-pop-${id}" role="group" aria-label="字幕哪里不准确">
           <span class="feedback-popover-label">请选择原因</span>
           <div class="feedback-reasons">${reasonsHtml}</div>
+          <div class="feedback-popover-dm">如果你想跟进反馈进度，请<a class="feedback-dm-link" href="${esc(dmUrl)}" target="_blank" rel="noopener noreferrer">B站私信站长</a>~</div>
         </div>
         <span class="feedback-inline-status" role="status"></span>
       </div>`;
@@ -1916,12 +1924,14 @@
         state.currentItems = [];
         syncExportUI();
         const canReportNoResult = Boolean(state.feedback.enabled && q);
+        const dmUrl = getAuthorBilibiliUrl();
         const noResultFeedbackHtml = canReportNoResult
           ? `
             <div class="empty-feedback-box">
               <div class="empty-feedback-text">
                 <div>如果你确信这句话说过但无匹配结果，可以<button type="button" class="empty-feedback-btn" id="noResultFeedbackBtn">点击反馈</button></div>
                 <div>站长将根据你的反馈筛查并修正结果~</div>
+                <div class="empty-feedback-dm">如果你想跟进反馈进度，请<a class="feedback-dm-link" href="${esc(dmUrl)}" target="_blank" rel="noopener noreferrer">B站私信站长</a>~</div>
               </div>
               <div class="empty-feedback-status" id="noResultFeedbackStatus" role="status"></div>
             </div>

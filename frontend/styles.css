@@ -2327,6 +2327,28 @@ mark {
   font-size: 11.5px;
 }
 
+.feedback-popover-dm {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--divider);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+
+.feedback-dm-link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 2px;
+  margin: 0 2px;
+}
+
+.feedback-dm-link:hover {
+  text-decoration-style: solid;
+}
+
 .feedback-reasons {
   display: flex;
   flex-wrap: wrap;
@@ -2521,6 +2543,12 @@ mark {
   border-top: 1px dashed var(--divider);
   font-size: 13.5px;
   line-height: 1.75;
+  color: var(--ink-muted);
+}
+
+.empty-feedback-dm {
+  margin-top: 4px;
+  font-size: 12.5px;
   color: var(--ink-muted);
 }
 
