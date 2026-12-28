@@ -28,6 +28,7 @@ from .config import (
     FEEDBACK_REASON_SET,
     FEEDBACK_REASONS,
     PROJECT_ROOT,
+    SUBTITLE_FEEDBACK_REASON_SET,
 )
 from .db import CorpusDB, ensure_subtitle_feedback_schema
 
@@ -362,7 +363,7 @@ class FeedbackService:
             normalized_reason = None
         else:
             normalized_reason = (reason or "").strip() or None
-            if normalized_reason not in FEEDBACK_REASON_SET:
+            if normalized_reason not in SUBTITLE_FEEDBACK_REASON_SET:
                 raise ValueError("不准确原因不在白名单内")
 
         now = self._utc_now()
@@ -518,6 +519,125 @@ class FeedbackService:
         finally:
             conn.close()
 
+    def submit_no_result(
+        self,
+        *,
+        search_query: str,
+        client_ip: str,
+        up_name: str = "",
+        speaker: str = "",
+        scene_type: str = "",
+        date_from: str = "",
+        date_to: str = "",
+        bvid: str = "",
+        fuzzy: bool = True,
+        dedup_hours: int = 24,
+    ) -> Dict[str, Any]:
+        """记录“搜索无匹配结果但确信说过”的缺词/漏词反馈（subtitle_id=0, reason='no_result'）."""
+        cleaned_query = clean_feedback_text(search_query, max_length=128)
+        if not cleaned_query:
+            raise ValueError("search_query 不能为空")
+
+        cleaned_up = clean_feedback_text(up_name, max_length=64)
+        cleaned_speaker = clean_feedback_text(speaker, max_length=64)
+        cleaned_scene = clean_feedback_text(scene_type, max_length=32)
+        cleaned_from = clean_feedback_text(date_from, max_length=16)
+        cleaned_to = clean_feedback_text(date_to, max_length=16)
+        cleaned_bvid = clean_feedback_text(bvid, max_length=24)
+
+        scope_parts: List[str] = []
+        if cleaned_up:
+            scope_parts.append(f"直播间：{cleaned_up}")
+        if cleaned_speaker:
+            scope_parts.append(f"发言人：{cleaned_speaker}")
+        if cleaned_scene:
+            scope_parts.append(f"场景：{cleaned_scene}")
+        if cleaned_from or cleaned_to:
+            scope_parts.append(f"日期：{cleaned_from or '不限'}~{cleaned_to or '不限'}")
+        if cleaned_bvid:
+            scope_parts.append(f"BV：{cleaned_bvid}")
+        scope_parts.append("模糊扩展：开启" if fuzzy else "模糊扩展：关闭")
+        scope_text = " · ".join(scope_parts) if scope_parts else "全库范围"
+        context_summary = f"【搜索无结果反馈】搜索词：{cleaned_query}（{scope_text}）"
+
+        now = self._utc_now()
+        now_iso = self._iso(now)
+        cutoff_iso = self._iso(now - timedelta(hours=max(1, int(dedup_hours))))
+
+        conn = self.db.connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            ensure_subtitle_feedback_schema(conn)
+            duplicate = conn.execute(
+                """
+                SELECT id, subtitle_content, up_name, bvid
+                  FROM subtitle_feedback
+                 WHERE client_ip = ?
+                   AND subtitle_id = 0
+                   AND reason = 'no_result'
+                   AND LOWER(search_query) = LOWER(?)
+                   AND created_at >= ?
+                 ORDER BY id DESC
+                 LIMIT 1
+                """,
+                (client_ip, cleaned_query, cutoff_iso),
+            ).fetchone()
+            if duplicate:
+                changed = (
+                    str(duplicate["subtitle_content"] or "") != context_summary
+                    or str(duplicate["up_name"] or "") != cleaned_up
+                    or str(duplicate["bvid"] or "") != cleaned_bvid
+                )
+                if changed:
+                    conn.execute(
+                        """
+                        UPDATE subtitle_feedback
+                           SET up_name = ?, bvid = ?, subtitle_content = ?, updated_at = ?
+                         WHERE id = ?
+                        """,
+                        (cleaned_up, cleaned_bvid, context_summary, now_iso, int(duplicate["id"])),
+                    )
+                conn.commit()
+                return {
+                    "id": int(duplicate["id"]),
+                    "duplicate": True,
+                    "updated": bool(changed),
+                    "message": "已收到反馈，站长将根据你的反馈筛查并修正结果~",
+                }
+
+            cur = conn.execute(
+                """
+                INSERT INTO subtitle_feedback (
+                    subtitle_id, search_query, is_accurate, reason,
+                    client_ip, status,
+                    bvid, page, pub_date, start_sec, end_sec, up_name, subtitle_content,
+                    created_at, updated_at
+                ) VALUES (0, ?, 0, 'no_result', ?, 0, ?, 1, '', 0.0, 0.0, ?, ?, ?, ?)
+                """,
+                (
+                    cleaned_query,
+                    client_ip,
+                    cleaned_bvid,
+                    cleaned_up,
+                    context_summary,
+                    now_iso,
+                    now_iso,
+                ),
+            )
+            feedback_id = int(cur.lastrowid)
+            conn.commit()
+            return {
+                "id": feedback_id,
+                "duplicate": False,
+                "updated": False,
+                "message": "已收到反馈，站长将根据你的反馈筛查并修正结果~",
+            }
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
     def list_feedback(
         self,
         *,
@@ -566,7 +686,8 @@ class FeedbackService:
                        COALESCE(NULLIF(s.up_name, ''), f.up_name, '') AS up_name
                   FROM subtitle_feedback f
                   LEFT JOIN subtitles s
-                         ON s.id = f.subtitle_id
+                         ON f.subtitle_id > 0
+                        AND s.id = f.subtitle_id
                         AND (f.bvid = '' OR (s.bvid = f.bvid AND s.page = f.page))
                   {where_sql}
                  ORDER BY CASE WHEN f.status = 0 THEN 0 ELSE 1 END,
@@ -582,7 +703,8 @@ class FeedbackService:
                        SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) AS handled,
                        SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END) AS ignored,
                        SUM(CASE WHEN is_accurate = 1 THEN 1 ELSE 0 END) AS accurate,
-                       SUM(CASE WHEN is_accurate = 0 THEN 1 ELSE 0 END) AS inaccurate
+                       SUM(CASE WHEN is_accurate = 0 THEN 1 ELSE 0 END) AS inaccurate,
+                       SUM(CASE WHEN reason = 'no_result' THEN 1 ELSE 0 END) AS no_result
                   FROM subtitle_feedback
                 """
             ).fetchone()
@@ -592,7 +714,7 @@ class FeedbackService:
             "items": [dict(row) for row in rows],
             "counts": {
                 key: int(counts_row[key] or 0)
-                for key in ("total", "pending", "handled", "ignored", "accurate", "inaccurate")
+                for key in ("total", "pending", "handled", "ignored", "accurate", "inaccurate", "no_result")
             },
         }
 
@@ -635,21 +757,26 @@ class FeedbackService:
                        COALESCE(MAX(s.start_sec), MAX(f.start_sec), 0) AS start_sec,
                        COALESCE(MAX(s.end_sec), MAX(f.end_sec), 0) AS end_sec,
                        COALESCE(NULLIF(MAX(s.up_name), ''), MAX(f.up_name), '') AS up_name,
-                       (
-                           SELECT f2.search_query
-                             FROM subtitle_feedback f2
-                            WHERE f2.subtitle_id = f.subtitle_id
-                              AND (f.bvid = '' OR f2.bvid = f.bvid OR f2.bvid = '')
-                              AND f2.is_accurate = 0
-                              AND f2.search_query != ''
-                            ORDER BY f2.created_at DESC, f2.id DESC
-                            LIMIT 1
-                       ) AS latest_search_query
+                       CASE
+                           WHEN f.subtitle_id = 0 THEN MAX(f.search_query)
+                           ELSE (
+                               SELECT f2.search_query
+                                 FROM subtitle_feedback f2
+                                WHERE f2.subtitle_id = f.subtitle_id
+                                  AND (f.bvid = '' OR f2.bvid = f.bvid OR f2.bvid = '')
+                                  AND f2.is_accurate = 0
+                                  AND f2.search_query != ''
+                                ORDER BY f2.created_at DESC, f2.id DESC
+                                LIMIT 1
+                           )
+                       END AS latest_search_query
                   FROM subtitle_feedback f
                   LEFT JOIN subtitles s
-                         ON s.id = f.subtitle_id
+                         ON f.subtitle_id > 0
+                        AND s.id = f.subtitle_id
                         AND (f.bvid = '' OR (s.bvid = f.bvid AND s.page = f.page))
                  GROUP BY CASE
+                              WHEN f.subtitle_id = 0 THEN 'no_result:' || LOWER(f.search_query)
                               WHEN s.id IS NOT NULL THEN 'id:' || s.id
                               ELSE 'snap:' || f.subtitle_id || ':' || f.bvid || ':' || f.page
                           END

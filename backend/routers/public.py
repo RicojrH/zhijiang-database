@@ -14,6 +14,7 @@ from zhijiang_corpus.config import AppConfig, PROJECT_ROOT, VALID_SCENE_TYPES
 from zhijiang_corpus.db import CorpusDB
 from zhijiang_corpus.feedback import (
     FEEDBACK_REASON_SET,
+    SUBTITLE_FEEDBACK_REASON_SET,
     FeedbackRateLimiter,
     FeedbackSecurityConfig,
     FeedbackService,
@@ -74,12 +75,63 @@ class SubtitleFeedbackRequest(BaseModel):
     @model_validator(mode="after")
     def validate_reason_for_verdict(self) -> "SubtitleFeedbackRequest":
         if self.is_accurate == 1:
-            if self.reason is not None and self.reason not in FEEDBACK_REASON_SET:
+            if self.reason is not None and self.reason not in SUBTITLE_FEEDBACK_REASON_SET:
                 raise ValueError("reason 不在预设白名单内")
             self.reason = None
-        elif self.reason not in FEEDBACK_REASON_SET:
+        elif self.reason not in SUBTITLE_FEEDBACK_REASON_SET:
             raise ValueError("不准确时必须选择预设原因")
         return self
+
+
+class NoResultFeedbackRequest(BaseModel):
+    search_query: str = Field(..., min_length=1, max_length=128, description="未命中结果的搜索关键词")
+    up_name: str = Field(default="", max_length=64, description="可选：当时筛选的直播间")
+    speaker: str = Field(default="", max_length=64, description="可选：当时筛选的发言人")
+    scene_type: str = Field(default="", max_length=32, description="可选：当时筛选的场景标签")
+    date_from: str = Field(default="", max_length=16, description="可选：起始日期")
+    date_to: str = Field(default="", max_length=16, description="可选：截止日期")
+    bvid: str = Field(default="", max_length=24, description="可选：限定 BV 号")
+    fuzzy: bool = Field(default=True, description="当时是否开启同音模糊扩展")
+
+    @field_validator("search_query", mode="before")
+    @classmethod
+    def validate_search_query(cls, value: Any) -> str:
+        if value is None or not isinstance(value, (str, int, float)):
+            raise ValueError("search_query 必须是纯文本")
+        cleaned = clean_feedback_text(value, max_length=128)
+        if not cleaned:
+            raise ValueError("search_query 不能为空")
+        return cleaned
+
+    @field_validator("up_name", "speaker", mode="before")
+    @classmethod
+    def validate_filter_names(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        if not isinstance(value, (str, int, float)):
+            raise ValueError("筛选字段必须是纯文本")
+        return clean_feedback_text(value, max_length=64)
+
+    @field_validator("scene_type", mode="before")
+    @classmethod
+    def validate_scene_type(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        return clean_feedback_text(value, max_length=32)
+
+    @field_validator("date_from", "date_to", mode="before")
+    @classmethod
+    def validate_dates(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        return clean_feedback_text(value, max_length=16)
+
+    @field_validator("bvid", mode="before")
+    @classmethod
+    def validate_bvid(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        return clean_feedback_text(value, max_length=24)
 
 
 def _load_announcements() -> List[Dict[str, Any]]:
@@ -186,6 +238,49 @@ def build_public_router(
             )
         except SubtitleNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"ok": True, **result}
+
+    @router.post("/feedback/no-result", summary="提交搜索无匹配结果的疑似漏词/识别偏差反馈")
+    def submit_no_result_feedback(
+        body: NoResultFeedbackRequest,
+        request: Request,
+        response: Response,
+    ) -> Dict[str, Any]:
+        settings = load_feedback_settings(PROJECT_ROOT)
+        if not settings["enableFeedback"]:
+            raise HTTPException(status_code=403, detail="字幕反馈入口已暂时关闭")
+
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        client_ip = resolve_feedback_client_ip(request, feedback_security.trusted_proxy_cidrs)
+        decision = feedback_limiter.check(client_ip)
+        response.headers["X-RateLimit-Limit"] = str(decision.limit)
+        response.headers["X-RateLimit-Remaining"] = str(decision.remaining)
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=429,
+                detail=f"反馈过于频繁，请等待 {decision.retry_after} 秒后再试。",
+                headers={
+                    "Retry-After": str(decision.retry_after),
+                    "X-RateLimit-Limit": str(decision.limit),
+                    "X-RateLimit-Remaining": "0",
+                },
+            )
+
+        try:
+            result = feedback_service.submit_no_result(
+                search_query=body.search_query,
+                client_ip=client_ip,
+                up_name=body.up_name,
+                speaker=body.speaker,
+                scene_type=body.scene_type,
+                date_from=body.date_from,
+                date_to=body.date_to,
+                bvid=body.bvid,
+                fuzzy=body.fuzzy,
+                dedup_hours=feedback_security.dedup_hours,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, **result}

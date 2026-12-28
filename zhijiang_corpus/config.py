@@ -24,10 +24,12 @@ FEEDBACK_REASON_OPTIONS: tuple[tuple[str, str], ...] = (
     ("timeline", "时间轴不同步"),
     ("wrong_video", "对应回放 / 分P错误"),
     ("missing_text", "漏词 / 缺失片段"),
+    ("no_result", "搜索无结果 / 疑似漏词"),
     ("other", "其他"),
 )
 FEEDBACK_REASONS: tuple[str, ...] = tuple(key for key, _ in FEEDBACK_REASON_OPTIONS)
 FEEDBACK_REASON_SET = frozenset(FEEDBACK_REASONS)
+SUBTITLE_FEEDBACK_REASON_SET = frozenset(key for key in FEEDBACK_REASONS if key != "no_result")
 FEEDBACK_REASON_LABELS: Dict[str, str] = dict(FEEDBACK_REASON_OPTIONS)
 
 # 启动时自动加载项目根目录 .env（如存在）

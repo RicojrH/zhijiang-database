@@ -240,6 +240,59 @@
     }
   }
 
+  async function submitNoResultFeedback(payload, btn, statusEl) {
+    if (!btn || btn.disabled) return;
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "提交中…";
+    if (statusEl) {
+      statusEl.className = "empty-feedback-status";
+      statusEl.textContent = "";
+    }
+    try {
+      const resp = await fetch(`${API_BASE}/api/v1/feedback/no-result`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      let data = {};
+      try { data = await resp.json(); } catch (_) {}
+      if (!resp.ok) {
+        if (resp.status === 403) {
+          btn.textContent = "反馈已关闭";
+          if (statusEl) {
+            statusEl.className = "empty-feedback-status is-error";
+            statusEl.textContent = data.detail || "反馈入口暂未开放";
+          }
+          return;
+        }
+        const message = typeof data.detail === "string"
+          ? data.detail
+          : (resp.status === 429 ? "反馈过于频繁，请稍后再试。" : "反馈提交失败，请稍后再试。");
+        btn.disabled = false;
+        btn.textContent = origText;
+        if (statusEl) {
+          statusEl.className = "empty-feedback-status is-error";
+          statusEl.textContent = message;
+        }
+        return;
+      }
+      btn.classList.add("is-submitted");
+      btn.textContent = "已反馈 ✓";
+      if (statusEl) {
+        statusEl.className = "empty-feedback-status is-success";
+        statusEl.textContent = data.message || `已收到反馈，站长将根据你搜索的「${payload.search_query}」筛查并修正结果~`;
+      }
+    } catch (_) {
+      btn.disabled = false;
+      btn.textContent = origText;
+      if (statusEl) {
+        statusEl.className = "empty-feedback-status is-error";
+        statusEl.textContent = "网络暂时不可用，请稍后再试。";
+      }
+    }
+  }
+
   function isDarkMode() {
     return document.documentElement.dataset.theme === "dark";
   }
@@ -1862,11 +1915,43 @@
       if (!data.items || !data.items.length) {
         state.currentItems = [];
         syncExportUI();
+        const canReportNoResult = Boolean(state.feedback.enabled && q);
+        const noResultFeedbackHtml = canReportNoResult
+          ? `
+            <div class="empty-feedback-box">
+              <div class="empty-feedback-text">
+                如果你确信这句话说过但无匹配结果，可以
+                <button type="button" class="empty-feedback-btn" id="noResultFeedbackBtn">点击反馈</button>，站长将根据你的反馈筛查并修正结果~
+              </div>
+              <div class="empty-feedback-status" id="noResultFeedbackStatus" role="status"></div>
+            </div>
+          `
+          : "";
         $("hitList").innerHTML = `
           <div class="state-box">
-            没有找到匹配的字幕条目。可以尝试缩短关键词、开启“同音/别称模糊扩展”或切换至“全部直播间”与“全部发言人”。
+            <div>没有找到匹配的字幕条目。可以尝试缩短关键词、开启“同音/别称模糊扩展”或切换至“全部直播间”与“全部发言人”。</div>
+            ${noResultFeedbackHtml}
           </div>
         `;
+        if (canReportNoResult) {
+          const btn = $("noResultFeedbackBtn");
+          const statusEl = $("noResultFeedbackStatus");
+          if (btn) {
+            const noResultPayload = {
+              search_query: q,
+              up_name: state.selectedUps.size > 0 ? Array.from(state.selectedUps).join(",") : "",
+              speaker: state.selectedSpeakers.size > 0 ? Array.from(state.selectedSpeakers).join(",") : "",
+              scene_type: state.selectedScenes.size > 0 ? Array.from(state.selectedScenes).join(",") : "",
+              date_from: df || "",
+              date_to: dt || "",
+              bvid: bv || "",
+              fuzzy: Boolean(fuzzy)
+            };
+            btn.addEventListener("click", () => {
+              submitNoResultFeedback(noResultPayload, btn, statusEl);
+            });
+          }
+        }
         return;
       }
 

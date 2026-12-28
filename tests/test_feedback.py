@@ -1038,3 +1038,109 @@ def test_cloud_feedback_bridge_forwards_reason_filter(monkeypatch: pytest.Monkey
     assert "reason='wrong_speaker'" in commands[-1]
 
 
+def test_no_result_search_feedback_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_file, subtitle_id = _seed_db(tmp_path)
+    config_path = tmp_path / "feedback.json"
+    _write_config(config_path, enabled=True)
+    _configure(monkeypatch, config_path)
+    monkeypatch.setenv("ZJ_FEEDBACK_TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
+
+    pub = TestClient(create_app(db_path=db_file, enable_admin=False), client=("127.0.0.1", 50000))
+    admin = TestClient(create_app(db_path=db_file, enable_admin=True), client=("127.0.0.1", 50000))
+
+    # 1. 空搜索词直接 422；普通字幕反馈接口拒绝 no_result 原因
+    assert pub.post(
+        "/api/v1/feedback/no-result",
+        json={"search_query": "   "},
+        headers={"User-Agent": _BROWSER_UA},
+    ).status_code == 422
+    assert pub.post(
+        "/api/v1/feedback/subtitle",
+        json={"subtitle_id": subtitle_id, "is_accurate": 0, "reason": "no_result"},
+        headers={"User-Agent": _BROWSER_UA},
+    ).status_code == 422
+
+    # 2. 正常提交无结果反馈（带直播间与模糊扩展上下文）
+    r1 = pub.post(
+        "/api/v1/feedback/no-result",
+        json={
+            "search_query": "心选色",
+            "up_name": "心宜,思诺",
+            "speaker": "思诺",
+            "fuzzy": True,
+        },
+        headers={"User-Agent": _BROWSER_UA, "X-Forwarded-For": "203.0.113.10"},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["ok"] is True
+    assert d1["duplicate"] is False
+    assert "筛查并修正" in d1["message"]
+
+    # 同 IP 24h 内重复提交同一词去重，但提交不同词允许落库
+    r1_dup = pub.post(
+        "/api/v1/feedback/no-result",
+        json={"search_query": "心选色", "up_name": "心宜", "fuzzy": True},
+        headers={"User-Agent": _BROWSER_UA, "X-Forwarded-For": "203.0.113.10"},
+    )
+    assert r1_dup.status_code == 200
+    assert r1_dup.json()["duplicate"] is True
+    assert r1_dup.json()["id"] == d1["id"]
+
+    r2 = pub.post(
+        "/api/v1/feedback/no-result",
+        json={"search_query": "特务J", "up_name": "心宜", "fuzzy": False},
+        headers={"User-Agent": _BROWSER_UA, "X-Forwarded-For": "203.0.113.10"},
+    )
+    assert r2.status_code == 200
+    assert r2.json()["duplicate"] is False
+
+    # 不同 IP 再次反馈“心选色”会在热点榜按词聚合
+    r3 = pub.post(
+        "/api/v1/feedback/no-result",
+        json={"search_query": "心选色", "fuzzy": True},
+        headers={"User-Agent": _BROWSER_UA, "X-Forwarded-For": "203.0.113.11"},
+    )
+    assert r3.status_code == 200
+    assert r3.json()["duplicate"] is False
+
+    # 关闭总开关时返回 403
+    _write_config(config_path, enabled=False)
+    assert pub.post(
+        "/api/v1/feedback/no-result",
+        json={"search_query": "某台词"},
+        headers={"User-Agent": _BROWSER_UA},
+    ).status_code == 403
+    _write_config(config_path, enabled=True)
+
+    # 3. 后台反馈列表可按 reason=no_result 精确筛选，且包含 counts.no_result
+    lst = admin.get("/api/v1/admin/feedback", params={"status": 0, "reason": "no_result"})
+    assert lst.status_code == 200
+    payload = lst.json()
+    assert payload["total"] == 3
+    assert payload["counts"]["no_result"] == 3
+    queries = [it["search_query"] for it in payload["items"]]
+    assert queries.count("心选色") == 2
+    assert "特务J" in queries
+    assert any("直播间：心宜" in it["subtitle_content"] for it in payload["items"])
+
+    # 4. 热点榜按无结果搜索词独立聚合
+    hot = admin.get("/api/v1/admin/feedback/hotspots").json()["items"]
+    by_q = {it["latest_search_query"]: it for it in hot if int(it["subtitle_id"]) == 0}
+    assert by_q["心选色"]["inaccurate_count"] == 2
+    assert by_q["心选色"]["reporter_count"] == 2
+    assert by_q["特务J"]["inaccurate_count"] == 1
+
+    # 5. 前端与后台模板接线校验
+    app_js = (PROJECT_ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+    assert "/api/v1/feedback/no-result" in app_js
+    assert "如果你确信这句话说过但无匹配结果" in app_js
+    console_html = (PROJECT_ROOT / "backend" / "debug_console.html").read_text(encoding="utf-8")
+    assert 'value="no_result"' in console_html
+    assert "data-feedback-try-query" in console_html
+
+
+
