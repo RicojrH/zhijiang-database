@@ -167,7 +167,7 @@
         <div class="feedback-popover hidden" id="feedback-pop-${id}" role="group" aria-label="字幕哪里不准确">
           <span class="feedback-popover-label">请选择原因</span>
           <div class="feedback-reasons">${reasonsHtml}</div>
-          <div class="feedback-popover-dm">因本站为个人备案，无法开放交互式功能，提交后暂不支持在站内查看处理进度或回复；如需跟进反馈进度，请<a class="feedback-dm-link" href="${esc(dmUrl)}" target="_blank" rel="noopener noreferrer">B站私信站长</a>~</div>
+          <div class="feedback-popover-dm">本站为个人备案，按规定不能开放留言、评论、回复等互动功能，因此无法在站内展示处理进度或直接回复你；如果想跟进处理结果，欢迎<a class="feedback-dm-link" href="${esc(dmUrl)}" target="_blank" rel="noopener noreferrer">B站私信站长</a>~</div>
         </div>
         <span class="feedback-inline-status" role="status"></span>
       </div>`;
@@ -1933,7 +1933,7 @@
               <div class="empty-feedback-text">
                 <div>如果你确信这句话说过但无匹配结果，可以<button type="button" class="empty-feedback-btn" id="noResultFeedbackBtn">点击反馈</button></div>
                 <div>站长将根据你的反馈筛查并修正结果~</div>
-                <div class="empty-feedback-dm">因本站为个人备案，无法开放交互式功能，提交后暂不支持在站内查看处理进度或回复；如需跟进反馈进度，请<a class="feedback-dm-link" href="${esc(dmUrl)}" target="_blank" rel="noopener noreferrer">B站私信站长</a>~</div>
+                <div class="empty-feedback-dm">本站为个人备案，按规定不能开放留言、评论、回复等互动功能，因此无法在站内展示处理进度或直接回复你；如果想跟进处理结果，欢迎<a class="feedback-dm-link" href="${esc(dmUrl)}" target="_blank" rel="noopener noreferrer">B站私信站长</a>~</div>
               </div>
               <div class="empty-feedback-status" id="noResultFeedbackStatus" role="status"></div>
             </div>
