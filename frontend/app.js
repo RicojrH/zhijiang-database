@@ -1920,8 +1920,8 @@
           ? `
             <div class="empty-feedback-box">
               <div class="empty-feedback-text">
-                如果你确信这句话说过但无匹配结果，可以
-                <button type="button" class="empty-feedback-btn" id="noResultFeedbackBtn">点击反馈</button>，站长将根据你的反馈筛查并修正结果~
+                <div>如果你确信这句话说过但无匹配结果，可以<button type="button" class="empty-feedback-btn" id="noResultFeedbackBtn">点击反馈</button></div>
+                <div>站长将根据你的反馈筛查并修正结果~</div>
               </div>
               <div class="empty-feedback-status" id="noResultFeedbackStatus" role="status"></div>
             </div>
