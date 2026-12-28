@@ -196,6 +196,8 @@
     if (pop) pop.classList.add("hidden");
     const openBtn = row ? row.querySelector("[data-feedback-open]") : null;
     if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+    const card = row ? row.closest(".hit-card") : null;
+    if (card) card.classList.remove("is-popover-open");
   }
 
   async function submitSubtitleFeedback(subtitleId, isAccurate, reason, row) {
@@ -2229,9 +2231,13 @@
             const owner = other.closest(".hit-feedback-row");
             const ownerBtn = owner ? owner.querySelector("[data-feedback-open]") : null;
             if (ownerBtn) ownerBtn.setAttribute("aria-expanded", "false");
+            const ownerCard = other.closest(".hit-card");
+            if (ownerCard) ownerCard.classList.remove("is-popover-open");
           });
           pop.classList.toggle("hidden", !willOpen);
           btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+          const card = row ? row.closest(".hit-card") : null;
+          if (card) card.classList.toggle("is-popover-open", willOpen);
         });
       });
 
@@ -2977,6 +2983,8 @@
         const owner = pop.closest(".hit-feedback-row");
         const ownerBtn = owner ? owner.querySelector("[data-feedback-open]") : null;
         if (ownerBtn) ownerBtn.setAttribute("aria-expanded", "false");
+        const ownerCard = pop.closest(".hit-card");
+        if (ownerCard) ownerCard.classList.remove("is-popover-open");
       });
     });
 
