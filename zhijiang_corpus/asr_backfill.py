@@ -98,40 +98,93 @@ DEFAULT_ZHIJIANG_PROMPT = (
 
 DEFAULT_ZHIJIANG_QWEN3_CONTEXT = (
     "A-SOUL、aulos、姐仨、枝江、枝江娱乐、闪耀舞台、枝江大学、枝江学院、枝江大楼、一个魂、魂魂、小心思、驼驼、驼姐、驼子、姐姐驼、企鹅驼、领导驼、A驼、阿草、羊驼、"
-    "嘉然、嘉然今天吃什么、嘉然 Diana、Diana、蒂娜、Dina、顿顿解馋、圣嘉然、然然、然宝、然比、然姐、然总、王嘉然、毕嘉然、然部长、然不长、嘉心糖、糖糖、小草莓、玉米粑粑、梗天使、"
+    "嘉然、嘉然今天吃什么、嘉然 Diana、Diana、蒂娜、Dina、顿顿解馋、圣嘉然、然然、然宝、然比、然姐、然总、王嘉然、毕嘉然、然部长、然不长、嘉心糖、糖糖、小草莓、玉米粑粑、梗天使、矮矮全责、糕糕、雪糕、小白毛、"
     "贝拉、贝拉kira、Bella、拉姐、拉拉、贝极星、星宝、冰山美人、山药姐、聪明二宝、枝江唯一的姐、拉片有约、"
     "乃琳、乃琳Queen、乃琳困、Eileen、小琳、乃老师、乃宝、乃比、乃姐、琳宝、琳总、琳姐、琳琳、困困、乃一工作室、乃王木木、奶淇琳、困老师、"
     "向晚、向晚大魔王、Ava、小晚、晚晚、晚宝、晚比、晚姐、晚总、晚指导、王向晚、晚言晚语、顶碗人、水母、"
     "心宜、心宜不是心仪、心宜 Fiona、Fiona、欧欧娜、心旷神宜、小宜、宜宝、宜宜、宜总、宜姐、心球仪、球宝、小海豹、今日宜心动、沦陷讯号、"
     "思诺、思诺snow、Gladys、诺宝、小诺、诺诺、诺姐、小海诺、小海螺、小螺、让风传递、让海听见、大狮子、大西几、八老师、爱七日、铁柱、"
-    "乃贝、喜拉乃、嘉晚饭、糖瓷碗、果丹皮、憨次方、小作文、锐评、二创、切片man、同接、歌回、单播、双播、B限、企业势、弹幕姬、难绷、嗑CP、颜文字、桃源恋歌、寄明月、达拉崩吧、猫中毒、黑魔法学院、传说的世界、恋爱过敏源、"
-    "鸣潮、星声、爱弥斯、千咲、琳奈、卡提希娅、珂莱塔、坎特蕾拉、嘉贝莉娜、露帕、弗洛洛、岁主、拉古那、黎那汐塔、星炬学院、声骸、夏空、战双帕弥什、碑火铸脊、拉弥亚"
+    "乃贝、喜拉乃、嘉晚饭、糖瓷碗、果丹皮、憨次方、小作文、锐评、二创、切片man、同接、歌回、单播、双播、B限、企业势、弹幕姬、难绷、嗑CP、颜文字、homie、official、突脸、工位、类魂、立绘、桃源恋歌、寄明月、达拉崩吧、猫中毒、黑魔法学院、传说的世界、恋爱过敏源、"
+    "鸣潮、老库、星声、漂泊者、无冠者、守岸人、岸宝、爱弥斯、千咲、琳奈、莫宁、锁暝、心月狐、谛天鉴、哀莫西什、弦理回环、解弦之眼、卡提希娅、珂莱塔、坎特蕾拉、嘉贝莉娜、露帕、弗洛洛、岁主、拉古那、黎那汐塔、星炬学院、声骸、夏空、战双帕弥什、碑火铸脊、拉弥亚"
 )
 
 BASE_ZHIJIANG_QWEN3_CONTEXT = (
     "A-SOUL、aulos、姐仨、枝江、枝江娱乐、闪耀舞台、枝江大学、枝江学院、一个魂、魂魂、小心思、驼驼、驼姐、姐姐驼、阿草、"
     "嘉然、Diana、蒂娜、然然、然宝、然比、然姐、然总、贝拉、拉姐、山药姐、二宝、乃琳、小琳、琳总、琳姐、乃老师、乃宝、乃琳困、"
     "向晚、小晚、晚晚、晚比、心宜、Fiona、小宜、宜宝、宜总、思诺、Gladys、诺宝、小诺、"
-    "乃贝、喜拉乃、嘉晚饭、糖瓷碗、果丹皮、憨次方、小作文、锐评、同接、歌回、单播、双播、B限、二创、猫中毒、黑魔法学院、传说的世界、恋爱过敏源"
+    "乃贝、喜拉乃、嘉晚饭、糖瓷碗、果丹皮、憨次方、小作文、锐评、同接、歌回、单播、双播、B限、二创、homie、official、突脸、工位、类魂、立绘、猫中毒、黑魔法学院、传说的世界、恋爱过敏源"
 )
 
 _LEGACY_JIALE_CUTOFF_DATE = "2022-05-10"
 
 # 仅在标题命中对应作品/游戏关键词时才按需注入，避免在无关回放中产生 Prompt Bleed 幻觉（如 Ave Mujica）
 TITLE_TRIGGERED_QWEN3_CONTEXT: Tuple[Tuple[re.Pattern[str], Tuple[str, ...]], ...] = (
-    (re.compile(r"母鸡卡|mujica|mygo|邦邦|bang", re.IGNORECASE), ("母鸡卡", "Ave Mujica", "MyGO")),
+    (re.compile(r"母鸡卡|mujica|mygo|邦邦|bang", re.IGNORECASE), ("母鸡卡", "Ave Mujica", "MyGO", "丰川祥子", "若叶睦")),
     (re.compile(r"魔裁|魔女审判", re.IGNORECASE), ("魔裁", "魔法少女的魔女审判")),
     (re.compile(r"绣湖|rusty\s*lake", re.IGNORECASE), ("绣湖",)),
     (re.compile(r"本所|不可思议", re.IGNORECASE), ("本所七大不可思议",)),
     (re.compile(r"博德之门", re.IGNORECASE), ("博德之门",)),
     (re.compile(r"人狼村", re.IGNORECASE), ("人狼村",)),
+    (
+        re.compile(r"鸣潮|wuthering", re.IGNORECASE),
+        (
+            "鸣潮", "老库", "漂泊者", "无冠者", "无妄者", "守岸人", "岸宝", "珂莱塔", "卡提希娅", "莫宁",
+            "爱弥斯", "千咲", "千咲妹", "琳奈", "锁暝", "州监", "谛天鉴", "心月狐", "玄方城", "哀莫西什",
+            "弦理回环", "解弦之眼", "坎特蕾拉", "嘉贝莉娜", "露帕", "弗洛洛", "洛可可", "莫特斐", "相里要",
+            "维里奈", "罗蕾莱", "赫卡忒", "英白拉多", "利维亚坦", "翡萨烈", "残星会", "岁主", "残象", "鸣式",
+            "声骸", "星声", "黑海岸", "乘霄山", "黎那汐塔", "七丘", "星炬学院", "穗波市", "拉海洛", "云闪之鳞",
+            "西格莉卡", "陆赫斯", "达妮娅", "共鸣者", "芙露德莉斯", "深空联合", "溯流仪", "定玄卫", "秘日六席", "换日仪式",
+            "新联邦", "灰岭能源", "露西尔", "拉比卢", "淘金客", "水牛岩", "普罗米厄", "沙多里斯",
+        ),
+    ),
+    (re.compile(r"三角洲|摸金|打洲", re.IGNORECASE), ("三角洲", "打洲", "摸金", "撤离", "撤离点", "哈夫克", "塞伊德", "长弓溪谷", "零号大坝", "巴克什", "航天基地", "非洲之心", "糕糕", "雪糕", "小白毛")),
+    (re.compile(r"战双|帕弥什", re.IGNORECASE), ("战双帕弥什", "帕弥什", "露西亚", "拉弥亚", "升格者", "比安卡", "七实", "灰鸦", "薇拉", "邦比娜塔", "卡列尼娜", "异聚塔", "逆元装置", "意识海", "异核生物", "保育区", "艾斯琳", "莫莉诺厄")),
+    (re.compile(r"终末地|明日方舟", re.IGNORECASE), ("终末地", "佩丽卡", "陈千语", "庄方怡")),
+    (re.compile(r"空洞|丝之歌|silksong", re.IGNORECASE), ("空洞骑士", "丝之歌")),
+    (re.compile(r"只狼|sekiro", re.IGNORECASE), ("只狼", "弦一郎", "仙峰寺")),
+    (re.compile(r"纸嫁衣", re.IGNORECASE), ("纸嫁衣", "聂莫黎", "聂莫琪")),
+    (re.compile(r"命运扳机", re.IGNORECASE), ("命运扳机",)),
+    (re.compile(r"haishin|深夜诡异直播", re.IGNORECASE), ("Haishin", "拓野", "堀川", "homie", "突脸")),
 )
+
+_TITLE_QUOTED_TERM_RE = re.compile(r"[《「『\"“]([^》」』\"”]{2,14})[》」』\"”]")
+_TITLE_EN_TERM_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9\-]{2,18})\b")
+_TITLE_EN_STOPWORDS = frozenset({
+    "live", "vod", "bgm", "new", "the", "and", "for", "with", "from", "part", "day", "night",
+    "game", "play", "show", "time", "happy", "birthday", "special", "studio", "official",
+})
+
+
+def _extract_dynamic_title_terms(title: str) -> List[str]:
+    """从单场回放标题中动态抽取书名号专名与英文游戏/作品名（如 Haishin、RERE），减少新游首播漏识."""
+    if not title:
+        return []
+    found: List[str] = []
+    seen: set[str] = set()
+    for m in _TITLE_QUOTED_TERM_RE.finditer(title):
+        tok = m.group(1).strip()
+        if tok and tok.lower() not in seen:
+            seen.add(tok.lower())
+            found.append(tok)
+    for m in _TITLE_EN_TERM_RE.finditer(title):
+        tok = m.group(1).strip()
+        low = tok.lower()
+        if low in _TITLE_EN_STOPWORDS or low in seen:
+            continue
+        # 过滤纯日期/常见标号如 2026/P1/3D/2D
+        if re.fullmatch(r"(?:p\d+|\d+d|bv[0-9a-z]+)", low):
+            continue
+        seen.add(low)
+        found.append(tok)
+    return found[:6]
 
 MEMBER_QWEN3_CONTEXT: Dict[str, Tuple[str, ...]] = {
     "嘉然": (
         "嘉然", "嘉然今天吃什么", "嘉然 Diana", "Diana", "蒂娜", "Dina", "戴安娜", "顿顿解馋", "圣嘉然", "王嘉然", "毕嘉然",
         "然然", "然宝", "然比", "然姐", "然总", "然部长", "然不长", "小嘉然",
-        "嘉心糖", "糖糖", "小草莓", "玉米粑粑", "猫中毒", "梗天使", "嘉晚饭", "糖瓷碗", "鸣潮", "星声", "爱弥斯", "千咲", "琳奈",
+        "嘉心糖", "糖糖", "小草莓", "玉米粑粑", "猫中毒", "梗天使", "嘉晚饭", "糖瓷碗",
+        "矮矮全责", "糕糕", "雪糕", "小白毛",
+        "鸣潮", "老库", "星声", "漂泊者", "无冠者", "守岸人", "岸宝", "珂莱塔", "爱弥斯", "千咲", "琳奈", "莫宁", "锁暝", "哀莫西什",
     ),
     "贝拉": (
         "贝拉", "贝拉kira", "Bella", "拉姐", "拉拉", "小贝拉", "贝极星", "星宝",
@@ -141,7 +194,8 @@ MEMBER_QWEN3_CONTEXT: Dict[str, Tuple[str, ...]] = {
     "乃琳": (
         "乃琳", "乃琳Queen", "乃琳困", "Eileen", "小琳", "小琳得志", "困老师", "困困", "乃一工作室",
         "乃老师", "乃宝", "乃比", "乃姐", "琳宝", "琳总", "琳姐", "琳琳", "乃王木木", "奶淇琳",
-        "哈密瓜", "多谢啦", "乃贝", "喜拉乃", "果丹皮", "同接", "企业势", "个人势", "鸣潮", "星声", "爱弥斯", "千咲", "琳奈", "卡提希娅", "珂莱塔",
+        "哈密瓜", "多谢啦", "乃贝", "喜拉乃", "果丹皮", "同接", "企业势", "个人势",
+        "鸣潮", "老库", "星声", "漂泊者", "无冠者", "守岸人", "岸宝", "爱弥斯", "千咲", "琳奈", "莫宁", "锁暝", "心月狐", "谛天鉴", "卡提希娅", "珂莱塔",
     ),
     "向晚": (
         "向晚", "向晚大魔王", "Ava", "小晚", "晚晚", "晚宝", "晚比", "晚总", "晚指导",
@@ -154,7 +208,8 @@ MEMBER_QWEN3_CONTEXT: Dict[str, Tuple[str, ...]] = {
     "思诺": (
         "思诺", "思诺snow", "Gladys", "诺宝", "小诺", "诺诺", "诺姐",
         "小海诺", "小海螺", "小螺", "小心思", "让风传递", "让海听见", "大狮子", "大西几", "八老师", "爱七日", "铁柱",
-        "枝江邓紫棋", "枝江醋鱼", "枝江醋驼", "闪耀舞台", "驼姐", "驼驼", "姐姐驼", "鸣潮", "星声", "爱弥斯", "千咲", "琳奈", "黄枫谷", "厉飞雨", "墨大夫", "南宫婉",
+        "枝江邓紫棋", "枝江醋鱼", "枝江醋驼", "闪耀舞台", "驼姐", "驼驼", "姐姐驼",
+        "鸣潮", "老库", "星声", "漂泊者", "无冠者", "守岸人", "岸宝", "爱弥斯", "千咲", "琳奈", "锁暝", "黄枫谷", "厉飞雨", "墨大夫", "南宫婉",
     ),
 }
 
@@ -763,6 +818,8 @@ def build_qwen3_member_context(
                 if pat.search(t):
                     for tok in extra_terms:
                         _add(tok)
+            for tok in _extract_dynamic_title_terms(t):
+                _add(tok)
         if include_jiale:
             _add("珈乐")
             _add("皇珈骑士")
@@ -784,6 +841,8 @@ def build_qwen3_member_context(
             if pat.search(t):
                 for tok in extra_terms:
                     _add(tok)
+        for tok in _extract_dynamic_title_terms(t):
+            _add(tok)
 
     # 3) 补齐共享基础词表（品牌 + 全体在役成员名 + 高频社区词）
     for tok in BASE_ZHIJIANG_QWEN3_CONTEXT.split("、"):
@@ -1422,7 +1481,26 @@ def _segment_qwen_aligned_tokens(
         else:
             merged_lines.append((ls, le, txt, cw))
 
-    out = [(ls, le, txt) for ls, le, txt, _ in merged_lines]
+    # 6) 第 6 级：紧邻极短重复呼喊折叠（如连续 10+ 条 0.08s 的 "救救我！"），防止 ForcedAligner 产生重叠微短碎片风暴
+    collapsed_lines: List[Tuple[float, float, str, float, str]] = []
+    for ls, le, txt, cw in merged_lines:
+        unit_key = _NON_ALNUM_CJK_RE.sub("", txt.lower())
+        if (
+            collapsed_lines
+            and unit_key
+            and cw <= 4.0
+            and collapsed_lines[-1][4] == unit_key
+            and (ls - collapsed_lines[-1][1]) <= 0.45
+            and (collapsed_lines[-1][3] + cw) <= (max_w + 4.0)
+            and (max(collapsed_lines[-1][1], le) - collapsed_lines[-1][0]) <= 4.5
+        ):
+            ps, pe, ptxt, pcw, pkey = collapsed_lines[-1]
+            sep = " " if (ptxt and ptxt[-1].isascii() and txt[0].isascii()) else ""
+            collapsed_lines[-1] = (ps, max(pe, le), f"{ptxt}{sep}{txt}", pcw + cw, pkey)
+        else:
+            collapsed_lines.append((ls, le, txt, cw, unit_key))
+
+    out = [(ls, le, txt) for ls, le, txt, _, _ in collapsed_lines]
     return out or _split_text_proportionally(fallback_start, fallback_end, fallback_text, max_chars=max_chars)
 
 

@@ -1898,3 +1898,294 @@ def test_v16_massive_lexicon_expansion():
 
 
 
+def test_v17_jiaran_and_ww_corrections_fusion_dedup_and_micro_collapse():
+    from zhijiang_corpus.asr_backfill import (
+        _align_text_with_qwen_timestamps,
+        build_qwen3_member_context,
+    )
+    from zhijiang_corpus.normalizer import apply_domain_corrections, build_fuzzy_fts_query
+
+    # 1. v1.7 纠错规则命中 + 零误伤保护 + 幂等性
+    cases = [
+        ("矮矮圈子矮矮圈子，高高矮矮。看高高直播和《高高打钟》。", "嘉然", "2026-12-29",
+         "矮矮全责矮矮全责，糕糕矮矮。看糕糕直播和《糕糕打洲》。"),
+        ("吴冠者、无关者、无光者、漂浮者、暗宝、老哭太坏了、劳苦的小矮子；你老哭、老哭包和劳苦功高不改。", "嘉然", "2026-12-29",
+         "无冠者、无冠者、无冠者、漂泊者、岸宝、老库太坏了、老库的小矮子；你老哭、老哭包和劳苦功高不改。"),
+        ("索明周间与帝天剑周监、地天界、新月湖、爱莫西时、弦力回环、克莱，她姐姐；探索明天和苏明浩不改。", "嘉然", "2026-12-29",
+         "锁暝州监与谛天鉴州监、谛天鉴、心月狐、哀莫西什、弦理回环、珂莱塔姐姐；探索明天和苏明浩不改。"),
+        ("扎心糖们、掉两个铜阶、一百八同姐、有秃脸、又是泪魂、在公位、一张例会图、好红米好毫米好后裔；不同姐姐和办公位置不改。", "嘉然", "2026-12-29",
+         "嘉心糖们、掉两个同接、一百八同接、有突脸、又是类魂、在工位、一张立绘图、好homie好homie好homie；不同姐姐和办公位置不改。"),
+        ("欢迎联系家人，嘉然我飞手，欢迎联系 A-SOUL 飞手；我飞手机不改。", "嘉然", "2026-12-29",
+         "欢迎联系嘉然，嘉然 official，欢迎联系 A-SOUL official；我飞手机不改。"),
+        ("又是泪爱，老哭的泪爱，又是泪笑，又是泪签。", "嘉然", "2026-12-29",
+         "又是类爱，老库的类爱，又是类咲，又是类千。"),
+    ]
+    for raw, up, pub_date, expected in cases:
+        out = apply_domain_corrections(raw, up_name=up, pub_date=pub_date)
+        assert out == expected, f"Mismatch for {raw!r}: got {out!r}, expected {expected!r}"
+        assert apply_domain_corrections(out, up_name=up, pub_date=pub_date) == out
+
+    for term, must_include in [
+        ("无冠者", "吴冠者"),
+        ("矮矮全责", "矮矮圈子"),
+        ("锁暝", "索明"),
+        ("哀莫西什", "爱莫西时"),
+    ]:
+        _, expanded = build_fuzzy_fts_query(term, fuzzy=True)
+        assert must_include in expanded.get(term, [])
+
+    # 2. Qwen3 热词包含嘉然与标题触发热词
+    ctx = build_qwen3_member_context(
+        up_name="嘉然",
+        title="【直播回放】【突击】玩一下恐怖游戏Haishin！",
+        pub_date="2026-12-29",
+        scene_type="solo",
+    )
+    for tok in ("矮矮全责", "糕糕", "小白毛", "无冠者", "锁暝", "哀莫西什", "拓野", "堀川", "homie", "突脸"):
+        assert tok in ctx
+
+    # 3. 融合去重加固：长官方行不包覆有效 Qwen3 短句、可替换单字残片、拦截中日空耳重复
+    qwen = [
+        {"start_sec": 100.2, "end_sec": 100.8, "content": "我开。"},
+        {"start_sec": 200.5, "end_sec": 200.9, "content": "咪。"},
+        {"start_sec": 300.0, "end_sec": 301.0, "content": "哦，わかった。"},
+        {"start_sec": 301.1, "end_sec": 301.8, "content": "すみません。"},
+    ]
+    official = [
+        {"start_sec": 100.0, "end_sec": 101.6, "content": "我C"},
+        {"start_sec": 200.0, "end_sec": 202.2, "content": "我好HOMI"},
+        {"start_sec": 299.2, "end_sec": 299.8, "content": "oh瓦嘎达"},
+        {"start_sec": 301.9, "end_sec": 302.5, "content": "私密码赛"},
+    ]
+    fused, _ = fuse_qwen3_and_official_subtitles(
+        qwen, official, up_name="嘉然", pub_date="2026-12-29", scene_type="solo"
+    )
+    texts = [r["content"] for r in fused]
+    assert "我开。" in texts
+    assert "我C" not in texts
+    assert "我好homie" in texts
+    assert "咪。" not in texts
+    assert "oh瓦嘎达" not in texts
+    assert "私密码赛" not in texts
+
+    # 4. ForcedAligner 紧邻极短同句折叠（防止 0.08s 连续 "救救我！" 刷屏风暴）
+    raw_text = "救救我！救救我！救救我！救救我！"
+    fake_ts = []
+    t_cur = 10.0
+    for _ in range(4):
+        for ch in "救救我":
+            fake_ts.append({"text": ch, "start_time": t_cur, "end_time": t_cur + 0.08})
+            t_cur += 0.08
+        t_cur += 0.05
+    aligned = _align_text_with_qwen_timestamps(
+        raw_text, fake_ts, chunk_start=10.0, chunk_end=15.0, max_chars=22
+    )
+    assert len(aligned) == 1
+    assert aligned[0][2] == "救救我！救救我！救救我！救救我！"
+
+
+
+def test_v20_rules_dual_track_hotword_rescue_dynamic_title_and_quality_audit(tmp_path):
+    from zhijiang_corpus.asr_backfill import (
+        _extract_dynamic_title_terms,
+        build_qwen3_member_context,
+    )
+    from zhijiang_corpus.db import CorpusDB, SubtitleRow, VideoRecord
+    from zhijiang_corpus.normalizer import apply_domain_corrections
+    from zhijiang_corpus.quality_audit import (
+        audit_subtitles_quality,
+        clean_structural_anomalies,
+    )
+    from zhijiang_corpus.subtitle_fusion import _rescue_qwen_hotwords_from_official
+
+    # 1. v2.0 全库雷达挖掘规则 + 误伤保护 + 幂等性
+    cases = [
+        ("去残心会和陈萧山打云闪之灵，顺便去丽纳西塔、祈丘、新剧学院找守案人。", "嘉然", "2026-12-20",
+         "去残星会和乘霄山打云闪之鳞，顺便去黎那汐塔、七丘、星炬学院找守岸人。"),
+        ("玩四之歌和指甲一，再看极地师傅和厉飞羽打悬方程的残香，安宝和小粉猫真可爱。", "心宜", "2026-12-20",
+         "玩丝之歌和纸嫁衣，再看及第师傅和厉飞雨打玄方城的残象，岸宝和小粉毛真可爱。"),
+        # 误伤保护：合法日常词/歌词/他游专名必须原样保留
+        ("夜光粉猫咪晚安宝宝，雨墨残香里发挥出威力来，科达利亚摸出非洲之心！", "嘉然", "2026-12-20",
+         "夜光粉猫咪晚安宝宝，雨墨残香里发挥出威力来，科达利亚摸出非洲之心！"),
+        # 2025-12-01 之前的历史场次不触发 min_pub_date=2025-12-01 的残香规则
+        ("这首歌有淡淡的残香。", "贝拉", "2024-06-01",
+         "这首歌有淡淡的残香。"),
+    ]
+    for raw, up, pub_date, expected in cases:
+        out = apply_domain_corrections(raw, up_name=up, pub_date=pub_date)
+        assert out == expected, f"Mismatch for {raw!r}: got {out!r}, expected {expected!r}"
+        assert apply_domain_corrections(out, up_name=up, pub_date=pub_date) == out
+
+    # 2. 标题动态专名提取 + 上下文注入
+    extracted = _extract_dynamic_title_terms("【直播回放】玩一下《丝之歌》与“无冠者”Boss战 HollowKnight")
+    assert "丝之歌" in extracted
+    assert "无冠者" in extracted
+    assert "HollowKnight" in extracted
+    ctx = build_qwen3_member_context(
+        up_name="嘉然",
+        title="【直播回放】《鸣潮》2.8 穂波市主线剧情",
+        pub_date="2026-12-20",
+        scene_type="solo",
+    )
+    assert "残星会" in ctx and "翡萨烈" in ctx and "乘霄山" in ctx
+
+    # 3. 双轨同音热词救援：官方轨命中的领域热词可定向纠偏 Qwen3 同音错字，非同音不乱改
+    rescued, hits = _rescue_qwen_hotwords_from_official(
+        "我今天抽到小白猫了，顺便看了一眼无光者和立汇图",
+        "我今天抽到小白毛了顺便看了一眼无冠者和立绘图",
+    )
+    assert hits >= 2
+    assert "小白毛" in rescued and "无冠者" in rescued and "立绘图" in rescued
+
+    untouched, hits0 = _rescue_qwen_hotwords_from_official(
+        "今天晚饭吃炒饭真开心",
+        "今天晚饭去星炬学院玩",
+    )
+    assert hits0 == 0 and untouched == "今天晚饭吃炒饭真开心"
+
+    fused, fstats = fuse_qwen3_and_official_subtitles(
+        [{"start_sec": 10.0, "end_sec": 13.0, "content": "这个小白猫太可爱了吧"}],
+        [{"start_sec": 10.0, "end_sec": 13.0, "content": "这个小白毛太可爱了吧"}],
+        up_name="嘉然",
+        pub_date="2026-12-29",
+    )
+    assert fstats.qwen_rescued_by_official_hotword >= 1
+    assert any("小白毛" in r["content"] for r in fused)
+
+    # 4. 质量体检 + 结构异常自愈清理（微短风暴折叠 + 重叠去重 + manual_* 严防误删 + FTS5 同步）
+    db = CorpusDB(tmp_path / "qa_test.db")
+    db.init_db()
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1QATEST001",
+            page=1,
+            cid=9001,
+            up_name="嘉然",
+            title="【直播回放】质检测试场",
+            pub_date="2026-12-29",
+            duration_sec=600,
+            subtitle_lan=FUSED_SUBTITLE_LAN,
+            subtitle_status="ok",
+            scene_type="solo",
+        ),
+        [
+            # 4 条极短重复刷屏风暴 -> 折叠为 1 条
+            SubtitleRow("嘉然", "BV1QATEST001", 1, "2026-12-29", 1.00, 1.12, "救救我！", "solo", source="asr_qwen3"),
+            SubtitleRow("嘉然", "BV1QATEST001", 1, "2026-12-29", 1.15, 1.25, "救救我！", "solo", source="asr_qwen3"),
+            SubtitleRow("嘉然", "BV1QATEST001", 1, "2026-12-29", 1.28, 1.40, "救救我！", "solo", source="asr_qwen3"),
+            SubtitleRow("嘉然", "BV1QATEST001", 1, "2026-12-29", 1.42, 1.55, "救救我！", "solo", source="asr_qwen3"),
+            # 重叠重复残片：人工精校行必须保留，非人工重叠重复行应被删除
+            SubtitleRow("嘉然", "BV1QATEST001", 1, "2026-12-29", 10.0, 12.0, "我是人工精校句！", "solo", source="manual_edited"),
+            SubtitleRow("嘉然", "BV1QATEST001", 1, "2026-12-29", 10.1, 11.9, "我是人工精校句", "solo", source="bilibili_ai"),
+            # 2 条同音可疑错字，供 audit 检出
+            SubtitleRow("嘉然", "BV1QATEST001", 1, "2026-12-29", 20.0, 22.0, "这里有个新剧学苑", "solo", source="asr_qwen3"),
+            SubtitleRow("嘉然", "BV1QATEST001", 1, "2026-12-29", 25.0, 27.0, "再去新剧学苑看看", "solo", source="asr_qwen3"),
+        ],
+    )
+
+    rep_before = audit_subtitles_quality(db, bvid="BV1QATEST001", min_count=2)
+    assert rep_before["overlap_dup_pairs"] >= 1
+    assert rep_before["micro_repeat_lines"] >= 2
+    assert any(s["wrong"] == "新剧学苑" and s["target"] == "星炬学院" for s in rep_before["suspect_homophones"])
+
+    clean_res = clean_structural_anomalies(db, bvid="BV1QATEST001", dry_run=False)
+    assert clean_res["burst_deleted"] == 3
+    assert clean_res["overlap_deleted"] == 1
+    # 幂等性验证：二次运行零修改
+    clean_res2 = clean_structural_anomalies(db, bvid="BV1QATEST001", dry_run=False)
+    assert clean_res2["total_deleted"] == 0 and clean_res2["rows_updated"] == 0
+
+    with db.session() as conn:
+        rows = conn.execute(
+            "SELECT content, source FROM subtitles WHERE bvid='BV1QATEST001' ORDER BY start_sec"
+        ).fetchall()
+        assert len(rows) == 4
+        assert rows[0]["content"] == "救救我！救救我！救救我！救救我！"
+        assert rows[1]["content"] == "我是人工精校句！" and rows[1]["source"] == "manual_edited"
+        lc = conn.execute("SELECT line_count FROM videos WHERE bvid='BV1QATEST001'").fetchone()["line_count"]
+        assert lc == 4
+        # FTS5 同步验证
+        fts_hits = conn.execute(
+            "SELECT COUNT(*) AS c FROM subtitles_fts WHERE subtitles_fts MATCH '\"救 救 我\"'"
+        ).fetchone()["c"]
+        assert fts_hits == 1
+
+
+
+def test_v21_deep_audit_rules_spaced_latin_lyric_echo_and_scene_duo_guards(tmp_path):
+    from zhijiang_corpus.config import load_config
+    from zhijiang_corpus.db import CorpusDB, SubtitleRow, VideoRecord
+    from zhijiang_corpus.normalizer import apply_domain_corrections, build_fuzzy_fts_query
+    from zhijiang_corpus.quality_audit import clean_structural_anomalies
+    from zhijiang_corpus.scene_tagger import classify_video_scene
+    from zhijiang_corpus.search import SearchQuery, SearchService
+
+    # 1. v2.1 全库深扫规则 + 历史正名修正（翡萨烈）+ 零误伤保护 + 缩写合并
+    cases = [
+        ("除斐萨列和斐萨烈家族外，弗鲁德利斯、因白拉多、碎波室、京剧学院、全方城、赫卡特和声控联合都在。", "乃琳", "2026-12-20",
+         "除翡萨烈和翡萨烈家族外，芙露德莉斯、英白拉多、穗波市、星炬学院、玄方城、赫卡忒和深空联合都在。"),
+        ("星联邦、辉灵能源、露西儿、拉比鲁、淘金克；艾斯林、莫利诺厄、一盒生物、异局塔、逆源装置和高浓度帕迷石。", "贝拉", "2026-12-28",
+         "新联邦、灰岭能源、露西尔、拉比卢、淘金客；艾斯琳、莫莉诺厄、异核生物、异聚塔、逆元装置和高浓度帕弥什。"),
+        ("各位星空堂们看手饰烟花和燃油引力，托老师放点 B G M 和 K T V，A s o u l Y Y D S！", "嘉然", "2026-12-20",
+         "各位星空糖们看手势烟花和然有引力，驼老师放点 BGM 和 KTV，A-SOUL YYDS！"),
+        ("难道真的要让过去的那座山峰成为人人生的制高点吗？鸟窝出了非洲之星！", "乃琳", "2026-12-15",
+         "难道真的要让过去的那座山峰成为人生的制高点吗？鸟窝出了非洲之心！"),
+        # 严格误伤保护：卡托老师/拜托老师、过期的生海鲜、生孩子、人造非洲之星、李维嘉老师 原样保留
+        ("拜托老师和卡托老师别吃过期的生海鲜，生孩子、人造非洲之星与李维嘉老师都不改。", "乃琳", "2026-12-20",
+         "拜托老师和卡托老师别吃过期的生海鲜，生孩子、人造非洲之星与李维嘉老师都不改。"),
+    ]
+    for raw, up, pub_date, expected in cases:
+        out = apply_domain_corrections(raw, up_name=up, pub_date=pub_date)
+        assert out == expected, f"Mismatch for {raw!r}: got {out!r}, expected {expected!r}"
+        assert apply_domain_corrections(out, up_name=up, pub_date=pub_date) == out
+
+    # 2. 间隔英文字母模糊检索自动联查（如搜 '然tun的魅力' 可命中 '然 t u n 的魅力'）
+    fts_expr, _ = build_fuzzy_fts_query("然tun的魅力", fuzzy=True)
+    assert '"然 tun 的 魅 力"' in fts_expr and '"然 t u n 的 魅 力"' in fts_expr
+
+    db = CorpusDB(tmp_path / "v21_qa.db")
+    db.init_db()
+    db.save_video_and_subtitles(
+        VideoRecord(
+            bvid="BV1V21QA0001",
+            page=1,
+            cid=9101,
+            up_name="向晚",
+            title="【直播回放】测试场",
+            pub_date="2026-12-29",
+            duration_sec=600,
+            subtitle_lan=FUSED_SUBTITLE_LAN,
+            subtitle_status="ok",
+            scene_type="solo",
+        ),
+        [
+            SubtitleRow("向晚", "BV1V21QA0001", 1, "2026-12-29", 5.0, 7.5, "然 t u n 的魅力，好啦", "solo"),
+            SubtitleRow("向晚", "BV1V21QA0001", 1, "2026-12-29", 10.0, 12.0, "♪ 冷酷的眼神眨也不眨 ♪", "solo"),
+            SubtitleRow("向晚", "BV1V21QA0001", 1, "2026-12-29", 10.8, 11.4, "眼神不眨。", "solo"),
+            SubtitleRow("向晚", "BV1V21QA0001", 1, "2026-12-29", 20.0, 20.0, "零时长自愈测试句", "solo"),
+        ],
+    )
+    # 强制模拟历史遗留零时长行
+    with db.session() as conn:
+        conn.execute("UPDATE subtitles SET end_sec = start_sec WHERE start_sec = 20.0")
+
+    svc = SearchService(db)
+    assert svc.has_any_hit("然tun的魅力", fuzzy=True)
+    assert svc.search(SearchQuery(q="水兵月", fuzzy=True))["fuzzy_expanded"].get("水兵月")
+
+    # 3. 歌词残影去重 + 零时长时间戳自愈
+    res = clean_structural_anomalies(db, bvid="BV1V21QA0001", dry_run=False)
+    assert res["overlap_deleted"] == 1
+    with db.session() as conn:
+        rows = conn.execute("SELECT start_sec, end_sec, content FROM subtitles WHERE bvid='BV1V21QA0001' ORDER BY start_sec").fetchall()
+        assert [r["content"] for r in rows] == ["然 t u n 的魅力，好啦", "♪ 冷酷的眼神眨也不眨 ♪", "零时长自愈测试句"]
+        assert all(float(r["end_sec"]) > float(r["start_sec"]) for r in rows)
+
+    # 4. 心宜/思诺双播闲聊偶发提及 A-SOUL 前辈不误判为团播
+    members = load_config().members
+    sc = classify_video_scene(
+        {"bvid": "BV1XYDUO01", "page": 1, "up_name": "思诺", "title": "【直播回放】【2D双播】思诺心宜大爆料~", "scene_type": "unknown"},
+        [(100.0, "今天心宜和我一起聊聊天"), (800.0, "心宜你看这个"), (900.0, "上次嘉然姐说很好笑"), (1700.0, "嘉然姐太可爱了")],
+        members,
+    )
+    assert sc.new_scene_type == "duo"

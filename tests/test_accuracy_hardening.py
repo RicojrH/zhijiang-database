@@ -391,6 +391,133 @@ def test_manual_subtitle_edit_preserved_across_replace_and_normalization(tmp_pat
     ]
 
 
+def test_manual_speaker_lock_preserved_across_replace_and_voiceprint(tmp_path):
+    from zhijiang_corpus.db import (
+        CorpusDB,
+        MANUAL_SPEAKER_CONF_THRESHOLD,
+        SubtitleRow,
+        VideoRecord,
+    )
+
+    db = CorpusDB(tmp_path / "manual_spk_guard.db")
+    db.init_db()
+    vid = VideoRecord(
+        bvid="BV1SpkGuard01",
+        page=2,
+        up_name="A-SOUL",
+        title="卡拉OK回",
+        pub_date="2021-07-30",
+        duration_sec=3600,
+        subtitle_lan="ai-zh",
+        subtitle_status="ok",
+        line_count=2,
+        scene_type="group",
+    )
+    rows = [
+        SubtitleRow(
+            up_name="A-SOUL",
+            bvid="BV1SpkGuard01",
+            page=2,
+            pub_date="2021-07-30",
+            start_sec=470.03,
+            end_sec=471.55,
+            content="旧版文本",
+            scene_type="group",
+            speaker_name="贝拉",
+            speaker_conf=0.672,
+            source="bilibili_ai",
+        ),
+        SubtitleRow(
+            up_name="A-SOUL",
+            bvid="BV1SpkGuard01",
+            page=2,
+            pub_date="2021-07-30",
+            start_sec=475.31,
+            end_sec=477.31,
+            content="未人工改声纹的句子",
+            scene_type="group",
+            speaker_name="乃琳",
+            speaker_conf=0.798,
+            source="bilibili_ai",
+        ),
+    ]
+    db.save_video_and_subtitles(vid, rows, replace_existing=True)
+
+    with db.session() as conn:
+        sid = int(
+            conn.execute(
+                "SELECT id FROM subtitles WHERE bvid='BV1SpkGuard01' AND start_sec=470.03"
+            ).fetchone()["id"]
+        )
+
+    # 1. 仅人工修正发言人（未改正文）-> speaker_conf = 1.0
+    upd = db.update_subtitle_speaker(sid, "嘉然", confidence=1.0)
+    assert upd is not None
+    assert upd["speaker_name"] == "嘉然"
+    assert upd["speaker_conf"] == 1.0
+
+    # 2. 整分 P 融合重写（replace_existing=True）：保留新正文，同时回填人工定标发言人
+    fused_rows = [
+        SubtitleRow(
+            up_name="A-SOUL",
+            bvid="BV1SpkGuard01",
+            page=2,
+            pub_date="2021-07-30",
+            start_sec=470.10,
+            end_sec=471.50,
+            content="融合升级后的更优文本",
+            scene_type="group",
+            speaker_name="贝拉",
+            speaker_conf=0.68,
+            source="fused_qwen3_official",
+        ),
+        SubtitleRow(
+            up_name="A-SOUL",
+            bvid="BV1SpkGuard01",
+            page=2,
+            pub_date="2021-07-30",
+            start_sec=475.31,
+            end_sec=477.31,
+            content="融合后的普通句子",
+            scene_type="group",
+            speaker_name="贝拉",
+            speaker_conf=0.75,
+            source="fused_qwen3_official",
+        ),
+    ]
+    db.save_video_and_subtitles(vid, fused_rows, replace_existing=True)
+
+    with db.session() as conn:
+        after_rows = conn.execute(
+            "SELECT id, content, speaker_name, speaker_conf FROM subtitles WHERE bvid='BV1SpkGuard01' ORDER BY start_sec"
+        ).fetchall()
+    assert after_rows[0]["content"] == "融合升级后的更优文本"
+    assert after_rows[0]["speaker_name"] == "嘉然"
+    assert after_rows[0]["speaker_conf"] == 1.0
+    assert after_rows[1]["speaker_name"] == "贝拉"
+    assert after_rows[1]["speaker_conf"] == 0.75
+
+    # 3. 模拟 voiceprint 写库条件：人工定标行不被覆盖，机器行可被更新
+    with db.session() as conn:
+        conn.executemany(
+            """
+            UPDATE subtitles
+               SET speaker_name = ?, speaker_conf = ?
+             WHERE id = ?
+               AND NOT (speaker_name != '' AND speaker_conf >= ?)
+            """,
+            [
+                ("贝拉", 0.65, int(after_rows[0]["id"]), MANUAL_SPEAKER_CONF_THRESHOLD),
+                ("乃琳", 0.82, int(after_rows[1]["id"]), MANUAL_SPEAKER_CONF_THRESHOLD),
+            ],
+        )
+        final_rows = conn.execute(
+            "SELECT speaker_name, speaker_conf FROM subtitles WHERE bvid='BV1SpkGuard01' ORDER BY start_sec"
+        ).fetchall()
+    assert (final_rows[0]["speaker_name"], final_rows[0]["speaker_conf"]) == ("嘉然", 1.0)
+    assert (final_rows[1]["speaker_name"], final_rows[1]["speaker_conf"]) == ("乃琳", 0.82)
+
+
 def test_new_jp_and_weird_asr_correction_rules():
     assert apply_domain_corrections("打死给的，打死给的，OK来了。") == "たすけて，たすけて，OK来了。"
     assert apply_domain_corrections("哦哦哦，我死可以！") == "哦哦哦，すごい！"

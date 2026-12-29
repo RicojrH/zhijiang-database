@@ -1,5 +1,5 @@
 {
-  "version": "1.6",
+  "version": "2.1",
   "description": "枝江娱乐 / A-SOUL / 小心思全维度专有名词、成员梗、CP、联动嘉宾/配音老师/VUP、饭圈与直播间黑话、原唱与高频翻唱曲目、热门播映游戏与一起看动漫影视纠错规则（Tier 1/2）与 Tier 3 同音模糊搜索扩展词表",
   "replace_rules": [
     {
@@ -4402,7 +4402,7 @@
       "id": "nick_yibao_med_t2",
       "tier": 2,
       "target": "宜宝",
-      "pattern": "(?<![交缴买刷上进报重走])(?<!宠物)(?<!职工)(?<!居民)医保(?!卡|报销|不报|账户|余额|统筹)",
+      "pattern": "(?<![交缴买刷上进报销重走])(?<!宠物)(?<!职工)(?<!居民)医保(?!卡|报销|不报|账户|余额|统筹)",
       "up_names": [
         "心宜",
         "思诺"
@@ -5341,16 +5341,24 @@
     {
       "id": "game_ww_feisalie_t1",
       "tier": 1,
-      "target": "斐萨烈",
-      "pattern": "菲萨烈|费萨烈|斐撒烈|菲撒烈",
+      "target": "翡萨烈",
+      "pattern": "斐萨烈|斐萨列|费萨列|菲萨列|腓萨列|斐撒列|废沙列|匪撒猎|菲萨烈|费萨烈|斐撒烈|菲撒烈",
       "min_pub_date": "2024-05-01",
       "fts_probes": [
+        "斐萨烈",
+        "斐萨列",
+        "费萨列",
+        "菲萨列",
+        "腓萨列",
+        "斐撒列",
+        "废沙列",
+        "匪撒猎",
         "菲萨烈",
         "费萨烈",
         "斐撒烈",
         "菲撒烈"
       ],
-      "note": "修复鸣潮家族「斐萨烈」常见误识"
+      "note": "修复《鸣潮》翡萨烈家族官方正名（含旧版误写的斐萨烈及全变体）"
     },
     {
       "id": "game_ww_danjin_t1",
@@ -6249,6 +6257,3564 @@
         "沈梅庄"
       ],
       "note": "修复《甄嬛传》角色「沈眉庄」被误识为 沈梅庄"
+    },
+    {
+      "id": "fan_jiaxintang_zhaxintang_t1",
+      "tier": 1,
+      "target": "嘉心糖",
+      "pattern": "扎心糖",
+      "fts_probes": [
+        "扎心糖"
+      ],
+      "note": "修复 嘉心糖 被误识为 扎心糖"
+    },
+    {
+      "id": "member_jiaran_lianxi_t2",
+      "tier": 2,
+      "target": "欢迎联系嘉然",
+      "pattern": "欢迎联系家人",
+      "up_names": [
+        "嘉然",
+        "贝拉",
+        "乃琳",
+        "向晚",
+        "心宜",
+        "思诺",
+        "A-SOUL"
+      ],
+      "fts_probes": [
+        "欢迎联系家人"
+      ],
+      "note": "修复口播 欢迎联系嘉然 被误识为 欢迎联系家人"
+    },
+    {
+      "id": "meme_aiai_quanze_t1",
+      "tier": 1,
+      "target": "矮矮全责",
+      "pattern": "矮矮(?:圈子|权责|全泽|全则)|(?:爱爱|哀哀|艾艾)全责",
+      "fts_probes": [
+        "矮矮圈子",
+        "矮矮权责",
+        "矮矮全泽",
+        "矮矮全则",
+        "爱爱全责"
+      ],
+      "note": "修复嘉然热梗「矮矮全责」被误识为 矮矮圈子/权责/全泽"
+    },
+    {
+      "id": "collab_gaogao_jiaran_t2",
+      "tier": 2,
+      "target": "糕糕",
+      "pattern": "高高(?=打钟|打洲|矮矮|直播|然然)|(?<=那)高高(?=的话)|(?<=看)高高(?=直播|打钟|打洲)",
+      "up_names": [
+        "嘉然",
+        "心宜",
+        "乃琳",
+        "贝拉",
+        "思诺",
+        "A-SOUL"
+      ],
+      "min_pub_date": "2025-10-01",
+      "fts_probes": [
+        "高高打钟",
+        "高高矮矮",
+        "高高直播",
+        "高高然然",
+        "那高高的话"
+      ],
+      "note": "仅在强联动搭配下修复好友「糕糕」(雪糕)被误识为 高高，零误伤日常词"
+    },
+    {
+      "id": "game_dazhou_gaogao_t2",
+      "tier": 2,
+      "target": "糕糕打洲",
+      "pattern": "(?:糕糕|高高)打钟",
+      "min_pub_date": "2025-10-01",
+      "fts_probes": [
+        "高高打钟",
+        "糕糕打钟"
+      ],
+      "note": "修复 糕糕打洲(三角洲) 被误识为 高高打钟"
+    },
+    {
+      "id": "live_tongjie_tongjie_t2",
+      "tier": 2,
+      "target": "同接",
+      "pattern": "铜阶|(?:(?<=温暖的)|(?<=冷冰冰的)|(?<=一百八)|(?<=两百)|(?<=三百)|(?<=五百)|(?<=一千)|(?<=两千)|(?<=三千)|(?<=一万)|(?<=掉)|(?<=涨)|(?<=长))同姐(?!姐|妹)",
+      "fts_probes": [
+        "铜阶",
+        "同姐"
+      ],
+      "note": "修复直播间「同接」被误识为 铜阶 或数量词后的 同姐，保护不同姐姐/如同姐妹"
+    },
+    {
+      "id": "live_tulian_t1",
+      "tier": 1,
+      "target": "突脸",
+      "pattern": "秃脸",
+      "fts_probes": [
+        "秃脸"
+      ],
+      "note": "修复恐怖游戏/直播高频词「突脸」被误识为 秃脸"
+    },
+    {
+      "id": "live_gongwei_t2",
+      "tier": 2,
+      "target": "工位",
+      "pattern": "(?<!办)公位",
+      "fts_probes": [
+        "公位"
+      ],
+      "note": "修复「工位」被误识为 公位，排除 办公位置/办公位"
+    },
+    {
+      "id": "game_leihun_t1",
+      "tier": 1,
+      "target": "类魂",
+      "pattern": "泪魂",
+      "fts_probes": [
+        "泪魂"
+      ],
+      "note": "修复游戏术语「类魂」被误识为 泪魂"
+    },
+    {
+      "id": "live_lihui_tu_t1",
+      "tier": 1,
+      "target": "立绘图",
+      "pattern": "例会图",
+      "fts_probes": [
+        "例会图"
+      ],
+      "note": "修复二次元高频词「立绘图」被误识为 例会图"
+    },
+    {
+      "id": "slang_hao_homie_t2",
+      "tier": 2,
+      "target": "好homie",
+      "pattern": "好(?:红米|毫米|后裔|HOMI(?![A-Za-z]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "好红米",
+        "好毫米",
+        "好后裔",
+        "好HOMI"
+      ],
+      "note": "修复口语「好homie」被误识为 好红米/好毫米/好后裔/好HOMI"
+    },
+    {
+      "id": "slang_homie_houmi_t1",
+      "tier": 1,
+      "target": "homie",
+      "pattern": "猴米",
+      "fts_probes": [
+        "猴米"
+      ],
+      "note": "修复「homie」被误识为 猴米"
+    },
+    {
+      "id": "live_official_wofeishou_t2",
+      "tier": 2,
+      "target": " official",
+      "pattern": "(?:(?<=嘉然)|(?<=拓野)|(?<=拓爷)|(?<=A-SOUL))\\s*[，,]?\\s*我?飞手(?!机)",
+      "fts_probes": [
+        "我飞手",
+        "飞手"
+      ],
+      "note": "修复「嘉然/拓野/A-SOUL official」被误识为 我飞手/飞手，排除 飞手机"
+    },
+    {
+      "id": "game_ww_wuguanzhe_t1",
+      "tier": 1,
+      "target": "无冠者",
+      "pattern": "吴冠者|无光者|无官者|五官者|武官者|雾冠者|无观者|无关者",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "吴冠者",
+        "无光者",
+        "无官者",
+        "五官者",
+        "武官者",
+        "雾冠者",
+        "无观者",
+        "无关者"
+      ],
+      "note": "修复《鸣潮》经典 Boss「无冠者」被误识为 吴冠者/无光者/无关者 等"
+    },
+    {
+      "id": "game_ww_piaobozhe_t1",
+      "tier": 1,
+      "target": "漂泊者",
+      "pattern": "漂浮者",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "漂浮者"
+      ],
+      "note": "修复《鸣潮》主角「漂泊者」被误识为 漂浮者"
+    },
+    {
+      "id": "game_ww_anbao_t1",
+      "tier": 1,
+      "target": "岸宝",
+      "pattern": "暗宝",
+      "min_pub_date": "2024-09-01",
+      "fts_probes": [
+        "暗宝"
+      ],
+      "note": "修复《鸣潮》守岸人昵称「岸宝」被误识为 暗宝"
+    },
+    {
+      "id": "game_ww_laoku_t2",
+      "tier": 2,
+      "target": "老库",
+      "pattern": "(?<!你)老哭(?=的|太|疯了|神了|一定|把你|声了|啦了|，我要|好吗|哦)|(?:(?<=指望)|(?<=必须)|(?<=那))老哭(?!包)|劳苦(?=的小矮子|的文案|神了)",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "老哭",
+        "劳苦"
+      ],
+      "note": "在库洛/鸣潮语境下修复「老库」被误识为 老哭/劳苦，保护 老哭包/你老哭/劳苦功高"
+    },
+    {
+      "id": "game_ww_leiai_t2",
+      "tier": 2,
+      "target": "类爱",
+      "pattern": "(?:(?<=又是)|(?<=老库的)|(?<=老哭的))泪爱",
+      "min_pub_date": "2026-01-01",
+      "fts_probes": [
+        "泪爱"
+      ],
+      "note": "修复《鸣潮》角色梗「类爱」(类爱弥斯) 被误识为 泪爱"
+    },
+    {
+      "id": "game_ww_leixiao_t2",
+      "tier": 2,
+      "target": "类咲",
+      "pattern": "(?<=又是)泪笑",
+      "min_pub_date": "2026-01-01",
+      "fts_probes": [
+        "泪笑"
+      ],
+      "note": "修复《鸣潮》角色梗「又是类咲」被误识为 又是泪笑"
+    },
+    {
+      "id": "game_ww_leiqian_t2",
+      "tier": 2,
+      "target": "类千",
+      "pattern": "(?<=又是)泪签",
+      "min_pub_date": "2026-01-01",
+      "fts_probes": [
+        "泪签"
+      ],
+      "note": "修复《鸣潮》角色梗「又是类千」被误识为 又是泪签"
+    },
+    {
+      "id": "game_ww_kelaita_punct_t2",
+      "tier": 2,
+      "target": "珂莱塔",
+      "pattern": "克莱[，,]?她(?=姐姐|呀|啊|的|是|真)",
+      "min_pub_date": "2024-12-01",
+      "fts_probes": [
+        "克莱，她",
+        "克莱她"
+      ],
+      "note": "修复 Qwen3 误加逗号将「珂莱塔」拆分为 克莱，她"
+    },
+    {
+      "id": "game_ww_suoming_t1",
+      "tier": 1,
+      "target": "锁暝",
+      "pattern": "(?<!探)索明(?!天)|苏明(?!浩)",
+      "min_pub_date": "2026-03-01",
+      "fts_probes": [
+        "索明",
+        "苏明"
+      ],
+      "note": "修复《鸣潮》梦州角色「锁暝」被误识为 索明/苏明，保护 探索明天/苏明浩"
+    },
+    {
+      "id": "game_ww_ditianjian_t1",
+      "tier": 1,
+      "target": "谛天鉴",
+      "pattern": "帝天剑|地天剑|地天界",
+      "min_pub_date": "2026-01-01",
+      "fts_probes": [
+        "帝天剑",
+        "地天剑",
+        "地天界"
+      ],
+      "note": "修复《鸣潮》梦州机构「谛天鉴」被误识为 帝天剑/地天剑/地天界"
+    },
+    {
+      "id": "game_ww_zhoujian_t2",
+      "tier": 2,
+      "target": "州监",
+      "pattern": "(?:(?<=锁暝)|(?<=谛天鉴)|(?<=然))(?:周间|周坚|周见|周监)|周监(?=大人|有令)|(?<=官至)周监",
+      "min_pub_date": "2026-03-01",
+      "fts_probes": [
+        "周监",
+        "周间",
+        "周坚",
+        "周见"
+      ],
+      "note": "修复《鸣潮》梦州官职「州监」(锁暝州监/谛天鉴州监/然州监) 被误识为 周监/周间/周坚/周见"
+    },
+    {
+      "id": "game_ww_xinyuehu_t1",
+      "tier": 1,
+      "target": "心月狐",
+      "pattern": "新月湖|新月狐|金月湖",
+      "min_pub_date": "2026-03-01",
+      "fts_probes": [
+        "新月湖",
+        "新月狐",
+        "金月湖"
+      ],
+      "note": "修复《鸣潮》梦州岁主「心月狐」被误识为 新月湖/新月狐/金月湖"
+    },
+    {
+      "id": "game_ww_aimoxishi_t1",
+      "tier": 1,
+      "target": "哀莫西什",
+      "pattern": "爱莫西时|爱默希时|艾莫西时|爱莫西什|艾莫西什",
+      "min_pub_date": "2026-06-01",
+      "fts_probes": [
+        "爱莫西时",
+        "爱默希时",
+        "艾莫西时",
+        "爱莫西什",
+        "艾莫西什"
+      ],
+      "note": "修复《鸣潮》角色「哀莫西什」被误识为 爱莫西时 等"
+    },
+    {
+      "id": "game_ww_xianli_huihuan_t1",
+      "tier": 1,
+      "target": "弦理回环",
+      "pattern": "(?:弦力|显力|弦里|神里|贤里)回[环还]",
+      "min_pub_date": "2026-06-01",
+      "fts_probes": [
+        "弦力回环",
+        "显力回环",
+        "弦里回环",
+        "神里回还",
+        "贤里回还"
+      ],
+      "note": "修复《鸣潮》哀莫西什异能力「弦理回环」常见同音误识"
+    },
+    {
+      "id": "game_ww_jiexian_zhiyan_t1",
+      "tier": 1,
+      "target": "解弦之眼",
+      "pattern": "(?:解贤|姐贤)之眼",
+      "min_pub_date": "2025-10-01",
+      "fts_probes": [
+        "解贤之眼",
+        "姐贤之眼"
+      ],
+      "note": "修复《鸣潮》千咲异能力「解弦之眼」被误识为 解贤之眼/姐贤之眼"
+    },
+    {
+      "id": "game_ww_canxiang_mingshi_t2",
+      "tier": 2,
+      "target": "残象",
+      "pattern": "(?<=强大的)残夏",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "残夏"
+      ],
+      "note": "修复《鸣潮》「强大的残象」被误识为 强大的残夏"
+    },
+    {
+      "id": "game_ww_mingshi_liliang_t1",
+      "tier": 1,
+      "target": "鸣式力量",
+      "pattern": "明示力量",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "明示力量"
+      ],
+      "note": "修复《鸣潮》「鸣式力量」被误识为 明示力量"
+    },
+    {
+      "id": "brand_lingjing_shaonv_t1",
+      "tier": 1,
+      "target": "灵境少女",
+      "pattern": "邻近少女|林静少女",
+      "fts_probes": [
+        "邻近少女",
+        "林静少女"
+      ],
+      "note": "修复 灵境少女 被误识为 邻近少女/林静少女"
+    },
+    {
+      "id": "nick_beila_shanyaojie_v2_t1",
+      "tier": 1,
+      "target": "山药姐",
+      "pattern": "山妖姐|山瑶姐|山腰姐|闪耀姐",
+      "fts_probes": [
+        "山妖姐",
+        "山瑶姐",
+        "山腰姐",
+        "闪耀姐"
+      ],
+      "note": "修复贝拉昵称 山药姐 的多种同音误识"
+    },
+    {
+      "id": "brand_shanyao_wutai_v2_t1",
+      "tier": 1,
+      "target": "闪耀舞台",
+      "pattern": "山药乌台",
+      "fts_probes": [
+        "山药乌台"
+      ],
+      "note": "修复 闪耀舞台 被误识为 山药乌台"
+    },
+    {
+      "id": "nick_nailin_studio_v2_t1",
+      "tier": 1,
+      "target": "乃一工作室",
+      "pattern": "奶艺工作室",
+      "fts_probes": [
+        "奶艺工作室"
+      ],
+      "note": "修复 乃一工作室 被误识为 奶艺工作室"
+    },
+    {
+      "id": "fan_naiqilin_v2_t1",
+      "tier": 1,
+      "target": "奶淇琳",
+      "pattern": "来麒麟|赖麒麟|奶奇灵",
+      "fts_probes": [
+        "来麒麟",
+        "赖麒麟",
+        "奶奇灵"
+      ],
+      "note": "修复 奶淇琳 被误识为 来麒麟/赖麒麟/奶奇灵"
+    },
+    {
+      "id": "fan_dingwanren_v2_t1",
+      "tier": 1,
+      "target": "顶碗人",
+      "pattern": "丁万人|丁婉人|丁婉仁",
+      "fts_probes": [
+        "丁万人",
+        "丁婉人",
+        "丁婉仁"
+      ],
+      "note": "修复 顶碗人 被误识为 丁万人/丁婉人/丁婉仁"
+    },
+    {
+      "id": "fan_xiaohainuo_v2_t1",
+      "tier": 1,
+      "target": "小海诺",
+      "pattern": "肖海诺",
+      "fts_probes": [
+        "肖海诺"
+      ],
+      "note": "修复 小海诺 被误识为 肖海诺"
+    },
+    {
+      "id": "fan_jiaxintang_v2_t1",
+      "tier": 1,
+      "target": "嘉心糖",
+      "pattern": "加薪糖",
+      "fts_probes": [
+        "加薪糖"
+      ],
+      "note": "修复 嘉心糖 被误识为 加薪糖"
+    },
+    {
+      "id": "fan_xinqiuyi_v2_t1",
+      "tier": 1,
+      "target": "心球仪",
+      "pattern": "新秋意",
+      "min_pub_date": "2023-10-01",
+      "fts_probes": [
+        "新秋意"
+      ],
+      "note": "修复 心球仪 被误识为 新秋意"
+    },
+    {
+      "id": "nick_wangjiaran_v2_t1",
+      "tier": 1,
+      "target": "王嘉然",
+      "pattern": "汪嘉然",
+      "fts_probes": [
+        "汪嘉然"
+      ],
+      "note": "修复 王嘉然 被误识为 汪嘉然"
+    },
+    {
+      "id": "nick_wanglikoule_v2_t1",
+      "tier": 1,
+      "target": "王力口乐",
+      "pattern": "王立口乐",
+      "fts_probes": [
+        "王立口乐"
+      ],
+      "note": "修复 王力口乐 被误识为 王立口乐"
+    },
+    {
+      "id": "cp_xilanai_v2_t1",
+      "tier": 1,
+      "target": "喜拉乃",
+      "pattern": "喜拉奈",
+      "fts_probes": [
+        "喜拉奈"
+      ],
+      "note": "修复 喜拉乃 被误识为 喜拉奈"
+    },
+    {
+      "id": "cp_tangciwan_v2_t1",
+      "tier": 1,
+      "target": "糖瓷碗",
+      "pattern": "糖瓷晚|唐瓷晚",
+      "fts_probes": [
+        "糖瓷晚",
+        "唐瓷晚"
+      ],
+      "note": "修复 糖瓷碗 被误识为 糖瓷晚/唐瓷晚"
+    },
+    {
+      "id": "cp_xinyi_sinuo_v2_t1",
+      "tier": 1,
+      "target": "心宜思诺",
+      "pattern": "心意思诺",
+      "fts_probes": [
+        "心意思诺"
+      ],
+      "note": "修复 心宜思诺 被误识为 心意思诺"
+    },
+    {
+      "id": "meme_tuo_v2_t1",
+      "tier": 1,
+      "target": "二游驼",
+      "pattern": "二油坨",
+      "fts_probes": [
+        "二油坨"
+      ],
+      "note": "修复 二游驼 被误识为 二油坨"
+    },
+    {
+      "id": "meme_daoyantuo_v2_t1",
+      "tier": 1,
+      "target": "导演驼",
+      "pattern": "导演陀",
+      "fts_probes": [
+        "导演陀"
+      ],
+      "note": "修复 导演驼 被误识为 导演陀"
+    },
+    {
+      "id": "meme_tuotuolaoshi_v2_t1",
+      "tier": 1,
+      "target": "驼驼老师",
+      "pattern": "妥妥老师",
+      "fts_probes": [
+        "妥妥老师"
+      ],
+      "note": "修复 驼驼老师 被误识为 妥妥老师"
+    },
+    {
+      "id": "meme_xinxuanjie_v2_t1",
+      "tier": 1,
+      "target": "心选姐",
+      "pattern": "心璇姐|星璇姐|心玄姐",
+      "fts_probes": [
+        "心璇姐",
+        "星璇姐",
+        "心玄姐"
+      ],
+      "note": "修复 心选姐 被误识为 心璇姐/星璇姐/心玄姐"
+    },
+    {
+      "id": "nick_diaoyibao_v2_t1",
+      "tier": 1,
+      "target": "钓宜宝",
+      "pattern": "掉宜宝",
+      "fts_probes": [
+        "掉宜宝"
+      ],
+      "note": "修复 钓宜宝 被误识为 掉宜宝"
+    },
+    {
+      "id": "live_fenmao_v2_t2",
+      "tier": 2,
+      "target": "粉毛",
+      "pattern": "粉猫(?!咪)",
+      "min_pub_date": "2024-01-01",
+      "fts_probes": [
+        "粉猫"
+      ],
+      "note": "修复 粉毛 被误识为 粉猫，保护 粉猫咪"
+    },
+    {
+      "id": "meme_kourenmo_v2_t1",
+      "tier": 1,
+      "target": "枝江口人魔",
+      "pattern": "枝江口人模",
+      "fts_probes": [
+        "枝江口人模"
+      ],
+      "note": "修复 枝江口人魔 被误识为 枝江口人模"
+    },
+    {
+      "id": "live_yingyuanse_v2_t1",
+      "tier": 1,
+      "target": "应援色",
+      "pattern": "姻缘色",
+      "fts_probes": [
+        "姻缘色"
+      ],
+      "note": "修复 应援色 被误识为 姻缘色"
+    },
+    {
+      "id": "live_chiru_xiabo_v2_t1",
+      "tier": 1,
+      "target": "耻辱下播",
+      "pattern": "吃乳下播",
+      "fts_probes": [
+        "吃乳下播"
+      ],
+      "note": "修复 耻辱下播 被误识为 吃乳下播"
+    },
+    {
+      "id": "live_yanwenzi_v2_t1",
+      "tier": 1,
+      "target": "颜文字",
+      "pattern": "岩文字",
+      "fts_probes": [
+        "岩文字"
+      ],
+      "note": "修复 颜文字 被误识为 岩文字"
+    },
+    {
+      "id": "meme_dididichui_v2_t1",
+      "tier": 1,
+      "target": "嘀嘀嘀吹",
+      "pattern": "滴滴滴吹",
+      "fts_probes": [
+        "滴滴滴吹"
+      ],
+      "note": "修复 嘀嘀嘀吹 被误识为 滴滴滴吹"
+    },
+    {
+      "id": "meme_hajimi_v2_t1",
+      "tier": 1,
+      "target": "哈基米",
+      "pattern": "哈几米",
+      "fts_probes": [
+        "哈几米"
+      ],
+      "note": "修复 哈基米 被误识为 哈几米"
+    },
+    {
+      "id": "live_dabaodi_v2_t1",
+      "tier": 1,
+      "target": "大保底",
+      "pattern": "打保底",
+      "fts_probes": [
+        "打保底"
+      ],
+      "note": "修复 大保底 被误识为 打保底"
+    },
+    {
+      "id": "live_tiangehui_v2_t1",
+      "tier": 1,
+      "target": "甜歌回",
+      "pattern": "甜歌会",
+      "fts_probes": [
+        "甜歌会"
+      ],
+      "note": "修复 甜歌回 被误识为 甜歌会"
+    },
+    {
+      "id": "vup_dongaili_v2_t1",
+      "tier": 1,
+      "target": "东爱璃",
+      "pattern": "东爱梨|东爱离|东爱李",
+      "fts_probes": [
+        "东爱梨",
+        "东爱离",
+        "东爱李"
+      ],
+      "note": "修复联动嘉宾 东爱璃 被误识为 东爱梨/东爱离/东爱李"
+    },
+    {
+      "id": "song_dalabengba_v2_t1",
+      "tier": 1,
+      "target": "达拉崩吧",
+      "pattern": "打拉蹦吧|哒啦蹦吧",
+      "fts_probes": [
+        "打拉蹦吧",
+        "哒啦蹦吧"
+      ],
+      "note": "修复 达拉崩吧 被误识为 打拉蹦吧/哒啦蹦吧"
+    },
+    {
+      "id": "song_qiansixi_v2_t1",
+      "tier": 1,
+      "target": "牵丝戏",
+      "pattern": "千丝系",
+      "fts_probes": [
+        "千丝系"
+      ],
+      "note": "修复 牵丝戏 被误识为 千丝系"
+    },
+    {
+      "id": "song_shexiangfuren_v2_t1",
+      "tier": 1,
+      "target": "奢香夫人",
+      "pattern": "麝香夫人",
+      "fts_probes": [
+        "麝香夫人"
+      ],
+      "note": "修复 奢香夫人 被误识为 麝香夫人"
+    },
+    {
+      "id": "meme_donggaxiga_v2_t1",
+      "tier": 1,
+      "target": "东嘎西嘎",
+      "pattern": "咚嘎西嘎",
+      "fts_probes": [
+        "咚嘎西嘎"
+      ],
+      "note": "修复乃琳口头禅 东嘎西嘎 被误识为 咚嘎西嘎"
+    },
+    {
+      "id": "game_chaojijima_v2_t1",
+      "tier": 1,
+      "target": "超级鸡马",
+      "pattern": "超级机马",
+      "fts_probes": [
+        "超级机马"
+      ],
+      "note": "修复 超级鸡马 被误识为 超级机马"
+    },
+    {
+      "id": "game_ww_canxinghui_t1",
+      "tier": 1,
+      "target": "残星会",
+      "pattern": "残心会|残心慧|参星会",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "残心会",
+        "残心慧",
+        "参星会"
+      ],
+      "note": "修复《鸣潮》残星会 被误识为 残心会/残心慧/参星会"
+    },
+    {
+      "id": "game_ww_xinyuehu_v2_t1",
+      "tier": 1,
+      "target": "心月狐",
+      "pattern": "星月湖|星月狐|心月湖|星月虎",
+      "min_pub_date": "2026-03-01",
+      "fts_probes": [
+        "星月湖",
+        "星月狐",
+        "心月湖",
+        "星月虎"
+      ],
+      "note": "修复《鸣潮》岁主 心月狐 被误识为 星月湖/星月狐/心月湖/星月虎"
+    },
+    {
+      "id": "game_ww_chengxiaoshan_v2_t1",
+      "tier": 1,
+      "target": "乘霄山",
+      "pattern": "城萧山|程萧山|程潇山|成萧山|陈萧山|陈潇山|沉霄山",
+      "min_pub_date": "2024-06-01",
+      "fts_probes": [
+        "城萧山",
+        "程萧山",
+        "程潇山",
+        "成萧山",
+        "陈萧山",
+        "陈潇山",
+        "沉霄山"
+      ],
+      "note": "修复《鸣潮》乘霄山 常见同音误识"
+    },
+    {
+      "id": "game_ww_qiqiu_v2_t1",
+      "tier": 1,
+      "target": "七丘",
+      "pattern": "祈丘",
+      "min_pub_date": "2025-05-01",
+      "fts_probes": [
+        "祈丘"
+      ],
+      "note": "修复《鸣潮》七丘 被误识为 祈丘"
+    },
+    {
+      "id": "game_ww_canxiang_v2_t2",
+      "tier": 2,
+      "target": "残象",
+      "pattern": "(?<!墨)(?<!尖)(?<!剩)残香(?!独自)",
+      "min_pub_date": "2025-12-01",
+      "fts_probes": [
+        "残香"
+      ],
+      "note": "修复《鸣潮》残象 被误识为 残香，保护古诗歌词 残香"
+    },
+    {
+      "id": "game_ww_linaxita_v2_t1",
+      "tier": 1,
+      "target": "黎那汐塔",
+      "pattern": "丽纳西塔|黎纳希塔|离纳西塔|李纳西塔|李娜西塔|离那西塔",
+      "min_pub_date": "2024-12-01",
+      "fts_probes": [
+        "丽纳西塔",
+        "黎纳希塔",
+        "离纳西塔",
+        "李纳西塔",
+        "李娜西塔",
+        "离那西塔"
+      ],
+      "note": "修复《鸣潮》黎那汐塔 常见同音误识"
+    },
+    {
+      "id": "game_ww_anbao_v2_t2",
+      "tier": 2,
+      "target": "岸宝",
+      "pattern": "(?<!晚)安宝(?!贝|宝)",
+      "min_pub_date": "2024-09-01",
+      "fts_probes": [
+        "安宝"
+      ],
+      "note": "修复《鸣潮》守岸人 岸宝 被误识为 安宝，保护 晚安宝宝/晚安宝贝"
+    },
+    {
+      "id": "game_ww_yunshanzhilin_t1",
+      "tier": 1,
+      "target": "云闪之鳞",
+      "pattern": "云闪之灵|云闪之林|云山之灵",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "云闪之灵",
+        "云闪之林",
+        "云山之灵"
+      ],
+      "note": "修复《鸣潮》云闪之鳞 被误识为 云闪之灵/云闪之林/云山之灵"
+    },
+    {
+      "id": "game_ww_xingjuxueyuan_v2_t1",
+      "tier": 1,
+      "target": "星炬学院",
+      "pattern": "新剧学院",
+      "min_pub_date": "2025-11-01",
+      "fts_probes": [
+        "新剧学院"
+      ],
+      "note": "修复《鸣潮》星炬学院 被误识为 新剧学院"
+    },
+    {
+      "id": "game_ww_luoleilai_t1",
+      "tier": 1,
+      "target": "罗蕾莱",
+      "pattern": "罗雷来|罗磊来|罗蕾来",
+      "min_pub_date": "2024-12-01",
+      "fts_probes": [
+        "罗雷来",
+        "罗磊来",
+        "罗蕾来"
+      ],
+      "note": "修复《鸣潮》罗蕾莱 被误识为 罗雷来/罗磊来/罗蕾来"
+    },
+    {
+      "id": "game_ww_shouanren_v2_t1",
+      "tier": 1,
+      "target": "守岸人",
+      "pattern": "守案人|手按人",
+      "min_pub_date": "2024-09-01",
+      "fts_probes": [
+        "守案人",
+        "手按人"
+      ],
+      "note": "修复《鸣潮》守岸人 被误识为 守案人/手按人"
+    },
+    {
+      "id": "game_ww_xuanfangcheng_t1",
+      "tier": 1,
+      "target": "玄方城",
+      "pattern": "悬方程|悬方城|玄方程|悬芳城",
+      "min_pub_date": "2026-03-01",
+      "fts_probes": [
+        "悬方程",
+        "悬方城",
+        "玄方程",
+        "悬芳城"
+      ],
+      "note": "修复《鸣潮》梦州 玄方城 常见同音误识"
+    },
+    {
+      "id": "game_ww_motefei_t1",
+      "tier": 1,
+      "target": "莫特斐",
+      "pattern": "莫特费|模特费|墨特匪",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "莫特费",
+        "模特费",
+        "墨特匪"
+      ],
+      "note": "修复《鸣潮》莫特斐 常见同音误识"
+    },
+    {
+      "id": "game_ww_fuluoluo_v2_t1",
+      "tier": 1,
+      "target": "弗洛洛",
+      "pattern": "芙洛洛|傅洛洛",
+      "min_pub_date": "2024-12-01",
+      "fts_probes": [
+        "芙洛洛",
+        "傅洛洛"
+      ],
+      "note": "修复《鸣潮》弗洛洛 被误识为 芙洛洛/傅洛洛"
+    },
+    {
+      "id": "game_ww_luokeke_v2_t1",
+      "tier": 1,
+      "target": "洛可可",
+      "pattern": "洛克可|洛克克",
+      "min_pub_date": "2024-12-01",
+      "fts_probes": [
+        "洛克可",
+        "洛克克"
+      ],
+      "note": "修复《鸣潮》洛可可 被误识为 洛克可/洛克克"
+    },
+    {
+      "id": "game_ww_lahailuo_t1",
+      "tier": 1,
+      "target": "拉海洛",
+      "pattern": "拉海螺",
+      "min_pub_date": "2025-12-01",
+      "fts_probes": [
+        "拉海螺"
+      ],
+      "note": "修复《鸣潮》拉海洛 被误识为 拉海螺"
+    },
+    {
+      "id": "game_ww_wuguanzhe_v2_t1",
+      "tier": 1,
+      "target": "无冠者",
+      "pattern": "吴冠哲",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "吴冠哲"
+      ],
+      "note": "修复《鸣潮》无冠者 被误识为 吴冠哲"
+    },
+    {
+      "id": "game_ww_xiangliyao_t1",
+      "tier": 1,
+      "target": "相里要",
+      "pattern": "向李耀|向里耀",
+      "min_pub_date": "2024-08-01",
+      "fts_probes": [
+        "向李耀",
+        "向里耀"
+      ],
+      "note": "修复《鸣潮》相里要 被误识为 向李耀/向里耀"
+    },
+    {
+      "id": "game_ww_heihaian_t1",
+      "tier": 1,
+      "target": "黑海岸",
+      "pattern": "黑海安|嘿海安",
+      "min_pub_date": "2024-09-01",
+      "fts_probes": [
+        "黑海安",
+        "嘿海安"
+      ],
+      "note": "修复《鸣潮》黑海岸 被误识为 黑海安/嘿海安"
+    },
+    {
+      "id": "game_ww_weilinai_v2_t1",
+      "tier": 1,
+      "target": "维里奈",
+      "pattern": "维里乃|喂李奈",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "维里乃",
+        "喂李奈"
+      ],
+      "note": "修复《鸣潮》维里奈 被误识为 维里乃/喂李奈"
+    },
+    {
+      "id": "game_ww_aimisi_v2_t1",
+      "tier": 1,
+      "target": "爱弥斯",
+      "pattern": "爱迷思|艾迷斯",
+      "min_pub_date": "2025-12-01",
+      "fts_probes": [
+        "爱迷思",
+        "艾迷斯"
+      ],
+      "note": "修复《鸣潮》爱弥斯 被误识为 爱迷思/艾迷斯"
+    },
+    {
+      "id": "game_ww_wuwangzhe_t1",
+      "tier": 1,
+      "target": "无妄者",
+      "pattern": "无望者",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "无望者"
+      ],
+      "note": "修复《鸣潮》无妄者 被误识为 无望者"
+    },
+    {
+      "id": "game_ww_gongmingzhe_v2_t1",
+      "tier": 1,
+      "target": "共鸣者",
+      "pattern": "功名者",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "功名者"
+      ],
+      "note": "修复《鸣潮》共鸣者 被误识为 功名者"
+    },
+    {
+      "id": "game_ww_mingshi_liliang_v2_t1",
+      "tier": 1,
+      "target": "鸣式力量",
+      "pattern": "明氏力量|冥师力量",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "明氏力量",
+        "冥师力量"
+      ],
+      "note": "修复《鸣潮》鸣式力量 被误识为 明氏力量/冥师力量"
+    },
+    {
+      "id": "game_ww_kelaita_v2_t1",
+      "tier": 1,
+      "target": "珂莱塔",
+      "pattern": "克莱他",
+      "min_pub_date": "2024-12-01",
+      "fts_probes": [
+        "克莱他"
+      ],
+      "note": "修复《鸣潮》珂莱塔 被误识为 克莱他"
+    },
+    {
+      "id": "game_ww_jiabeilina_v2_t1",
+      "tier": 1,
+      "target": "嘉贝莉娜",
+      "pattern": "加贝里娜",
+      "min_pub_date": "2025-05-01",
+      "fts_probes": [
+        "加贝里娜"
+      ],
+      "note": "修复《鸣潮》嘉贝莉娜 被误识为 加贝里娜"
+    },
+    {
+      "id": "game_ww_qianxiaomei_v2_t1",
+      "tier": 1,
+      "target": "千咲妹",
+      "pattern": "钱小妹",
+      "min_pub_date": "2025-10-01",
+      "fts_probes": [
+        "钱小妹"
+      ],
+      "note": "修复《鸣潮》千咲妹 被误识为 钱小妹"
+    },
+    {
+      "id": "game_ww_feilianzhixing_t1",
+      "tier": 1,
+      "target": "飞廉之猩",
+      "pattern": "飞莲之星",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "飞莲之星"
+      ],
+      "note": "修复《鸣潮》飞廉之猩 被误识为 飞莲之星"
+    },
+    {
+      "id": "game_ww_luhesi_t1",
+      "tier": 1,
+      "target": "陆赫斯",
+      "pattern": "陆鹤斯",
+      "min_pub_date": "2025-12-01",
+      "fts_probes": [
+        "陆鹤斯"
+      ],
+      "note": "修复《鸣潮》陆赫斯 被误识为 陆鹤斯"
+    },
+    {
+      "id": "game_pgr_luxiya_t1",
+      "tier": 1,
+      "target": "露西亚",
+      "pattern": "露西娅|露西呀",
+      "min_pub_date": "2025-01-01",
+      "fts_probes": [
+        "露西娅",
+        "露西呀"
+      ],
+      "note": "修复《战双》露西亚 被误识为 露西娅/露西呀"
+    },
+    {
+      "id": "game_pgr_lamiya_v2_t1",
+      "tier": 1,
+      "target": "拉弥亚",
+      "pattern": "拉米娅",
+      "min_pub_date": "2024-01-01",
+      "fts_probes": [
+        "拉米娅"
+      ],
+      "note": "修复《战双》拉弥亚 被误识为 拉米娅"
+    },
+    {
+      "id": "game_pgr_shenggezhe_v2_t1",
+      "tier": 1,
+      "target": "升格者",
+      "pattern": "圣格者|深阁者|圣歌者|深格者",
+      "min_pub_date": "2025-01-01",
+      "fts_probes": [
+        "圣格者",
+        "深阁者",
+        "圣歌者",
+        "深格者"
+      ],
+      "note": "修复《战双》升格者 常见同音误识"
+    },
+    {
+      "id": "game_pgr_bianka_v2_t1",
+      "tier": 1,
+      "target": "比安卡",
+      "pattern": "彼岸卡|比昂卡",
+      "min_pub_date": "2025-01-01",
+      "fts_probes": [
+        "彼岸卡",
+        "比昂卡"
+      ],
+      "note": "修复《战双》比安卡 被误识为 彼岸卡/比昂卡"
+    },
+    {
+      "id": "game_endfield_v2_t1",
+      "tier": 1,
+      "target": "终末地",
+      "pattern": "种魔地|种魔帝|总摩地",
+      "min_pub_date": "2025-01-01",
+      "fts_probes": [
+        "种魔地",
+        "种魔帝",
+        "总摩地"
+      ],
+      "note": "修复《明日方舟：终末地》被误识为 种魔地/种魔帝/总摩地"
+    },
+    {
+      "id": "game_endfield_peilika_v2_t1",
+      "tier": 1,
+      "target": "佩丽卡",
+      "pattern": "佩里卡",
+      "min_pub_date": "2025-01-01",
+      "fts_probes": [
+        "佩里卡"
+      ],
+      "note": "修复《终末地》佩丽卡 被误识为 佩里卡"
+    },
+    {
+      "id": "game_delta_sanjiaozhou_t1",
+      "tier": 1,
+      "target": "三角洲",
+      "pattern": "三角周",
+      "min_pub_date": "2025-01-01",
+      "fts_probes": [
+        "三角周"
+      ],
+      "note": "修复《三角洲行动》被误识为 三角周"
+    },
+    {
+      "id": "game_delta_changgong_t1",
+      "tier": 1,
+      "target": "长弓溪谷",
+      "pattern": "长弓吸骨|长弓细骨|长弓吸谷|长弓细鼓",
+      "min_pub_date": "2025-01-01",
+      "fts_probes": [
+        "长弓吸骨",
+        "长弓细骨",
+        "长弓吸谷",
+        "长弓细鼓"
+      ],
+      "note": "修复《三角洲》长弓溪谷 常见同音误识"
+    },
+    {
+      "id": "game_delta_saiyide_v2_t1",
+      "tier": 1,
+      "target": "塞伊德",
+      "pattern": "赛义德",
+      "min_pub_date": "2025-01-01",
+      "fts_probes": [
+        "赛义德"
+      ],
+      "note": "修复《三角洲》塞伊德 被误识为 赛义德"
+    },
+    {
+      "id": "game_silksong_v2_t1",
+      "tier": 1,
+      "target": "丝之歌",
+      "pattern": "四之歌|思之哥",
+      "min_pub_date": "2025-08-01",
+      "fts_probes": [
+        "四之歌",
+        "思之哥"
+      ],
+      "note": "修复《空洞骑士：丝之歌》被误识为 四之歌/思之哥"
+    },
+    {
+      "id": "game_sekiro_xianyilang_v2_t1",
+      "tier": 1,
+      "target": "弦一郎",
+      "pattern": "嫌疑狼|咸一郎",
+      "min_pub_date": "2024-01-01",
+      "fts_probes": [
+        "嫌疑狼",
+        "咸一郎"
+      ],
+      "note": "修复《只狼》弦一郎 被误识为 嫌疑狼/咸一郎"
+    },
+    {
+      "id": "game_zhijiayi_v2_t1",
+      "tier": 1,
+      "target": "纸嫁衣",
+      "pattern": "指甲一|指甲衣|指甲仪",
+      "fts_probes": [
+        "指甲一",
+        "指甲衣",
+        "指甲仪"
+      ],
+      "note": "修复《纸嫁衣》被误识为 指甲一/指甲衣/指甲仪"
+    },
+    {
+      "id": "game_stardew_v2_t1",
+      "tier": 1,
+      "target": "星露谷",
+      "pattern": "心路谷",
+      "fts_probes": [
+        "心路谷"
+      ],
+      "note": "修复《星露谷》被误识为 心路谷"
+    },
+    {
+      "id": "game_lumi_xingyuanjie_v2_t1",
+      "tier": 1,
+      "target": "星愿节",
+      "pattern": "心愿节",
+      "min_pub_date": "2026-12-01",
+      "fts_probes": [
+        "心愿节"
+      ],
+      "note": "修复 星愿节 被误识为 心愿节"
+    },
+    {
+      "id": "game_yzrl_huangxingzi_v2_t1",
+      "tier": 1,
+      "target": "荒行子",
+      "pattern": "黄兴子|黄星子",
+      "min_pub_date": "2026-01-01",
+      "fts_probes": [
+        "黄兴子",
+        "黄星子"
+      ],
+      "note": "修复《影之刃零》荒行子 被误识为 黄兴子/黄星子"
+    },
+    {
+      "id": "game_cp2077_yezhicheng_v2_t1",
+      "tier": 1,
+      "target": "夜之城",
+      "pattern": "椰之城|叶知城",
+      "fts_probes": [
+        "椰之城",
+        "叶知城"
+      ],
+      "note": "修复《赛博朋克2077》夜之城 被误识为 椰之城/叶知城"
+    },
+    {
+      "id": "anime_frxxz_lifeiyu_v2_t1",
+      "tier": 1,
+      "target": "厉飞雨",
+      "pattern": "厉飞羽|丽飞羽|丽飞宇",
+      "min_pub_date": "2024-01-01",
+      "fts_probes": [
+        "厉飞羽",
+        "丽飞羽",
+        "丽飞宇"
+      ],
+      "note": "修复《凡人修仙传》厉飞雨 被误识为 厉飞羽/丽飞羽/丽飞宇"
+    },
+    {
+      "id": "anime_frxxz_yanyuezong_t1",
+      "tier": 1,
+      "target": "掩月宗",
+      "pattern": "偃月宗",
+      "min_pub_date": "2024-01-01",
+      "fts_probes": [
+        "偃月宗"
+      ],
+      "note": "修复《凡人修仙传》掩月宗 被误识为 偃月宗"
+    },
+    {
+      "id": "anime_jidishifu_v2_t1",
+      "tier": 1,
+      "target": "及第师傅",
+      "pattern": "极地师傅",
+      "fts_probes": [
+        "极地师傅"
+      ],
+      "note": "修复《中华小当家》及第师傅 被误识为 极地师傅"
+    },
+    {
+      "id": "anime_guojunwang_v2_t1",
+      "tier": 1,
+      "target": "果郡王",
+      "pattern": "国君王",
+      "fts_probes": [
+        "国君王"
+      ],
+      "note": "修复《甄嬛传》果郡王 被误识为 国君王"
+    },
+    {
+      "id": "anime_geerzan_v2_t1",
+      "tier": 1,
+      "target": "哥尔赞",
+      "pattern": "格尔赞",
+      "fts_probes": [
+        "格尔赞"
+      ],
+      "note": "修复《迪迦奥特曼》哥尔赞 被误识为 格尔赞"
+    },
+    {
+      "id": "fmt_spaced_asoul_v21_t1",
+      "tier": 1,
+      "target": "A-SOUL",
+      "pattern": "(?<![A-Za-z])A\\s+s\\s+o\\s+u\\s+l(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "A s o u l"
+      ],
+      "note": "合并逐字母空格拆开的 A s o u l -> A-SOUL"
+    },
+    {
+      "id": "fmt_spaced_bgm_v21_t1",
+      "tier": 1,
+      "target": "BGM",
+      "pattern": "(?<![A-Za-z])B\\s+G\\s+M(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "B G M"
+      ],
+      "note": "合并逐字母拆开的 B G M -> BGM"
+    },
+    {
+      "id": "fmt_spaced_ktv_v21_t1",
+      "tier": 1,
+      "target": "KTV",
+      "pattern": "(?<![A-Za-z])K\\s+T\\s+V(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "K T V"
+      ],
+      "note": "合并逐字母拆开的 K T V -> KTV"
+    },
+    {
+      "id": "fmt_spaced_ppt_v21_t1",
+      "tier": 1,
+      "target": "PPT",
+      "pattern": "(?<![A-Za-z])P\\s+P\\s+T(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "P P T"
+      ],
+      "note": "合并逐字母拆开的 P P T -> PPT"
+    },
+    {
+      "id": "fmt_spaced_yyds_v21_t1",
+      "tier": 1,
+      "target": "YYDS",
+      "pattern": "(?<![A-Za-z])Y\\s+Y\\s+D\\s+S(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "Y Y D S"
+      ],
+      "note": "合并逐字母拆开的 Y Y D S -> YYDS"
+    },
+    {
+      "id": "fmt_spaced_app_v21_t1",
+      "tier": 1,
+      "target": "APP",
+      "pattern": "(?<![A-Za-z])A\\s+P\\s+P(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "A P P"
+      ],
+      "note": "合并逐字母拆开的 A P P -> APP"
+    },
+    {
+      "id": "fmt_spaced_vcr_v21_t1",
+      "tier": 1,
+      "target": "VCR",
+      "pattern": "(?<![A-Za-z])V\\s+C\\s+R(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "V C R"
+      ],
+      "note": "合并逐字母拆开的 V C R -> VCR"
+    },
+    {
+      "id": "fmt_spaced_qaq_v21_t1",
+      "tier": 1,
+      "target": "QAQ",
+      "pattern": "(?<![A-Za-z])Q\\s+A\\s+Q(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "Q A Q"
+      ],
+      "note": "合并逐字母拆开的 Q A Q -> QAQ"
+    },
+    {
+      "id": "fmt_spaced_ooc_v21_t1",
+      "tier": 1,
+      "target": "OOC",
+      "pattern": "(?<![A-Za-z])O\\s+O\\s+C(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "O O C"
+      ],
+      "note": "合并逐字母拆开的 O O C -> OOC"
+    },
+    {
+      "id": "fmt_spaced_npc_v21_t1",
+      "tier": 1,
+      "target": "NPC",
+      "pattern": "(?<![A-Za-z])N\\s+P\\s+C(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "N P C"
+      ],
+      "note": "合并逐字母拆开的 N P C -> NPC"
+    },
+    {
+      "id": "fmt_spaced_kpi_v21_t1",
+      "tier": 1,
+      "target": "KPI",
+      "pattern": "(?<![A-Za-z])K\\s+P\\s+I(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "K P I"
+      ],
+      "note": "合并逐字母拆开的 K P I -> KPI"
+    },
+    {
+      "id": "fmt_spaced_ost_v21_t1",
+      "tier": 1,
+      "target": "OST",
+      "pattern": "(?<![A-Za-z])O\\s+S\\s+T(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "O S T"
+      ],
+      "note": "合并逐字母拆开的 O S T -> OST"
+    },
+    {
+      "id": "fmt_spaced_obs_v21_t1",
+      "tier": 1,
+      "target": "OBS",
+      "pattern": "(?<![A-Za-z])O\\s+B\\s+S(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "O B S"
+      ],
+      "note": "合并逐字母拆开的 O B S -> OBS"
+    },
+    {
+      "id": "fmt_spaced_svip_v21_t1",
+      "tier": 1,
+      "target": "SVIP",
+      "pattern": "(?<![A-Za-z])S\\s+V\\s+I\\s+P(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "S V I P"
+      ],
+      "note": "合并逐字母拆开的 S V I P -> SVIP"
+    },
+    {
+      "id": "fmt_spaced_vip_v21_t1",
+      "tier": 1,
+      "target": "VIP",
+      "pattern": "(?<![A-Za-z])V\\s+I\\s+P(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "V I P"
+      ],
+      "note": "合并逐字母拆开的 V I P -> VIP"
+    },
+    {
+      "id": "fmt_spaced_kda_v21_t1",
+      "tier": 1,
+      "target": "KDA",
+      "pattern": "(?<![A-Za-z])K\\s+D\\s+A(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "K D A"
+      ],
+      "note": "合并逐字母拆开的 K D A -> KDA"
+    },
+    {
+      "id": "fmt_spaced_gif_v21_t1",
+      "tier": 1,
+      "target": "GIF",
+      "pattern": "(?<![A-Za-z])G\\s+I\\s+F(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "G I F"
+      ],
+      "note": "合并逐字母拆开的 G I F -> GIF"
+    },
+    {
+      "id": "fmt_spaced_dlc_v21_t1",
+      "tier": 1,
+      "target": "DLC",
+      "pattern": "(?<![A-Za-z])D\\s+L\\s+C(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "D L C"
+      ],
+      "note": "合并逐字母拆开的 D L C -> DLC"
+    },
+    {
+      "id": "fmt_spaced_kfc_v21_t1",
+      "tier": 1,
+      "target": "KFC",
+      "pattern": "(?<![A-Za-z])K\\s+F\\s+C(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "K F C"
+      ],
+      "note": "合并逐字母拆开的 K F C -> KFC"
+    },
+    {
+      "id": "fmt_spaced_asmr_v21_t1",
+      "tier": 1,
+      "target": "ASMR",
+      "pattern": "(?<![A-Za-z])A\\s+S\\s+M\\s+R(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "A S M R"
+      ],
+      "note": "合并逐字母拆开的 A S M R -> ASMR"
+    },
+    {
+      "id": "fmt_spaced_ptsd_v21_t1",
+      "tier": 1,
+      "target": "PTSD",
+      "pattern": "(?<![A-Za-z])P\\s+T\\s+S\\s+D(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "P T S D"
+      ],
+      "note": "合并逐字母拆开的 P T S D -> PTSD"
+    },
+    {
+      "id": "fmt_spaced_ssr_v21_t1",
+      "tier": 1,
+      "target": "SSR",
+      "pattern": "(?<![A-Za-z])S\\s+S\\s+R(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "S S R"
+      ],
+      "note": "合并逐字母拆开的 S S R -> SSR"
+    },
+    {
+      "id": "fmt_spaced_acg_v21_t1",
+      "tier": 1,
+      "target": "ACG",
+      "pattern": "(?<![A-Za-z])A\\s+C\\s+G(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "A C G"
+      ],
+      "note": "合并逐字母拆开的 A C G -> ACG"
+    },
+    {
+      "id": "fmt_spaced_uid_v21_t1",
+      "tier": 1,
+      "target": "UID",
+      "pattern": "(?<![A-Za-z])U\\s+I\\s+D(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "U I D"
+      ],
+      "note": "合并逐字母拆开的 U I D -> UID"
+    },
+    {
+      "id": "fmt_spaced_bjd_v21_t1",
+      "tier": 1,
+      "target": "BJD",
+      "pattern": "(?<![A-Za-z])B\\s+J\\s+D(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "B J D"
+      ],
+      "note": "合并逐字母拆开的 B J D -> BJD"
+    },
+    {
+      "id": "fmt_spaced_mvp_v21_t1",
+      "tier": 1,
+      "target": "MVP",
+      "pattern": "(?<![A-Za-z])M\\s+V\\s+P(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "M V P"
+      ],
+      "note": "合并逐字母拆开的 M V P -> MVP"
+    },
+    {
+      "id": "fmt_spaced_rpg_v21_t1",
+      "tier": 1,
+      "target": "RPG",
+      "pattern": "(?<![A-Za-z])R\\s+P\\s+G(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "R P G"
+      ],
+      "note": "合并逐字母拆开的 R P G -> RPG"
+    },
+    {
+      "id": "fmt_spaced_gta_v21_t1",
+      "tier": 1,
+      "target": "GTA",
+      "pattern": "(?<![A-Za-z])G\\s+T\\s+A(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "G T A"
+      ],
+      "note": "合并逐字母拆开的 G T A -> GTA"
+    },
+    {
+      "id": "fmt_spaced_intj_v21_t1",
+      "tier": 1,
+      "target": "INTJ",
+      "pattern": "(?<![A-Za-z])I\\s+N\\s+T\\s+J(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "I N T J"
+      ],
+      "note": "合并逐字母拆开的 I N T J -> INTJ"
+    },
+    {
+      "id": "fmt_spaced_infp_v21_t1",
+      "tier": 1,
+      "target": "INFP",
+      "pattern": "(?<![A-Za-z])I\\s+N\\s+F\\s+P(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "I N F P"
+      ],
+      "note": "合并逐字母拆开的 I N F P -> INFP"
+    },
+    {
+      "id": "fmt_spaced_enfp_v21_t1",
+      "tier": 1,
+      "target": "ENFP",
+      "pattern": "(?<![A-Za-z])E\\s+N\\s+F\\s+P(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "E N F P"
+      ],
+      "note": "合并逐字母拆开的 E N F P -> ENFP"
+    },
+    {
+      "id": "fmt_spaced_infj_v21_t1",
+      "tier": 1,
+      "target": "INFJ",
+      "pattern": "(?<![A-Za-z])I\\s+N\\s+F\\s+J(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "I N F J"
+      ],
+      "note": "合并逐字母拆开的 I N F J -> INFJ"
+    },
+    {
+      "id": "fmt_spaced_entp_v21_t1",
+      "tier": 1,
+      "target": "ENTP",
+      "pattern": "(?<![A-Za-z])E\\s+N\\s+T\\s+P(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "E N T P"
+      ],
+      "note": "合并逐字母拆开的 E N T P -> ENTP"
+    },
+    {
+      "id": "fmt_spaced_isfp_v21_t1",
+      "tier": 1,
+      "target": "ISFP",
+      "pattern": "(?<![A-Za-z])I\\s+S\\s+F\\s+P(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "I S F P"
+      ],
+      "note": "合并逐字母拆开的 I S F P -> ISFP"
+    },
+    {
+      "id": "fmt_spaced_esfp_v21_t1",
+      "tier": 1,
+      "target": "ESFP",
+      "pattern": "(?<![A-Za-z])E\\s+S\\s+F\\s+P(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "E S F P"
+      ],
+      "note": "合并逐字母拆开的 E S F P -> ESFP"
+    },
+    {
+      "id": "fmt_spaced_istp_v21_t1",
+      "tier": 1,
+      "target": "ISTP",
+      "pattern": "(?<![A-Za-z])I\\s+S\\s+T\\s+P(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "I S T P"
+      ],
+      "note": "合并逐字母拆开的 I S T P -> ISTP"
+    },
+    {
+      "id": "fan_xingkongtang_v21_t1",
+      "tier": 1,
+      "target": "星空糖",
+      "pattern": "星空堂",
+      "fts_probes": [
+        "星空堂"
+      ]
+    },
+    {
+      "id": "meme_shoushiyanhua_v21_t1",
+      "tier": 1,
+      "target": "手势烟花",
+      "pattern": "手饰烟花|首饰烟花|手撕烟花|手式烟花|手是烟花|首是烟花",
+      "fts_probes": [
+        "手饰烟花",
+        "首饰烟花",
+        "手撕烟花",
+        "手式烟花",
+        "手是烟花",
+        "首是烟花"
+      ]
+    },
+    {
+      "id": "fan_hunhun_ctx_v21_t2",
+      "tier": 2,
+      "target": "魂魂",
+      "pattern": "(?<!个)(?<!小)混混(?=们)|(?<=干燥的)混混|混混(?=莫急|站起来|加油)",
+      "fts_probes": [
+        "混混们",
+        "干燥的混混",
+        "混混莫急",
+        "混混站起来",
+        "混混加油"
+      ]
+    },
+    {
+      "id": "fan_yigehunmen_v21_t1",
+      "tier": 1,
+      "target": "一个魂们",
+      "pattern": "一个魂梦|一个魂门",
+      "fts_probes": [
+        "一个魂梦",
+        "一个魂门"
+      ]
+    },
+    {
+      "id": "meme_ranyouyinli_v21_t1",
+      "tier": 1,
+      "target": "然有引力",
+      "pattern": "燃油引力",
+      "fts_probes": [
+        "燃油引力"
+      ]
+    },
+    {
+      "id": "fan_huangjiaqishi_v21_t1",
+      "tier": 1,
+      "target": "皇珈骑士",
+      "pattern": "皇家其实|黄佳琪是|黄嘉琪是|黄加骑士",
+      "fts_probes": [
+        "皇家其实",
+        "黄佳琪是",
+        "黄嘉琪是",
+        "黄加骑士"
+      ]
+    },
+    {
+      "id": "official_xinyibushixinyi_v21_t1",
+      "tier": 1,
+      "target": "心宜不是心仪",
+      "pattern": "心意不是心意|新一不是新一",
+      "fts_probes": [
+        "心意不是心意",
+        "新一不是新一"
+      ]
+    },
+    {
+      "id": "fan_naiqilin_v21_t1",
+      "tier": 1,
+      "target": "奶淇琳",
+      "pattern": "奶麒麟|奶七零|乃七零|奶麒林|奶奇玲|奈麒琳",
+      "fts_probes": [
+        "奶麒麟",
+        "奶七零",
+        "乃七零",
+        "奶麒林",
+        "奶奇玲",
+        "奈麒琳"
+      ]
+    },
+    {
+      "id": "fan_jiaxintang_v21_t1",
+      "tier": 1,
+      "target": "嘉心糖",
+      "pattern": "加薪堂|嘉信堂",
+      "fts_probes": [
+        "加薪堂",
+        "嘉信堂"
+      ]
+    },
+    {
+      "id": "fan_beijixing_v21_t1",
+      "tier": 1,
+      "target": "贝极星",
+      "pattern": "被几星|贝几星",
+      "fts_probes": [
+        "被几星",
+        "贝几星"
+      ]
+    },
+    {
+      "id": "fan_beijixingmen_v21_t1",
+      "tier": 1,
+      "target": "贝极星们",
+      "pattern": "贝极星梦|贝极星门",
+      "fts_probes": [
+        "贝极星梦",
+        "贝极星门"
+      ]
+    },
+    {
+      "id": "fan_xinqiuyi_ctx_v21_t2",
+      "tier": 2,
+      "target": "心球仪",
+      "pattern": "星球已(?=签到)|新秋衣|心求宜|心秋一",
+      "fts_probes": [
+        "星球已签到",
+        "新秋衣",
+        "心求宜",
+        "心秋一"
+      ]
+    },
+    {
+      "id": "fan_xinqiuyimen_v21_t1",
+      "tier": 1,
+      "target": "心球仪们",
+      "pattern": "心球仪门",
+      "fts_probes": [
+        "心球仪门"
+      ]
+    },
+    {
+      "id": "meme_zhijiangweiyidejie_v21_t1",
+      "tier": 1,
+      "target": "枝江唯一的姐",
+      "pattern": "之间唯一的姐|枝江唯一的解",
+      "fts_probes": [
+        "之间唯一的姐",
+        "枝江唯一的解"
+      ]
+    },
+    {
+      "id": "meme_wanglikoule_v21_t1",
+      "tier": 1,
+      "target": "王力口乐",
+      "pattern": "王丽口乐",
+      "fts_probes": [
+        "王丽口乐"
+      ]
+    },
+    {
+      "id": "slogan_dundunjiechan_v21_t1",
+      "tier": 1,
+      "target": "顿顿解馋",
+      "pattern": "炖炖姐馋|顿顿姐馋|顿顿结肠",
+      "fts_probes": [
+        "炖炖姐馋",
+        "顿顿姐馋",
+        "顿顿结肠"
+      ]
+    },
+    {
+      "id": "staff_tuolaoshi_v21_t2",
+      "tier": 2,
+      "target": "驼老师",
+      "pattern": "(?<![\\u4e00-\\u9fff])托老师|陀老师",
+      "fts_probes": [
+        "托老师",
+        "陀老师"
+      ]
+    },
+    {
+      "id": "staff_jiejietuo_v21_t1",
+      "tier": 1,
+      "target": "姐姐驼",
+      "pattern": "姐姐妥",
+      "fts_probes": [
+        "姐姐妥"
+      ]
+    },
+    {
+      "id": "staff_jianjituo_v21_t1",
+      "tier": 1,
+      "target": "剪辑驼",
+      "pattern": "剪辑托",
+      "fts_probes": [
+        "剪辑托"
+      ]
+    },
+    {
+      "id": "staff_qietuo_v21_t1",
+      "tier": 1,
+      "target": "企鹅驼",
+      "pattern": "企鹅陀",
+      "fts_probes": [
+        "企鹅陀"
+      ]
+    },
+    {
+      "id": "staff_eryoutuo_v21_t1",
+      "tier": 1,
+      "target": "二游驼",
+      "pattern": "二优托",
+      "fts_probes": [
+        "二优托"
+      ]
+    },
+    {
+      "id": "nick_shanyaojie_v21_t1",
+      "tier": 1,
+      "target": "山药姐",
+      "pattern": "山药杰|山药节|山要姐",
+      "fts_probes": [
+        "山药杰",
+        "山药节",
+        "山要姐"
+      ]
+    },
+    {
+      "id": "cp_xilanai_v21_t1",
+      "tier": 1,
+      "target": "喜拉乃",
+      "pattern": "喜拉来|席拉奶",
+      "fts_probes": [
+        "喜拉来",
+        "席拉奶"
+      ]
+    },
+    {
+      "id": "cp_hancifang_v21_t1",
+      "tier": 1,
+      "target": "憨次方",
+      "pattern": "汉词方|憨吃坊",
+      "fts_probes": [
+        "汉词方",
+        "憨吃坊"
+      ]
+    },
+    {
+      "id": "cp_tangciwan_v21_t1",
+      "tier": 1,
+      "target": "糖瓷碗",
+      "pattern": "糖次晚",
+      "fts_probes": [
+        "糖次晚"
+      ]
+    },
+    {
+      "id": "nick_wanzhidao_v21_t1",
+      "tier": 1,
+      "target": "晚指导",
+      "pattern": "王指导|晚之导|完知道|晚子岛",
+      "fts_probes": [
+        "王指导",
+        "晚之导",
+        "完知道",
+        "晚子岛"
+      ]
+    },
+    {
+      "id": "meme_wanyanwanyu_v21_t1",
+      "tier": 1,
+      "target": "晚言晚语",
+      "pattern": "晚宴晚语",
+      "fts_probes": [
+        "晚宴晚语"
+      ]
+    },
+    {
+      "id": "meme_xiaolindezhi_v21_t1",
+      "tier": 1,
+      "target": "小琳得志",
+      "pattern": "小林德智|小琳得知",
+      "fts_probes": [
+        "小林德智",
+        "小琳得知"
+      ]
+    },
+    {
+      "id": "nick_ououna_v21_t1",
+      "tier": 1,
+      "target": "欧欧娜",
+      "pattern": "欧欧那",
+      "fts_probes": [
+        "欧欧那"
+      ]
+    },
+    {
+      "id": "brand_zhijiangyule_v21_t1",
+      "tier": 1,
+      "target": "枝江娱乐",
+      "pattern": "纸浆娱乐",
+      "fts_probes": [
+        "纸浆娱乐"
+      ]
+    },
+    {
+      "id": "brand_shanyaowutai_v21_t1",
+      "tier": 1,
+      "target": "闪耀舞台",
+      "pattern": "山腰乌台|三幺五台",
+      "fts_probes": [
+        "山腰乌台",
+        "三幺五台"
+      ]
+    },
+    {
+      "id": "song_zhangzhongzhiwen_v21_t1",
+      "tier": 1,
+      "target": "掌中之吻",
+      "pattern": "掌中之纹",
+      "fts_probes": [
+        "掌中之纹"
+      ]
+    },
+    {
+      "id": "song_lianxixinshi_v21_t1",
+      "tier": 1,
+      "target": "练习心事",
+      "pattern": "练习新视|练习新式|练习星是",
+      "fts_probes": [
+        "练习新视",
+        "练习新式",
+        "练习星是"
+      ]
+    },
+    {
+      "id": "live_tiangehui_v21_t1",
+      "tier": 1,
+      "target": "甜歌回",
+      "pattern": "田歌回|填歌回|天哥回",
+      "fts_probes": [
+        "田歌回",
+        "填歌回",
+        "天哥回"
+      ]
+    },
+    {
+      "id": "live_honggegehui_v21_t1",
+      "tier": 1,
+      "target": "红歌歌回",
+      "pattern": "红歌歌会",
+      "fts_probes": [
+        "红歌歌会"
+      ]
+    },
+    {
+      "id": "live_shangjian_thx_v21_t1",
+      "tier": 1,
+      "target": "谢谢大家的上舰",
+      "pattern": "谢谢大家的上见|谢谢大家的上剑",
+      "fts_probes": [
+        "谢谢大家的上见",
+        "谢谢大家的上剑"
+      ]
+    },
+    {
+      "id": "quote_chengweirensheng_v21_t1",
+      "tier": 1,
+      "target": "成为人生",
+      "pattern": "成为人人生",
+      "fts_probes": [
+        "成为人人生"
+      ]
+    },
+    {
+      "id": "cv_xiaoliansha_v21_t1",
+      "tier": 1,
+      "target": "小连杀",
+      "pattern": "小林莎",
+      "fts_probes": [
+        "小林莎"
+      ]
+    },
+    {
+      "id": "game_ww_yingbailaduo_v21_t1",
+      "tier": 1,
+      "target": "英白拉多",
+      "pattern": "因白拉多|银白拉多|印白拉多|阴白拉多|英柏拉多|樱白拉多",
+      "fts_probes": [
+        "因白拉多",
+        "银白拉多",
+        "印白拉多",
+        "阴白拉多",
+        "英柏拉多",
+        "樱白拉多"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_suiboshi_v21_t1",
+      "tier": 1,
+      "target": "穗波市",
+      "pattern": "碎波室|碎波石|碎波式|碎博士|碎波世|碎波士|碎波师|碎波势|随博士",
+      "fts_probes": [
+        "碎波室",
+        "碎波石",
+        "碎波式",
+        "碎博士",
+        "碎波世",
+        "碎波士",
+        "碎波师",
+        "碎波势",
+        "随博士"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_shenghai_ctx_v21_t2",
+      "tier": 2,
+      "target": "声骸",
+      "pattern": "(?:(?<=的)|(?<=是)|(?<=个)|(?<=始))生孩(?!子)|生孩(?=船|决斗|搭档)|(?:(?<=的)|(?<=是))生海(?!鲜)|生海(?=搭档|船)|(?<=公共)深海",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "生孩",
+        "生海",
+        "公共深海"
+      ]
+    },
+    {
+      "id": "game_ww_mingshi_ctx_v21_t2",
+      "tier": 2,
+      "target": "鸣式",
+      "pattern": "(?:(?<=的)|(?<=了)|(?<=抗)|(?<=是))明氏|明氏(?=的)|(?:(?<=的)|(?<=了)|(?<=为))名士(?=的|共)|明师(?=的|力量)",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "明氏",
+        "名士",
+        "明师"
+      ]
+    },
+    {
+      "id": "game_ww_suizhu_ctx_v21_t2",
+      "tier": 2,
+      "target": "岁主",
+      "pattern": "(?:(?<=的)|(?<=是))碎竹|碎竹(?=的|之|共鸣)",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "碎竹"
+      ]
+    },
+    {
+      "id": "game_ww_canxiang_ctx_v21_t2",
+      "tier": 2,
+      "target": "残象",
+      "pattern": "(?:(?<=的)|(?<=为)|(?<=丝))残响|残响(?=之)",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "残响"
+      ]
+    },
+    {
+      "id": "game_ww_canxiangchao_v21_t1",
+      "tier": 1,
+      "target": "残象潮",
+      "pattern": "残象朝",
+      "fts_probes": [
+        "残象朝"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_fuludelisi_v21_t1",
+      "tier": 1,
+      "target": "芙露德莉斯",
+      "pattern": "弗鲁德利斯|弗卢德利斯|福禄德利斯|福禄德丽丝|福禄德丽斯|弗路德丽斯|弗禄德丽丝",
+      "fts_probes": [
+        "弗鲁德利斯",
+        "弗卢德利斯",
+        "福禄德利斯",
+        "福禄德丽丝",
+        "福禄德丽斯",
+        "弗路德丽斯",
+        "弗禄德丽丝"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_xigelika_v21_t1",
+      "tier": 1,
+      "target": "西格莉卡",
+      "pattern": "西格里卡|希格利卡|希格里卡",
+      "fts_probes": [
+        "西格里卡",
+        "希格利卡",
+        "希格里卡"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_liweiyatan_v21_t1",
+      "tier": 1,
+      "target": "利维亚坦",
+      "pattern": "利维亚坛|李维亚坦|里维亚坦|莉维亚坦|利维亚潭|立为亚坦|李维亚谈|利维亚糖",
+      "fts_probes": [
+        "利维亚坛",
+        "李维亚坦",
+        "里维亚坦",
+        "莉维亚坦",
+        "利维亚潭",
+        "立为亚坦",
+        "李维亚谈",
+        "利维亚糖"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_suliuyi_v21_t1",
+      "tier": 1,
+      "target": "溯流仪",
+      "pattern": "素流仪|速流仪",
+      "fts_probes": [
+        "素流仪",
+        "速流仪"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_daniya_v21_t1",
+      "tier": 1,
+      "target": "达妮娅",
+      "pattern": "达尼娅|打尼亚",
+      "fts_probes": [
+        "达尼娅",
+        "打尼亚"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_shenkonglianhe_v21_t1",
+      "tier": 1,
+      "target": "深空联合",
+      "pattern": "声控联合|升空联合",
+      "fts_probes": [
+        "声控联合",
+        "升空联合"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_qiqiuren_v21_t1",
+      "tier": 1,
+      "target": "七丘人",
+      "pattern": "气球人|祈求人",
+      "fts_probes": [
+        "气球人",
+        "祈求人"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_qiqiudezhongdian_v21_t1",
+      "tier": 1,
+      "target": "七丘的终点",
+      "pattern": "气球的终点|祈求的终点",
+      "fts_probes": [
+        "气球的终点",
+        "祈求的终点"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_hekate_v21_t1",
+      "tier": 1,
+      "target": "赫卡忒",
+      "pattern": "赫卡特",
+      "fts_probes": [
+        "赫卡特"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_geshulin_v21_t1",
+      "tier": 1,
+      "target": "哥舒临",
+      "pattern": "哥舒林|戈舒林|葛淑玲|戈书林|歌书林|歌树林|哥舒翎",
+      "fts_probes": [
+        "哥舒林",
+        "戈舒林",
+        "葛淑玲",
+        "戈书林",
+        "歌书林",
+        "歌树林",
+        "哥舒翎"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_dingxuanwei_v21_t1",
+      "tier": 1,
+      "target": "定玄卫",
+      "pattern": "定玄位|定玄威|地玄卫",
+      "fts_probes": [
+        "定玄位",
+        "定玄威",
+        "地玄卫"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_aifulade_v21_t1",
+      "tier": 1,
+      "target": "埃弗拉德",
+      "pattern": "艾弗拉德|埃弗拉的(?=金库|银行)",
+      "min_pub_date": "2024-05-01",
+      "fts_probes": [
+        "艾弗拉德",
+        "埃弗拉的金库",
+        "埃弗拉的银行"
+      ]
+    },
+    {
+      "id": "game_ww_miyaxuanshou_v21_t1",
+      "tier": 1,
+      "target": "蜜芽选手",
+      "pattern": "米娅选手|逆崖选手|命牙选手",
+      "fts_probes": [
+        "米娅选手",
+        "逆崖选手",
+        "命牙选手"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_xinyuehu_extra_v21_t1",
+      "tier": 1,
+      "target": "心月狐",
+      "pattern": "七月湖(?=大人)|新月胡|星月壶",
+      "min_pub_date": "2025-01-01",
+      "fts_probes": [
+        "七月湖大人",
+        "新月胡",
+        "星月壶"
+      ]
+    },
+    {
+      "id": "game_ww_xingjuxueyuan_extra_v21_t1",
+      "tier": 1,
+      "target": "星炬学院",
+      "pattern": "京剧学院|刑具学院",
+      "fts_probes": [
+        "京剧学院",
+        "刑具学院"
+      ],
+      "min_pub_date": "2026-01-01"
+    },
+    {
+      "id": "game_ww_xuanfangcheng_extra_v21_t1",
+      "tier": 1,
+      "target": "玄方城",
+      "pattern": "全方城|旋方程|玄芳城",
+      "fts_probes": [
+        "全方城",
+        "旋方程",
+        "玄芳城"
+      ],
+      "min_pub_date": "2026-01-01"
+    },
+    {
+      "id": "game_ww_huanriyishi_v21_t1",
+      "tier": 1,
+      "target": "换日仪式",
+      "pattern": "幻日仪式",
+      "fts_probes": [
+        "幻日仪式"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_huanriqingdian_v21_t1",
+      "tier": 1,
+      "target": "换日庆典",
+      "pattern": "幻日庆典",
+      "fts_probes": [
+        "幻日庆典"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_miriliuxi_v21_t1",
+      "tier": 1,
+      "target": "秘日六席",
+      "pattern": "密日六席|蜜日六席|蜜日六夕|逆日六喜",
+      "fts_probes": [
+        "密日六席",
+        "蜜日六席",
+        "蜜日六夕",
+        "逆日六喜"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_wuyinqu_v21_t1",
+      "tier": 1,
+      "target": "无音区",
+      "pattern": "无影区|无阴区",
+      "fts_probes": [
+        "无影区",
+        "无阴区"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_xierwajia_v21_t1",
+      "tier": 1,
+      "target": "希尔瓦家",
+      "pattern": "希尔瓦加",
+      "fts_probes": [
+        "希尔瓦加"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_diersuola_v21_t1",
+      "tier": 1,
+      "target": "第二索拉",
+      "pattern": "第二所拉",
+      "fts_probes": [
+        "第二所拉"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_luokeke_extra_v21_t1",
+      "tier": 1,
+      "target": "洛可可",
+      "pattern": "诺可可",
+      "fts_probes": [
+        "诺可可"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_chengxiaoshan_extra_v21_t1",
+      "tier": 1,
+      "target": "乘霄山",
+      "pattern": "承萧山|承霄山|程啸山",
+      "fts_probes": [
+        "承萧山",
+        "承霄山",
+        "程啸山"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_shouanren_extra_v21_t1",
+      "tier": 1,
+      "target": "守岸人",
+      "pattern": "手案人|受案人",
+      "fts_probes": [
+        "手案人",
+        "受案人"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_canxinghui_extra_v21_t1",
+      "tier": 1,
+      "target": "残星会",
+      "pattern": "残星灰|残星辉|残心灰",
+      "fts_probes": [
+        "残星灰",
+        "残星辉",
+        "残心灰"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_fuluoluo_extra_v21_t1",
+      "tier": 1,
+      "target": "弗洛洛",
+      "pattern": "弗洛罗|弗罗洛|富洛洛|福诺诺",
+      "fts_probes": [
+        "弗洛罗",
+        "弗罗洛",
+        "富洛洛",
+        "福诺诺"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_weilinai_extra_v21_t1",
+      "tier": 1,
+      "target": "维里奈",
+      "pattern": "韦礼奈|维尼奈",
+      "fts_probes": [
+        "韦礼奈",
+        "维尼奈"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_katixiya_extra_v21_t1",
+      "tier": 1,
+      "target": "卡提希娅",
+      "pattern": "卡提西呀|卡缇西亚",
+      "fts_probes": [
+        "卡提西呀",
+        "卡缇西亚"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_aimisi_extra_v21_t1",
+      "tier": 1,
+      "target": "爱弥斯",
+      "pattern": "爱迷斯",
+      "fts_probes": [
+        "爱迷斯"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_luhesi_extra_v21_t1",
+      "tier": 1,
+      "target": "陆赫斯",
+      "pattern": "路和思",
+      "fts_probes": [
+        "路和思"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_suolalisi_v21_t1",
+      "tier": 1,
+      "target": "索拉里斯",
+      "pattern": "索拉尼斯",
+      "fts_probes": [
+        "索拉尼斯"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_motali_v21_t1",
+      "tier": 1,
+      "target": "莫塔里",
+      "pattern": "莫塔尼|摩塔里",
+      "fts_probes": [
+        "莫塔尼",
+        "摩塔里"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_jiexianzhiyan_v21_t1",
+      "tier": 1,
+      "target": "解弦之眼",
+      "pattern": "解弦之言|解贤之言",
+      "fts_probes": [
+        "解弦之言",
+        "解贤之言"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_liaozhaozhiqi_v21_t1",
+      "tier": 1,
+      "target": "燎照之骑",
+      "pattern": "燎照之旗|聊赵之奇|辽赵之旗",
+      "fts_probes": [
+        "燎照之旗",
+        "聊赵之奇",
+        "辽赵之旗"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_feilianzhixing_extra_v21_t1",
+      "tier": 1,
+      "target": "飞廉之猩",
+      "pattern": "飞廉之星|飞廉之心",
+      "fts_probes": [
+        "飞廉之星",
+        "飞廉之心"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_wuchangxionglu_v21_t1",
+      "tier": 1,
+      "target": "无常凶鹭",
+      "pattern": "无常凶路",
+      "fts_probes": [
+        "无常凶路"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_yinhaixiuhui_v21_t1",
+      "tier": 1,
+      "target": "隐海修会",
+      "pattern": "因海羞悔",
+      "fts_probes": [
+        "因海羞悔"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_haiyingshi_v21_t1",
+      "tier": 1,
+      "target": "海萤石",
+      "pattern": "海银石",
+      "fts_probes": [
+        "海银石"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_ditianjian_extra_v21_t1",
+      "tier": 1,
+      "target": "谛天鉴",
+      "pattern": "帝天见",
+      "fts_probes": [
+        "帝天见"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_ww_luoleilai_extra_v21_t1",
+      "tier": 1,
+      "target": "罗蕾莱",
+      "pattern": "罗雷莱",
+      "fts_probes": [
+        "罗雷莱"
+      ],
+      "min_pub_date": "2024-05-01"
+    },
+    {
+      "id": "game_ww_xinlianbang_v21_t1",
+      "tier": 1,
+      "target": "新联邦",
+      "pattern": "星联邦|心连帮|新练帮|新联帮",
+      "fts_probes": [
+        "星联邦",
+        "心连帮",
+        "新练帮",
+        "新联帮"
+      ],
+      "min_pub_date": "2026-06-01"
+    },
+    {
+      "id": "game_ww_huilingnengyuan_v21_t1",
+      "tier": 1,
+      "target": "灰岭能源",
+      "pattern": "辉灵能源|辉岭能源|辉领能源|回岭能源|汇领能源|汇岭能源|灰灵能源|会领能源",
+      "fts_probes": [
+        "辉灵能源",
+        "辉岭能源",
+        "辉领能源",
+        "回岭能源",
+        "汇领能源",
+        "汇岭能源",
+        "灰灵能源",
+        "会领能源"
+      ],
+      "min_pub_date": "2026-12-01"
+    },
+    {
+      "id": "game_ww_luxier_v21_t1",
+      "tier": 1,
+      "target": "露西尔",
+      "pattern": "露西儿|露希尔|路西尔|努希尔|路希儿|鹿希尔",
+      "fts_probes": [
+        "露西儿",
+        "露希尔",
+        "路西尔",
+        "努希尔",
+        "路希儿",
+        "鹿希尔"
+      ],
+      "min_pub_date": "2026-12-01"
+    },
+    {
+      "id": "game_ww_labilu_v21_t1",
+      "tier": 1,
+      "target": "拉比卢",
+      "pattern": "拉比鲁|拉比露|拉比路",
+      "fts_probes": [
+        "拉比鲁",
+        "拉比露",
+        "拉比路"
+      ],
+      "min_pub_date": "2026-12-01"
+    },
+    {
+      "id": "game_ww_taojinke_v21_t1",
+      "tier": 1,
+      "target": "淘金客",
+      "pattern": "淘金克|淘金课|套金客|陶金可|陶金克",
+      "fts_probes": [
+        "淘金克",
+        "淘金课",
+        "套金客",
+        "陶金可",
+        "陶金克"
+      ],
+      "min_pub_date": "2026-12-01"
+    },
+    {
+      "id": "game_ww_shuiniuyan_v21_t1",
+      "tier": 1,
+      "target": "水牛岩",
+      "pattern": "水牛眼|水牛羊",
+      "min_pub_date": "2026-12-01",
+      "fts_probes": [
+        "水牛眼",
+        "水牛羊"
+      ]
+    },
+    {
+      "id": "game_ww_puluomie_v21_t1",
+      "tier": 1,
+      "target": "普罗米厄",
+      "pattern": "普罗米俄",
+      "fts_probes": [
+        "普罗米俄"
+      ],
+      "min_pub_date": "2026-12-01"
+    },
+    {
+      "id": "game_ww_shaduolisi_v21_t1",
+      "tier": 1,
+      "target": "沙多里斯",
+      "pattern": "杀多里斯",
+      "fts_probes": [
+        "杀多里斯"
+      ],
+      "min_pub_date": "2026-12-01"
+    },
+    {
+      "id": "game_pgr_pamishi_v21_t1",
+      "tier": 1,
+      "target": "帕弥什",
+      "pattern": "帕明石|帕明氏|帕迷石|帕米石|帕米斯(?=病毒)|帕迷失|帕密市|帕迷什|帕迷神|帕米神",
+      "fts_probes": [
+        "帕明石",
+        "帕明氏",
+        "帕迷石",
+        "帕米石",
+        "帕米斯病毒",
+        "帕迷失",
+        "帕密市",
+        "帕迷什",
+        "帕迷神",
+        "帕米神"
+      ]
+    },
+    {
+      "id": "game_pgr_yijuta_v21_t1",
+      "tier": 1,
+      "target": "异聚塔",
+      "pattern": "异局塔|异距塔|一局塔(?=核心)|(?<=反)义巨塔",
+      "fts_probes": [
+        "异局塔",
+        "异距塔",
+        "一局塔核心",
+        "反义巨塔"
+      ]
+    },
+    {
+      "id": "game_pgr_aisilin_v21_t1",
+      "tier": 1,
+      "target": "艾斯琳",
+      "pattern": "艾斯林|艾司令|爱斯林",
+      "fts_probes": [
+        "艾斯林",
+        "艾司令",
+        "爱斯林"
+      ],
+      "min_pub_date": "2026-12-01"
+    },
+    {
+      "id": "game_pgr_molinuoe_v21_t1",
+      "tier": 1,
+      "target": "莫莉诺厄",
+      "pattern": "莫利诺厄|茉莉诺厄|莫里诺厄",
+      "fts_probes": [
+        "莫利诺厄",
+        "茉莉诺厄",
+        "莫里诺厄"
+      ],
+      "min_pub_date": "2026-12-01"
+    },
+    {
+      "id": "game_pgr_yiheshengwu_v21_t1",
+      "tier": 1,
+      "target": "异核生物",
+      "pattern": "一盒生物",
+      "fts_probes": [
+        "一盒生物"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_pgr_yishihai_v21_t2",
+      "tier": 2,
+      "target": "意识海",
+      "pattern": "意识还(?=过载|比以前|隐痛|里)|一时还(?=状态)|一时海(?=里)",
+      "fts_probes": [
+        "意识还",
+        "一时还状态",
+        "一时海里"
+      ]
+    },
+    {
+      "id": "game_pgr_baoyuqu_v21_t1",
+      "tier": 1,
+      "target": "保育区",
+      "pattern": "宝玉区",
+      "fts_probes": [
+        "宝玉区"
+      ],
+      "min_pub_date": "2026-01-01"
+    },
+    {
+      "id": "game_pgr_nietiya_v21_t1",
+      "tier": 1,
+      "target": "涅提亚",
+      "pattern": "捏提亚",
+      "fts_probes": [
+        "捏提亚"
+      ],
+      "min_pub_date": "2026-01-01"
+    },
+    {
+      "id": "game_pgr_keleiduoer_v21_t1",
+      "tier": 1,
+      "target": "克雷多尔",
+      "pattern": "科雷多尔",
+      "fts_probes": [
+        "科雷多尔"
+      ],
+      "min_pub_date": "2026-01-01"
+    },
+    {
+      "id": "game_pgr_yaliwusi_v21_t1",
+      "tier": 1,
+      "target": "亚里乌斯",
+      "pattern": "亚利乌斯",
+      "fts_probes": [
+        "亚利乌斯"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_pgr_hailunting_v21_t1",
+      "tier": 1,
+      "target": "海伦汀",
+      "pattern": "海伦婷",
+      "fts_probes": [
+        "海伦婷"
+      ],
+      "min_pub_date": "2026-01-01"
+    },
+    {
+      "id": "game_pgr_niyuanzhuangzhi_v21_t1",
+      "tier": 1,
+      "target": "逆元装置",
+      "pattern": "逆源装置",
+      "fts_probes": [
+        "逆源装置"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_pgr_beihuozhuji_v21_t1",
+      "tier": 1,
+      "target": "碑火铸脊",
+      "pattern": "背火注记|悲火铸戟",
+      "fts_probes": [
+        "背火注记",
+        "悲火铸戟"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_pgr_shenggewangluo_v21_t1",
+      "tier": 1,
+      "target": "升格网络",
+      "pattern": "深阁网络",
+      "fts_probes": [
+        "深阁网络"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_pgr_shenggezhe_extra_v21_t1",
+      "tier": 1,
+      "target": "升格者",
+      "pattern": "申哥这|神格者",
+      "fts_probes": [
+        "申哥这",
+        "神格者"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_pgr_huiyaxiaodui_v21_t1",
+      "tier": 1,
+      "target": "灰鸦小队",
+      "pattern": "会亚小队",
+      "fts_probes": [
+        "会亚小队"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_pgr_kexila_v21_t1",
+      "tier": 1,
+      "target": "克西拉",
+      "pattern": "科西拉",
+      "fts_probes": [
+        "科西拉"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_pgr_bangbinata_v21_t1",
+      "tier": 1,
+      "target": "邦比娜塔",
+      "pattern": "邦比纳塔",
+      "fts_probes": [
+        "邦比纳塔"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_pgr_kalienina_v21_t1",
+      "tier": 1,
+      "target": "卡列尼娜",
+      "pattern": "卡列里拉",
+      "fts_probes": [
+        "卡列里拉"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_val_baonengqi_deploy_v21_t1",
+      "tier": 1,
+      "target": "爆能器已部署",
+      "pattern": "爆能器已不输",
+      "fts_probes": [
+        "爆能器已不输"
+      ]
+    },
+    {
+      "id": "game_val_baonengqi_v21_t1",
+      "tier": 1,
+      "target": "爆能器",
+      "pattern": "爆能气|宝能器|报能弃",
+      "fts_probes": [
+        "爆能气",
+        "宝能器",
+        "报能弃"
+      ]
+    },
+    {
+      "id": "game_val_wuweiqiyue_v21_t1",
+      "tier": 1,
+      "target": "无畏契约",
+      "pattern": "五位契约",
+      "fts_probes": [
+        "五位契约"
+      ]
+    },
+    {
+      "id": "game_delta_feizhouzhixin_v21_t1",
+      "tier": 1,
+      "target": "非洲之心",
+      "pattern": "(?<!人造)非洲之星",
+      "min_pub_date": "2025-01-01",
+      "fts_probes": [
+        "非洲之星"
+      ]
+    },
+    {
+      "id": "game_delta_chelidian_v21_t1",
+      "tier": 1,
+      "target": "撤离点",
+      "pattern": "车里点",
+      "fts_probes": [
+        "车里点"
+      ],
+      "min_pub_date": "2025-01-01"
+    },
+    {
+      "id": "game_mingyunbanji_v21_t1",
+      "tier": 1,
+      "target": "命运扳机",
+      "pattern": "命运班级",
+      "fts_probes": [
+        "命运班级"
+      ]
+    },
+    {
+      "id": "game_endfield_extra_v21_t1",
+      "tier": 1,
+      "target": "终末地",
+      "pattern": "中末帝|中摩地",
+      "fts_probes": [
+        "中末帝",
+        "中摩地"
+      ]
+    },
+    {
+      "id": "game_endfield_zhuangfangyi_v21_t1",
+      "tier": 1,
+      "target": "庄方怡",
+      "pattern": "庄方仪",
+      "fts_probes": [
+        "庄方仪"
+      ],
+      "min_pub_date": "2026-01-01"
+    },
+    {
+      "id": "game_soul_zhengyidetiaopi_v21_t1",
+      "tier": 1,
+      "target": "正义的跳劈",
+      "pattern": "正义的跳屁|正义的跳皮|正义的调皮",
+      "fts_probes": [
+        "正义的跳屁",
+        "正义的跳皮",
+        "正义的调皮"
+      ]
+    },
+    {
+      "id": "game_bmw_juxingsanqi_v21_t1",
+      "tier": 1,
+      "target": "聚形散气",
+      "pattern": "巨型散气|巨型丧气",
+      "fts_probes": [
+        "巨型散气",
+        "巨型丧气"
+      ]
+    },
+    {
+      "id": "game_bmw_bishuijinjingshou_v21_t1",
+      "tier": 1,
+      "target": "碧水金睛兽",
+      "pattern": "碧水金晶兽|碧水晶金兽",
+      "fts_probes": [
+        "碧水金晶兽",
+        "碧水晶金兽"
+      ]
+    },
+    {
+      "id": "game_bmw_jinchizhanglao_v21_t1",
+      "tier": 1,
+      "target": "金池长老",
+      "pattern": "矜持长老",
+      "fts_probes": [
+        "矜持长老"
+      ]
+    },
+    {
+      "id": "game_bmw_xiaolilong_v21_t1",
+      "tier": 1,
+      "target": "小骊龙",
+      "pattern": "小黎龙",
+      "fts_probes": [
+        "小黎龙"
+      ]
+    },
+    {
+      "id": "game_bmw_huangfengdasheng_v21_t1",
+      "tier": 1,
+      "target": "黄风大圣",
+      "pattern": "黄蜂大神",
+      "fts_probes": [
+        "黄蜂大神"
+      ]
+    },
+    {
+      "id": "game_bmw_dudidawang_v21_t1",
+      "tier": 1,
+      "target": "毒敌大王",
+      "pattern": "毒帝大王",
+      "fts_probes": [
+        "毒帝大王"
+      ]
+    },
+    {
+      "id": "game_bmw_erlangzhenjun_v21_t1",
+      "tier": 1,
+      "target": "二郎显圣真君",
+      "pattern": "二郎险胜真君",
+      "fts_probes": [
+        "二郎险胜真君"
+      ]
+    },
+    {
+      "id": "game_bmw_suodiqingfu_v21_t1",
+      "tier": 1,
+      "target": "缩地青符",
+      "pattern": "缩地轻福",
+      "fts_probes": [
+        "缩地轻福"
+      ]
+    },
+    {
+      "id": "game_sekiro_pojieseng_v21_t1",
+      "tier": 1,
+      "target": "破戒僧",
+      "pattern": "破界森",
+      "fts_probes": [
+        "破界森"
+      ]
+    },
+    {
+      "id": "game_sekiro_busizhan_v21_t1",
+      "tier": 1,
+      "target": "不死斩",
+      "pattern": "不死战",
+      "fts_probes": [
+        "不死战"
+      ]
+    },
+    {
+      "id": "game_sekiro_xianyilang_extra_v21_t1",
+      "tier": 1,
+      "target": "弦一郎",
+      "pattern": "嫌疑郎|仙一郎",
+      "fts_probes": [
+        "嫌疑郎",
+        "仙一郎"
+      ]
+    },
+    {
+      "id": "game_sekiro_weimingyixin_v21_t1",
+      "tier": 1,
+      "target": "苇名一心",
+      "pattern": "伟明一星",
+      "fts_probes": [
+        "伟明一星"
+      ]
+    },
+    {
+      "id": "game_sekiro_shiziyuan_v21_t1",
+      "tier": 1,
+      "target": "狮子猿",
+      "pattern": "狮子缘",
+      "fts_probes": [
+        "狮子缘"
+      ]
+    },
+    {
+      "id": "game_elden_geruike_v21_t1",
+      "tier": 1,
+      "target": "葛瑞克",
+      "pattern": "格瑞克",
+      "fts_probes": [
+        "格瑞克"
+      ]
+    },
+    {
+      "id": "game_elden_ladagang_v21_t1",
+      "tier": 1,
+      "target": "拉达冈",
+      "pattern": "拉达刚",
+      "fts_probes": [
+        "拉达刚"
+      ]
+    },
+    {
+      "id": "game_zjy_shenmoqing_v21_t1",
+      "tier": 1,
+      "target": "申墨卿",
+      "pattern": "申墨清|沈墨清",
+      "fts_probes": [
+        "申墨清",
+        "沈墨清"
+      ]
+    },
+    {
+      "id": "game_zjy_ningzifu_v21_t1",
+      "tier": 1,
+      "target": "宁子服",
+      "pattern": "宁子夫",
+      "fts_probes": [
+        "宁子夫"
+      ]
+    },
+    {
+      "id": "game_cp2077_yezhicheng_extra_v21_t1",
+      "tier": 1,
+      "target": "夜之城",
+      "pattern": "叶之晨|叶志成|野之城",
+      "fts_probes": [
+        "叶之晨",
+        "叶志成",
+        "野之城"
+      ]
+    },
+    {
+      "id": "game_cp2077_yadangzhongchui_v21_t1",
+      "tier": 1,
+      "target": "亚当重锤",
+      "pattern": "亚当众锤",
+      "fts_probes": [
+        "亚当众锤"
+      ]
+    },
+    {
+      "id": "game_sijidexindong_v21_t1",
+      "tier": 1,
+      "target": "四季的心动",
+      "pattern": "司机的心动|四级的心动",
+      "fts_probes": [
+        "司机的心动",
+        "四级的心动"
+      ]
+    },
+    {
+      "id": "game_nvguiqiao_v21_t1",
+      "tier": 1,
+      "target": "女鬼桥",
+      "pattern": "女鬼乔",
+      "fts_probes": [
+        "女鬼乔"
+      ]
+    },
+    {
+      "id": "game_lianzaiyiqi_v21_t1",
+      "tier": 1,
+      "target": "链在一起",
+      "pattern": "练在一起",
+      "fts_probes": [
+        "练在一起"
+      ]
+    },
+    {
+      "id": "game_shuangyingqijing_v21_t1",
+      "tier": 1,
+      "target": "双影奇境",
+      "pattern": "双影齐进|双赢齐进",
+      "fts_probes": [
+        "双影齐进",
+        "双赢齐进"
+      ]
+    },
+    {
+      "id": "game_silksong_extra_v21_t1",
+      "tier": 1,
+      "target": "丝之歌",
+      "pattern": "四支哥|四之哥",
+      "fts_probes": [
+        "四支哥",
+        "四之哥"
+      ]
+    },
+    {
+      "id": "game_gangguishilu_v21_t1",
+      "tier": 1,
+      "target": "港诡实录",
+      "pattern": "港轨实录",
+      "fts_probes": [
+        "港轨实录"
+      ]
+    },
+    {
+      "id": "game_xinglugu_extra_v21_t1",
+      "tier": 1,
+      "target": "星露谷",
+      "pattern": "新路古",
+      "fts_probes": [
+        "新路古"
+      ]
+    },
+    {
+      "id": "game_jijingling_v21_t1",
+      "tier": 1,
+      "target": "寂静岭",
+      "pattern": "季景玲",
+      "fts_probes": [
+        "季景玲"
+      ]
+    },
+    {
+      "id": "game_xiaoxiaomengyan_v21_t1",
+      "tier": 1,
+      "target": "小小梦魇",
+      "pattern": "小小梦妍",
+      "fts_probes": [
+        "小小梦妍"
+      ]
+    },
+    {
+      "id": "game_eyasha_v21_t1",
+      "tier": 1,
+      "target": "鹅鸭杀",
+      "pattern": "鹅牙沙",
+      "fts_probes": [
+        "鹅牙沙"
+      ]
+    },
+    {
+      "id": "song_mohewuting_v21_t1",
+      "tier": 1,
+      "target": "漠河舞厅",
+      "pattern": "墨荷舞厅|摩诃舞厅|墨盒舞厅",
+      "fts_probes": [
+        "墨荷舞厅",
+        "摩诃舞厅",
+        "墨盒舞厅"
+      ]
+    },
+    {
+      "id": "song_qiansixi_v21_t1",
+      "tier": 1,
+      "target": "牵丝戏",
+      "pattern": "千丝细|千思兮",
+      "fts_probes": [
+        "千丝细",
+        "千思兮"
+      ]
+    },
+    {
+      "id": "song_dalabengba_extra_v21_t1",
+      "tier": 1,
+      "target": "达拉崩吧",
+      "pattern": "大拉崩巴",
+      "fts_probes": [
+        "大拉崩巴"
+      ]
+    },
+    {
+      "id": "song_shexiangfuren_v21_t1",
+      "tier": 1,
+      "target": "奢香夫人",
+      "pattern": "射向夫人",
+      "fts_probes": [
+        "射向夫人"
+      ]
+    },
+    {
+      "id": "vup_yongchutafei_v21_t1",
+      "tier": 1,
+      "target": "永雏塔菲",
+      "pattern": "涌出塔菲",
+      "fts_probes": [
+        "涌出塔菲"
+      ]
+    },
+    {
+      "id": "anime_mujika_v21_t1",
+      "tier": 1,
+      "target": "母鸡卡",
+      "pattern": "木极咖|木极卡|木基卡",
+      "fts_probes": [
+        "木极咖",
+        "木极卡",
+        "木基卡"
+      ]
+    },
+    {
+      "id": "anime_ruoyemu_v21_t1",
+      "tier": 1,
+      "target": "若叶睦",
+      "pattern": "若夜幕",
+      "fts_probes": [
+        "若夜幕"
+      ]
+    },
+    {
+      "id": "anime_jujianhui_v21_t1",
+      "tier": 1,
+      "target": "居间惠",
+      "pattern": "局监会",
+      "fts_probes": [
+        "局监会"
+      ]
+    },
+    {
+      "id": "anime_manhuzi_v21_t1",
+      "tier": 1,
+      "target": "蛮胡子",
+      "pattern": "满胡子",
+      "fts_probes": [
+        "满胡子"
+      ]
+    },
+    {
+      "id": "game_sstx_weiguifei_v21_t1",
+      "tier": 1,
+      "target": "韦贵妃",
+      "pattern": "(?<!因)为贵妃",
+      "fts_probes": [
+        "为贵妃"
+      ]
+    },
+    {
+      "id": "game_sstx_wucairen_v21_t1",
+      "tier": 1,
+      "target": "武才人",
+      "pattern": "五才人",
+      "fts_probes": [
+        "五才人"
+      ]
+    },
+    {
+      "id": "game_sstx_xiaoshufei_v21_t1",
+      "tier": 1,
+      "target": "萧淑妃",
+      "pattern": "肖淑妃",
+      "fts_probes": [
+        "肖淑妃"
+      ]
+    },
+    {
+      "id": "meme_yongganniuniu_v21_t1",
+      "tier": 1,
+      "target": "勇敢牛牛",
+      "pattern": "勇敢扭扭|勇敢流流|勇敢妞妞",
+      "fts_probes": [
+        "勇敢扭扭",
+        "勇敢流流",
+        "勇敢妞妞"
+      ]
+    },
+    {
+      "id": "game_shaweima_v21_t1",
+      "tier": 1,
+      "target": "沙威玛",
+      "pattern": "杀卫马",
+      "fts_probes": [
+        "杀卫马"
+      ]
+    },
+    {
+      "id": "meme_jiangbingren_v21_t1",
+      "tier": 1,
+      "target": "姜饼人",
+      "pattern": "姜秉仁",
+      "fts_probes": [
+        "姜秉仁"
+      ]
+    },
+    {
+      "id": "game_dabaodi_v21_t1",
+      "tier": 1,
+      "target": "大保底",
+      "pattern": "大宝弟|大宝地",
+      "fts_probes": [
+        "大宝弟",
+        "大宝地"
+      ]
+    },
+    {
+      "id": "game_xiaobaodi_v21_t1",
+      "tier": 1,
+      "target": "小保底",
+      "pattern": "小宝弟",
+      "fts_probes": [
+        "小宝弟"
+      ]
+    },
+    {
+      "id": "game_quanshouji_v21_t1",
+      "tier": 1,
+      "target": "全收集",
+      "pattern": "全收几",
+      "fts_probes": [
+        "全收几"
+      ]
+    },
+    {
+      "id": "meme_xianyanbao_v21_t1",
+      "tier": 1,
+      "target": "显眼包",
+      "pattern": "咸盐包|咸盐宝",
+      "fts_probes": [
+        "咸盐包",
+        "咸盐宝"
+      ]
+    },
+    {
+      "id": "meme_diecici_v21_t1",
+      "tier": 1,
+      "target": "叠词词",
+      "pattern": "叠次次|蝶迟迟",
+      "fts_probes": [
+        "叠次次",
+        "蝶迟迟"
+      ]
+    },
+    {
+      "id": "live_mingchangmian_v21_t1",
+      "tier": 1,
+      "target": "名场面",
+      "pattern": "明场面",
+      "fts_probes": [
+        "明场面"
+      ]
+    },
+    {
+      "id": "live_fensipai_v21_t2",
+      "tier": 2,
+      "target": "粉丝牌",
+      "pattern": "粉丝拍|粉丝排(?=名子|名字)",
+      "fts_probes": [
+        "粉丝拍",
+        "粉丝排名"
+      ]
+    },
+    {
+      "id": "meme_huixuanbiao_v21_t1",
+      "tier": 1,
+      "target": "回旋镖",
+      "pattern": "回旋标",
+      "fts_probes": [
+        "回旋标"
+      ]
+    },
+    {
+      "id": "live_qiyeshi_extra_v21_t1",
+      "tier": 1,
+      "target": "企业势",
+      "pattern": "企业师|企业市",
+      "fts_probes": [
+        "企业师",
+        "企业市"
+      ]
     }
   ],
   "fuzzy_groups": [
@@ -6396,7 +9962,9 @@
     ],
     [
       "毕嘉然",
-      "毕家人"
+      "毕家人",
+      "比嘉然",
+      "必嘉然"
     ],
     [
       "Diana",
@@ -6722,7 +10290,8 @@
     [
       "糖瓷碗",
       "搪瓷碗",
-      "唐瓷碗"
+      "唐瓷碗",
+      "糖次晚"
     ],
     [
       "果丹皮",
@@ -6863,7 +10432,10 @@
     [
       "帕弥什",
       "帕米什",
-      "帕密什"
+      "帕密什",
+      "帕迷石",
+      "帕明石",
+      "帕米石"
     ],
     [
       "驼子",
@@ -8167,6 +11739,348 @@
     [
       "沈眉庄",
       "沈梅庄"
+    ],
+    [
+      "无冠者",
+      "吴冠者",
+      "无光者",
+      "无官者",
+      "无关者",
+      "无观者"
+    ],
+    [
+      "矮矮全责",
+      "矮矮圈子",
+      "矮矮权责",
+      "矮矮全泽"
+    ],
+    [
+      "糕糕",
+      "高高",
+      "雪糕"
+    ],
+    [
+      "小白毛",
+      "小白猫"
+    ],
+    [
+      "锁暝",
+      "索明",
+      "苏明"
+    ],
+    [
+      "哀莫西什",
+      "爱莫西时",
+      "爱默希时"
+    ],
+    [
+      "弦理回环",
+      "弦力回环",
+      "显力回环",
+      "弦里回环"
+    ],
+    [
+      "解弦之眼",
+      "解贤之眼"
+    ],
+    [
+      "岸宝",
+      "暗宝",
+      "守岸人"
+    ],
+    [
+      "老库",
+      "老哭",
+      "劳苦",
+      "库洛"
+    ],
+    [
+      "谛天鉴",
+      "帝天剑",
+      "地天剑",
+      "地天界"
+    ],
+    [
+      "心月狐",
+      "新月湖",
+      "新月狐",
+      "金月湖"
+    ],
+    [
+      "漂泊者",
+      "漂浮者"
+    ],
+    [
+      "州监",
+      "周监",
+      "周间",
+      "周坚"
+    ],
+    [
+      "突脸",
+      "秃脸"
+    ],
+    [
+      "类魂",
+      "泪魂"
+    ],
+    [
+      "工位",
+      "公位"
+    ],
+    [
+      "homie",
+      "好homie",
+      "好红米",
+      "好毫米",
+      "好后裔",
+      "猴米"
+    ],
+    [
+      "立绘图",
+      "例会图"
+    ],
+    [
+      "拓野",
+      "拓爷",
+      "托言"
+    ],
+    [
+      "堀川",
+      "绝川",
+      "绝穿",
+      "哭川",
+      "顾川"
+    ],
+    [
+      "残星会",
+      "残心会",
+      "残心慧",
+      "参星会"
+    ],
+    [
+      "斐萨烈",
+      "斐萨列",
+      "费萨列",
+      "菲萨列"
+    ],
+    [
+      "英白拉多",
+      "因白拉多",
+      "银白拉多",
+      "印白拉多"
+    ],
+    [
+      "穗波市",
+      "碎波室",
+      "碎波石",
+      "碎波式",
+      "碎博士"
+    ],
+    [
+      "云闪之鳞",
+      "云闪之灵",
+      "云闪之林",
+      "云山之灵"
+    ],
+    [
+      "罗蕾莱",
+      "罗雷来",
+      "罗磊来",
+      "罗蕾来"
+    ],
+    [
+      "玄方城",
+      "悬方程",
+      "悬方城",
+      "玄方程",
+      "悬芳城"
+    ],
+    [
+      "西格莉卡",
+      "西格里卡",
+      "希格利卡",
+      "希格里卡"
+    ],
+    [
+      "赫卡忒",
+      "赫卡特"
+    ],
+    [
+      "利维亚坦",
+      "利维亚坛",
+      "李维亚坦"
+    ],
+    [
+      "莫特斐",
+      "莫特费",
+      "模特费",
+      "墨特匪"
+    ],
+    [
+      "拉海洛",
+      "拉海螺"
+    ],
+    [
+      "相里要",
+      "向李耀",
+      "向里耀"
+    ],
+    [
+      "黑海岸",
+      "黑海安",
+      "嘿海安"
+    ],
+    [
+      "无妄者",
+      "无望者"
+    ],
+    [
+      "飞廉之猩",
+      "飞莲之星"
+    ],
+    [
+      "陆赫斯",
+      "陆鹤斯"
+    ],
+    [
+      "达妮娅",
+      "达尼娅"
+    ],
+    [
+      "灵境少女",
+      "邻近少女",
+      "林静少女"
+    ],
+    [
+      "东爱璃",
+      "东爱梨",
+      "东爱离",
+      "东爱李"
+    ],
+    [
+      "露西亚",
+      "露西娅",
+      "露西呀"
+    ],
+    [
+      "长弓溪谷",
+      "长弓吸骨",
+      "长弓细骨",
+      "长弓吸谷"
+    ],
+    [
+      "星露谷",
+      "心路谷"
+    ],
+    [
+      "命运扳机",
+      "命运班级"
+    ],
+    [
+      "掩月宗",
+      "偃月宗"
+    ],
+    [
+      "邦比娜塔",
+      "邦比纳塔"
+    ],
+    [
+      "卡列尼娜",
+      "卡列里拉"
+    ],
+    [
+      "纸嫁衣",
+      "指甲一",
+      "指甲衣",
+      "指甲仪"
+    ],
+    [
+      "弦一郎",
+      "嫌疑狼",
+      "咸一郎"
+    ],
+    [
+      "水冰月",
+      "水兵月"
+    ],
+    [
+      "巨婴",
+      "巨樱"
+    ],
+    [
+      "猪鼻",
+      "铸币",
+      "猪逼"
+    ],
+    [
+      "星空糖",
+      "星空堂"
+    ],
+    [
+      "翡萨烈",
+      "斐萨烈",
+      "斐萨列",
+      "费萨列"
+    ],
+    [
+      "异聚塔",
+      "异局塔",
+      "异距塔"
+    ],
+    [
+      "芙露德莉斯",
+      "弗鲁德利斯",
+      "福禄德利斯"
+    ],
+    [
+      "新联邦",
+      "星联邦"
+    ],
+    [
+      "灰岭能源",
+      "辉灵能源",
+      "辉岭能源"
+    ],
+    [
+      "露西尔",
+      "露希尔",
+      "露西儿"
+    ],
+    [
+      "拉比卢",
+      "拉比鲁",
+      "拉比露"
+    ],
+    [
+      "淘金客",
+      "淘金克"
+    ],
+    [
+      "艾斯琳",
+      "艾斯林"
+    ],
+    [
+      "莫莉诺厄",
+      "莫利诺厄"
+    ],
+    [
+      "幻特祭",
+      "幻特季",
+      "幻特技"
+    ],
+    [
+      "手势烟花",
+      "手饰烟花",
+      "首饰烟花"
+    ],
+    [
+      "然有引力",
+      "燃油引力"
+    ],
+    [
+      "非洲之心",
+      "非洲之星"
     ]
   ]
 }

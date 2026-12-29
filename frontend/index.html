@@ -647,14 +647,31 @@
           <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
           <div class="changelog-body">
             <div class="changelog-meta">
+              <time class="changelog-date">2026-12-29</time>
+              <span class="announcement-tag tag-change">全库精修</span>
+            </div>
+            <h4 class="changelog-title">全库台词与发言人大排查：修掉 1.25 万处错字、校准 2.67 万句发言人</h4>
+            <ul class="changelog-points">
+              <li><strong>修掉 1.25 万处错字与拆散的英文词</strong>：对全库 576 万句台词做了多轮同音排查，集中修好粉丝名与梗词（如 <code>星空糖</code>、<code>手势烟花</code>、<code>然有引力</code>、<code>矮矮全责</code>），以及《鸣潮》（含 4.0 新联邦、<code>翡萨烈</code>、<code>无冠者</code>、<code>残星会</code>、<code>心月狐</code> 等）、《战双》（<code>帕弥什</code>、<code>异聚塔</code>、<code>艾斯琳</code> 等）、《三角洲》（<code>非洲之心</code>）、《黑神话》《只狼》《纸嫁衣》等大量游戏词；同时把以前拆成 <code>B G M</code>、<code>K T V</code>、<code>Y Y D S</code>、<code>A s o u l</code> 的字母合并还原，直接搜就能出来。</li>
+              <li><strong>清理 5,180 多条刷屏碎句与歌词重影</strong>：把语音识别偶尔卡出来的连续短句刷屏合并成正常整句，清掉了双轨融合残留的重复单字和歌词重影。</li>
+              <li><strong>校准 110 场单播/双播标签，归还 2.67 万句发言人</strong>：修好了 91 个早期单播因闲聊提到队友被误判成多人场的问题，把里面误标给未到场队友的 2.67 万句台词全部归还本人；同时把 19 场心宜、思诺双播从「团播」归正为「双播」。</li>
+              <li><strong>新回放识别更准、搜词更省心</strong>：升级了双轨字幕自动互补纠错与新游戏热词识别，新场次入库后会自动体检清脏；模糊搜索现在还能自动兼容被空格拆开的英文字母（比如搜 <code>然tun的魅力</code>、<code>水兵月</code> 等都能直接命中）。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
               <time class="changelog-date">2026-12-28</time>
               <span class="announcement-tag tag-teal">体验与质量</span>
             </div>
-            <h4 class="changelog-title">成员卡片直看各自最新录播、超清分享图 &amp; 人工精校永久保护</h4>
+            <h4 class="changelog-title">首页直看成员最新录播、分享图更清晰 &amp; 人工改字锁定保护</h4>
             <ul class="changelog-points">
-              <li><strong>首页成员卡片新增「最新录播」展示</strong>：首页下方每位成员卡片现已直接展示各自最新一场已收录的直播回放，点「最新」标题可一键直达 B 站原片，点卡片其余区域仍按该直播间筛选；同步修复了多 P 场次在「最新录播」中偶发显示 P2 等非首 P 的排序问题，并配套更新了新手功能引导。</li>
-              <li><strong>分享卡片 2.5 倍超清画质升级</strong>：将台词分享卡片的导出分辨率提升至 2250px 宽超清渲染，文字边缘、成员配色与「扫码查同款」二维码发群放大都更锐利清晰。</li>
-              <li><strong>字幕防乱码防火墙与人工精校永久保护</strong>：新增 B 站官方字幕不雅词幻觉拦截，并补充 21 条常见语音误识纠词规则；升级全链路人工精校保护机制，后台人工修正过的字幕在后续词表清洗、重断句或官方字幕融合时都会自动保留、不再被覆盖。</li>
+              <li><strong>成员卡片直接看最新录播</strong>：首页每位成员卡片底部现在会显示最新一场已收录的回放，点标题直达 B 站原片，点卡片其他位置照常按直播间筛选。</li>
+              <li><strong>分享卡片画质升级</strong>：大幅提高了台词分享图的导出清晰度，发群或发评论区放大看也不糊。</li>
+              <li><strong>过滤官方字幕脏词 &amp; 锁死人工改字</strong>：拦住 B 站自带字幕偶尔蹦出的不雅空耳词；后台人工改对过的台词以后会自动锁定，重跑清洗也不会被覆盖回去。</li>
             </ul>
           </div>
         </article>
@@ -666,12 +683,11 @@
               <time class="changelog-date">2026-12-27</time>
               <span class="announcement-tag tag-pink">功能与精校</span>
             </div>
-            <h4 class="changelog-title">上线「分享卡片」、刷新年度报告 &amp; 六周年直播核对入库</h4>
+            <h4 class="changelog-title">上线「台词分享卡片」、六周年直播核对入库 &amp; 找回漏掉的混唱歌词</h4>
             <ul class="changelog-points">
-              <li><strong>新增「台词分享卡片」</strong>：搜索结果底部新增「分享卡片」（手机端显示「分享图」），可一键生成高清台词图发群或评论区；支持晨光白 / 剧场黑 / 成员应援色皮肤、宋体/黑体切换、附带前后上下文以及「扫码查同款」二维码。</li>
-              <li><strong>2026 年度报告数据刷新</strong>：全部 19 张总榜与五人个人数据长图已同步更新至 <strong>2026.12.27 07:00</strong>（累计 1,102 场直播 / 205 万句发言），保留原有榜单结构。</li>
-              <li><strong>六周年纪念直播逐句核对入库</strong>：补齐六周年纪念直播（<code>BV1gASJz2EJ7</code>）全部字幕，人工核对了各位成员及祝福视频的发言人归属，并把《恋爱过敏源》加入原创曲歌词库。</li>
-              <li><strong>历史字幕与发言人准确度清理</strong>：补回 5,600 多条以前中英混唱时漏掉的歌词，清掉 4,600 多条开播前候场乱码；重新校准了一批双播、单播里“没到场成员被误标”的问题，并补充了 <code>aulos</code>、<code>姐仨</code> 等常见梗的纠词。</li>
+              <li><strong>一键生成「台词分享卡片」</strong>：搜索结果底部新增「分享卡片」（手机端为「分享图」），支持白 / 黑 / 成员应援色皮肤、字体切换、附带前后文和「扫码查同款」二维码。</li>
+              <li><strong>六周年直播入库 &amp; 年度报告刷新</strong>：逐句核对入库六周年纪念直播（<code>BV1gASJz2EJ7</code>）台词与发言人，收录新歌《恋爱过敏源》官方歌词；2026 年度报告同步更新至 12 月 27 日。</li>
+              <li><strong>补回混唱歌词 &amp; 清掉候场乱码</strong>：找回 5,600 多条以前中英混唱时漏掉的歌词，清掉 4,600 多条开播前候场乱码，并重新校准了一批串台的双播发言人。</li>
             </ul>
           </div>
         </article>
@@ -683,11 +699,10 @@
               <time class="changelog-date">2026-12-26</time>
               <span class="announcement-tag tag-pink">满月纪念</span>
             </div>
-            <h4 class="changelog-title">开放满月纪念：首次访问功能引导与统一「使用帮助」入口上线</h4>
+            <h4 class="changelog-title">开放满月纪念：30 秒新手引导与「使用帮助」上线</h4>
             <ul class="changelog-points">
-              <li><strong>上线满月纪念（2026.11.26 – 2026.12.26）</strong>：枝江字幕检索对外公益开放整整一个月！从 1.0 首版到 3.0 全量 Qwen3 + 官方融合字幕、全库声纹标注、纠词精修与双端体验重塑，感谢每一位二创剪辑师与粉丝的使用、反馈与分享。</li>
-              <li><strong>电脑 / 手机双端首次访问功能引导</strong>：新访客首次进入站点会自动弹出 7 步交互式聚光灯引导，覆盖关键词检索、直播间与声纹发言人多选、进阶筛选，并内嵌本地无请求演示态，直观展示<strong>搜出结果后的上下文 / 查本场 / B 站秒级空降</strong>以及<strong>电脑端批量勾选导出 CSV / XML</strong>（手机端采用底部/顶部抽屉停靠适配）。</li>
-              <li><strong>顶栏「使用帮助」与 Q&amp;A 合二为一</strong>：将原 Q&amp;A 与功能引导入口合并为顶栏单一「使用帮助」（手机端显示「帮助」），弹窗顶部可一键<strong>「重新看引导」</strong>，页脚同步新增「功能引导」直达入口；姊妹站《枝江记账本》同步上线同款功能引导与帮助入口。</li>
+              <li><strong>公益开放满一个月</strong>：从首版上线到全库融合字幕与声纹筛选，感谢每一位剪辑师和粉丝朋友的使用、反馈与分享。</li>
+              <li><strong>新增新手引导 &amp; 统一「使用帮助」</strong>：第一次进站会有简短上手指引，快速看懂声纹筛选、查本场、秒级空降和电脑端批量导出；原顶栏 Q&amp;A 升级为「使用帮助」，随时可点进去重看引导。</li>
             </ul>
           </div>
         </article>

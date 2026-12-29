@@ -27,9 +27,21 @@ MANUAL_SUBTITLE_SOURCES: Tuple[str, ...] = (
     "manual_srt_verified",
 )
 
+# 人工定标发言人置信度阈值（模型声纹置信度严格封顶 <= 0.99，人工改发言人固定写入 1.0）
+MANUAL_SPEAKER_CONF_THRESHOLD: float = 0.9999
+
 
 def is_manual_subtitle_source(source: Any) -> bool:
     return str(source or "").strip().lower() in MANUAL_SUBTITLE_SOURCES
+
+
+def is_manual_speaker_lock(speaker_name: Any, speaker_conf: Any) -> bool:
+    if not str(speaker_name or "").strip():
+        return False
+    try:
+        return float(speaker_conf or 0.0) >= MANUAL_SPEAKER_CONF_THRESHOLD
+    except (TypeError, ValueError):
+        return False
 
 _FEEDBACK_SNAPSHOT_COLUMNS: Tuple[Tuple[str, str], ...] = (
     ("bvid", "TEXT NOT NULL DEFAULT ''"),
@@ -244,17 +256,21 @@ def capture_part_manual_edits(
     bvid: str,
     page: int,
 ) -> List[Dict[str, Any]]:
-    """在整分 P 删除/重录前，捕获该分 P 内所有人工编辑或人工精校的字幕行."""
+    """在整分 P 删除/重录前，捕获该分 P 内所有人工编辑正文行与人工定标发言人行."""
     placeholders = ",".join("?" for _ in MANUAL_SUBTITLE_SOURCES)
     rows = conn.execute(
         f"""
         SELECT up_name, bvid, page, pub_date, start_sec, end_sec,
                content, scene_type, speaker_name, speaker_conf, is_visible, source
           FROM subtitles
-         WHERE bvid = ? AND page = ? AND source IN ({placeholders})
+         WHERE bvid = ? AND page = ?
+           AND (
+               source IN ({placeholders})
+               OR (speaker_name != '' AND speaker_conf >= ?)
+           )
          ORDER BY start_sec ASC, id ASC
         """,
-        (bvid, int(page), *MANUAL_SUBTITLE_SOURCES),
+        (bvid, int(page), *MANUAL_SUBTITLE_SOURCES, MANUAL_SPEAKER_CONF_THRESHOLD),
     ).fetchall()
     return [dict(r) for r in rows]
 
@@ -268,13 +284,23 @@ def restore_part_manual_edits(
     effective_scene: Optional[str] = None,
     effective_visible: Optional[int] = None,
 ) -> int:
-    """在整分 P 字幕重插完成后，将此前捕获的人工修改行按时间区间自动回填保护，避免被重录/融合覆盖."""
+    """在整分 P 字幕重插完成后，将此前捕获的人工改字行与人工定标声纹按时间区间自动回填保护."""
     if not manual_rows:
         return 0
 
     placeholders = ",".join("?" for _ in MANUAL_SUBTITLE_SOURCES)
     restored = 0
-    for m in manual_rows:
+
+    # 先回填人工改字行（含其可能同时带有的手工发言人标签），再回填仅手工改了发言人的行
+    text_rows = [m for m in manual_rows if is_manual_subtitle_source(m.get("source"))]
+    speaker_only_rows = [
+        m
+        for m in manual_rows
+        if not is_manual_subtitle_source(m.get("source"))
+        and is_manual_speaker_lock(m.get("speaker_name"), m.get("speaker_conf"))
+    ]
+
+    for m in text_rows:
         m_start = round(float(m["start_sec"]), 2)
         m_end = round(float(m["end_sec"]), 2)
         m_dur = max(0.05, m_end - m_start)
@@ -347,6 +373,44 @@ def restore_part_manual_edits(
             ),
         )
         restored += 1
+
+    for m in speaker_only_rows:
+        m_start = round(float(m["start_sec"]), 2)
+        m_end = round(float(m["end_sec"]), 2)
+        m_dur = max(0.05, m_end - m_start)
+        m_spk = str(m.get("speaker_name") or "").strip()
+        m_conf = round(float(m.get("speaker_conf") or 1.0), 3)
+        if not m_spk:
+            continue
+
+        candidates = conn.execute(
+            """
+            SELECT id, start_sec, end_sec, speaker_name, speaker_conf
+              FROM subtitles
+             WHERE bvid = ? AND page = ?
+               AND NOT (speaker_name != '' AND speaker_conf >= ?)
+               AND end_sec >= ? AND start_sec <= ?
+             ORDER BY start_sec ASC, id ASC
+            """,
+            (bvid, int(page), MANUAL_SPEAKER_CONF_THRESHOLD, m_start - 0.5, m_end + 0.5),
+        ).fetchall()
+
+        matched_ids: List[int] = []
+        for c in candidates:
+            c_start = float(c["start_sec"])
+            c_end = float(c["end_sec"])
+            c_dur = max(0.05, c_end - c_start)
+            ov = min(c_end, m_end) - max(c_start, m_start)
+            near_exact = abs(c_start - m_start) <= 0.35 and abs(c_end - m_end) <= 0.35
+            if near_exact or (ov > 0.0 and (ov / m_dur >= 0.5 or ov / c_dur >= 0.5)):
+                matched_ids.append(int(c["id"]))
+
+        if matched_ids:
+            conn.executemany(
+                "UPDATE subtitles SET speaker_name = ?, speaker_conf = ? WHERE id = ?",
+                [(m_spk, m_conf, cid) for cid in matched_ids],
+            )
+            restored += len(matched_ids)
 
     return restored
 

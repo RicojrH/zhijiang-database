@@ -36,7 +36,7 @@ except ImportError:  # 云端轻量检索环境无 numpy，仅在真正执行声
 from .asr_backfill import convert_to_16k_wav, register_windows_cuda_dlls
 from .bilibili_client import BilibiliClient
 from .config import AppConfig, PROJECT_ROOT
-from .db import CorpusDB, _parse_extra_meta
+from .db import CorpusDB, MANUAL_SPEAKER_CONF_THRESHOLD, _parse_extra_meta
 from .scene_tagger import classify_video_scene
 
 ProgressCallback = Callable[[str], None]
@@ -1377,7 +1377,7 @@ class VoiceprintEngine:
             only = cands[0]
             c_sc = cos_map[only]
             if c_sc < self.reject_cos_th:
-                return NON_MEMBER_LABEL, [], False, c_sc, 1.0 - c_sc
+                return NON_MEMBER_LABEL, [], False, c_sc, min(0.99, max(0.0, 1.0 - c_sc))
             return only, [only], False, c_sc, min(0.99, max(0.5, c_sc + 0.25))
 
         assert vj is not None
@@ -1512,7 +1512,7 @@ class VoiceprintEngine:
                     conf = round(
                         min(0.99, max(0.0, 0.5 * cs + 0.5 * pr))
                         if lbl != NON_MEMBER_LABEL
-                        else max(0.0, 1.0 - cs),
+                        else min(0.99, max(0.0, 1.0 - cs)),
                         3,
                     )
                     res_list[line_idx] = (sid, s0, e0, lbl, conf)
@@ -1613,7 +1613,7 @@ class VoiceprintEngine:
                 conf = round(
                     min(0.99, max(0.0, 0.5 * cs + 0.5 * pr))
                     if lbl != NON_MEMBER_LABEL
-                    else max(0.0, 1.0 - cs),
+                    else min(0.99, max(0.0, 1.0 - cs)),
                     3,
                 )
                 raw_results[line_idx] = (sid, s0, e0, lbl, conf)
@@ -2188,10 +2188,33 @@ def run_voiceprint_batch(
                     candidates=resolved_cands,
                 )
                 with db.session() as conn:
-                    conn.executemany(
-                        "UPDATE subtitles SET speaker_name = ?, speaker_conf = ? WHERE id = ?",
-                        [(sp, cf, sid) for sid, sp, cf in labeled],
-                    )
+                    locked_ids = {
+                        int(r["id"])
+                        for r in conn.execute(
+                            """
+                            SELECT id
+                              FROM subtitles
+                             WHERE bvid = ? AND page = ?
+                               AND speaker_name != '' AND speaker_conf >= ?
+                            """,
+                            (bvid, page, MANUAL_SPEAKER_CONF_THRESHOLD),
+                        ).fetchall()
+                    }
+                    to_write = [
+                        (sp, cf, sid)
+                        for sid, sp, cf in labeled
+                        if int(sid) not in locked_ids
+                    ]
+                    if to_write:
+                        conn.executemany(
+                            """
+                            UPDATE subtitles
+                               SET speaker_name = ?, speaker_conf = ?
+                             WHERE id = ?
+                               AND NOT (speaker_name != '' AND speaker_conf >= ?)
+                            """,
+                            [(sp, cf, sid, MANUAL_SPEAKER_CONF_THRESHOLD) for sp, cf, sid in to_write],
+                        )
                     if explicit_cands:
                         cur_meta_row = conn.execute(
                             "SELECT extra_meta FROM videos WHERE bvid = ? AND page = ?",

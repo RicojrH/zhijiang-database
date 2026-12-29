@@ -106,6 +106,15 @@ _CN_PERCENT_RE = re.compile(r"百分之([零〇一二两三四五六七八九十
 _ARABIC_INT_RE = re.compile(r"(?<!\d)(\d{1,5})(?!\d)")
 _CN_NUM_RE = re.compile(r"[零〇一二两三四五六七八九十百千万]{1,7}")
 _CN_QUANT_FOLLOW = "点分秒天周月日年号个次遍块元毛角斤米岁级名层楼集期场倍成折只首"
+_SPACED_LATIN_RUN_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2,6})(?![A-Za-z0-9])")
+
+
+def _expand_spaced_latin_variant(term: str) -> Optional[str]:
+    """将含 2~6 位纯英文字母串的搜索词扩展出逐字母空格变体（如 '然tun的魅力' -> '然 t u n 的魅力'）."""
+    if not term or not _SPACED_LATIN_RUN_RE.search(term):
+        return None
+    spaced = _SPACED_LATIN_RUN_RE.sub(lambda m: " " + " ".join(list(m.group(1))) + " ", term).strip()
+    return spaced if spaced.lower() != term.lower() else None
 
 
 def _int_to_cn_spoken(n: int) -> str:
@@ -309,6 +318,11 @@ def build_fuzzy_fts_query(
             if nv.lower() not in seen_raw:
                 seen_raw.add(nv.lower())
                 combined.append(nv)
+        if not variants:
+            sp_lat = _expand_spaced_latin_variant(part)
+            if sp_lat and sp_lat.lower() not in seen_raw:
+                seen_raw.add(sp_lat.lower())
+                combined.append(sp_lat)
 
         if len(combined) > 1:
             sub_phrases: List[str] = []

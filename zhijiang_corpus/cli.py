@@ -29,6 +29,7 @@ from .ingest import (
 )
 from .metrics import SiteMetricsDB
 from .normalizer import run_corpus_normalization
+from .quality_audit import audit_subtitles_quality, clean_structural_anomalies
 from .scene_tagger import run_scene_tagging
 from .search import SearchQuery, SearchService
 from .sync_delta import (
@@ -599,6 +600,33 @@ def cmd_stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_audit_quality(args: argparse.Namespace) -> int:
+    cfg = load_config(db_path=args.db)
+    db = CorpusDB(cfg.db_path)
+    res = audit_subtitles_quality(
+        db,
+        bvid=args.bvid,
+        days=int(args.days),
+        min_count=int(args.min_count),
+        top_n=int(args.top),
+    )
+    _print_json(res)
+    return 0
+
+
+def cmd_clean_anomalies(args: argparse.Namespace) -> int:
+    cfg = load_config(db_path=args.db)
+    db = CorpusDB(cfg.db_path)
+    res = clean_structural_anomalies(
+        db,
+        bvid=args.bvid,
+        days=int(args.days),
+        dry_run=bool(args.dry_run),
+    )
+    _print_json(res)
+    return 0
+
+
 def cmd_sync_manifest(args: argparse.Namespace) -> int:
     cfg = load_config(db_path=args.db)
     db = CorpusDB(cfg.db_path)
@@ -1048,6 +1076,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_stats = sub.add_parser("stats", help="查看当前语料库统计概览")
     p_stats.set_defaults(func=cmd_stats)
+
+    p_audit = sub.add_parser("audit-quality", help="字幕质量体检：检测同音可疑错字、重叠重复行与微短碎片风暴")
+    p_audit.add_argument("--bvid", default=None, help="仅体检指定 BV 号")
+    p_audit.add_argument("--days", type=int, default=7, help="体检近 N 天发布的分 P（0=全库，默认 7）")
+    p_audit.add_argument("--min-count", type=int, default=2, help="同音可疑词最低出现次数（默认 2）")
+    p_audit.add_argument("--top", type=int, default=40, help="最多返回前 N 组可疑同音词（默认 40）")
+    p_audit.set_defaults(func=cmd_audit_quality)
+
+    p_clean = sub.add_parser("clean-anomalies", help="幂等清理微短重复碎片风暴与重叠重复残片（严格保护人工精校行）")
+    p_clean.add_argument("--bvid", default=None, help="仅清理指定 BV 号")
+    p_clean.add_argument("--days", type=int, default=0, help="仅清理近 N 天发布的分 P（默认 0=全库）")
+    p_clean.add_argument("--dry-run", action="store_true", help="仅预检统计与抽样，不写入数据库")
+    p_clean.set_defaults(func=cmd_clean_anomalies)
 
     p_manifest = sub.add_parser("sync-manifest", help="导出当前数据库分 P 清单（用于增量同步比对）")
     p_manifest.add_argument("--out", default=None, help="写入指定文件路径（不填则直接输出到 stdout）")

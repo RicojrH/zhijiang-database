@@ -18,6 +18,12 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+try:
+    from pypinyin import Style as _PyStyle, lazy_pinyin as _lazy_pinyin
+except ImportError:  # pragma: no cover
+    _PyStyle = None
+    _lazy_pinyin = None
+
 from .cleaner import clean_subtitle_text, is_noise_line, normalize_timestamp
 from .db import is_manual_subtitle_source
 
@@ -77,7 +83,17 @@ _DOMAIN_HOTWORDS: Tuple[str, ...] = tuple(
             "驼驼", "驼姐", "驼子", "姐姐驼", "企鹅驼", "领导驼", "妈妈驼", "导演驼", "剪辑驼", "A驼", "B驼", "驼老师", "阿草",
             "乃贝", "喜拉乃", "嘉晚饭", "糖瓷碗", "果丹皮", "憨次方", "晚贝乐然琳",
             "小作文", "切片man", "同接", "歌回", "单播", "双播", "电台回", "杂谈回", "B限", "企业势", "个人势", "箱推", "弹幕姬", "难绷", "绷不住", "嗑CP", "颜文字", "社牛", "现充", "地狱笑话", "管人痴",
-            "桃源恋歌", "寄明月", "达拉崩吧", "黑魔法学院", "猫中毒", "传说的世界", "鸣潮", "爱弥斯", "千咲", "守岸人", "维里奈", "夏空", "战双", "帕弥什", "铁柱", "欧欧娜",
+            "桃源恋歌", "寄明月", "达拉崩吧", "黑魔法学院", "猫中毒", "传说的世界", "灵境少女",
+            "鸣潮", "老库", "漂泊者", "无冠者", "无妄者", "爱弥斯", "千咲", "千咲妹", "守岸人", "岸宝", "维里奈", "夏空",
+            "锁暝", "心月狐", "谛天鉴", "哀莫西什", "莫宁", "珂莱塔", "卡提希娅", "弦理回环", "解弦之眼",
+            "残星会", "翡萨烈", "英白拉多", "穗波市", "乘霄山", "黎那汐塔", "七丘", "星炬学院", "黑海岸",
+            "玄方城", "罗蕾莱", "赫卡忒", "利维亚坦", "莫特斐", "相里要", "云闪之鳞", "拉海洛", "西格莉卡", "陆赫斯", "达妮娅",
+            "芙露德莉斯", "深空联合", "溯流仪", "定玄卫", "秘日六席", "换日仪式", "换日庆典", "哥舒临", "埃弗拉德",
+            "新联邦", "灰岭能源", "露西尔", "拉比卢", "淘金客", "水牛岩", "普罗米厄", "沙多里斯",
+            "战双", "帕弥什", "露西亚", "拉弥亚", "升格者", "比安卡", "异聚塔", "逆元装置", "意识海", "异核生物", "保育区", "艾斯琳", "莫莉诺厄",
+            "终末地", "佩丽卡", "陈千语", "庄方怡",
+            "三角洲", "长弓溪谷", "塞伊德", "非洲之心", "撤离点", "丝之歌", "弦一郎", "纸嫁衣", "星露谷", "命运扳机", "厉飞雨", "及第师傅",
+            "铁柱", "欧欧娜", "矮矮全责", "糕糕", "小白毛", "星空糖", "手势烟花", "然有引力", "小连杀", "突脸", "类魂", "工位", "homie", "立绘图", "东爱璃",
         ),
         key=len,
         reverse=True,
@@ -158,6 +174,12 @@ _DEDUP_HOMOPHONE_MAP: Tuple[Tuple[str, str], ...] = tuple(
             ("a索", "asoul"), ("asou", "asoul"), ("a色", "asoul"), ("aso", "asoul"), ("a兽", "asoul"), ("a首", "asoul"),
             ("奥洛斯", "aulos"), ("奥勒斯", "aulos"), ("阿罗斯", "aulos"), ("奥罗斯", "aulos"), ("阿洛斯", "aulos"), ("阿勒斯", "aulos"),
             ("明朝", "鸣潮"), ("明潮", "鸣潮"), ("名潮", "鸣潮"), ("艾米斯", "爱弥斯"), ("千笑", "千咲"), ("千孝", "千咲"), ("守暗人", "守岸人"), ("维丽奈", "维里奈"), ("战霜", "战双"), ("帕米什", "帕弥什"),
+            ("吴冠者", "无冠者"), ("无关者", "无冠者"), ("无光者", "无冠者"), ("无官者", "无冠者"), ("五官者", "无冠者"), ("武官者", "无冠者"),
+            ("漂浮者", "漂泊者"), ("索明", "锁暝"), ("苏明", "锁暝"), ("爱莫西时", "哀莫西什"), ("爱默希时", "哀莫西什"),
+            ("暗宝", "岸宝"), ("老哭", "老库"), ("帝天剑", "谛天鉴"), ("地天剑", "谛天鉴"), ("地天界", "谛天鉴"), ("新月湖", "心月狐"), ("新月狐", "心月狐"),
+            ("扎心糖", "嘉心糖"), ("铜阶", "同接"), ("秃脸", "突脸"), ("泪魂", "类魂"), ("矮矮圈子", "矮矮全责"), ("例会图", "立绘图"),
+            ("好红米", "好homie"), ("好毫米", "好homie"), ("好后裔", "好homie"), ("好homi", "好homie"), ("猴米", "homie"),
+            ("瓦嘎达", "わかった"), ("哇嘎达", "わかった"), ("私密码赛", "すみません"), ("丝米马赛", "すみません"), ("斯密马赛", "すみません"),
         ),
         key=lambda kv: len(kv[0]),
         reverse=True,
@@ -201,8 +223,65 @@ class FusionStats:
     speakers_unlabeled: int = 0
     speakers_ambiguous: int = 0
     qwen_hotword_protected: int = 0
+    qwen_rescued_by_official_hotword: int = 0
     official_homophone_deduped: int = 0
     output_total: int = 0
+
+
+_PURE_CJK_HOTWORD_RE = re.compile(r"^[\u4e00-\u9fff]{2,6}$")
+
+
+def _fuzzy_py_token(py: str) -> str:
+    s = py
+    if s.startswith(("zh", "ch", "sh")):
+        s = s[0] + s[2:]
+    elif s.startswith("l"):
+        s = "n" + s[1:]
+    if s.endswith(("ang", "eng", "ing")):
+        s = s[:-1]
+    return s
+
+
+def _rescue_qwen_hotwords_from_official(q_text: str, o_texts: Sequence[str] | str) -> Tuple[str, int]:
+    """双轨同音热词择优：若同时段官方轨识别出标准领域词而 Qwen3 为等长同音错字，精准原地纠偏."""
+    if not q_text or not o_texts or _lazy_pinyin is None or _PyStyle is None:
+        return q_text, 0
+    o_joined = o_texts if isinstance(o_texts, str) else " ".join(o_texts)
+    found_hws = []
+    seen_hw: set[str] = set()
+    for m in _DOMAIN_HOTWORD_RE.finditer(o_joined):
+        hw = m.group(0)
+        if hw not in seen_hw and _PURE_CJK_HOTWORD_RE.match(hw) and hw not in q_text:
+            seen_hw.add(hw)
+            found_hws.append(hw)
+    if not found_hws:
+        return q_text, 0
+
+    out = q_text
+    rescued = 0
+    for hw in found_hws:
+        L = len(hw)
+        hw_exact = tuple(_lazy_pinyin(hw, style=_PyStyle.NORMAL))
+        hw_fuzzy = tuple(_fuzzy_py_token(p) for p in hw_exact)
+        replaced_this = False
+        for run_m in re.finditer(r"[\u4e00-\u9fff]{" + str(L) + r",}", out):
+            run = run_m.group(0)
+            run_exact = tuple(_lazy_pinyin(run, style=_PyStyle.NORMAL))
+            run_fuzzy = tuple(_fuzzy_py_token(p) for p in run_exact)
+            for i in range(len(run) - L + 1):
+                sub = run[i : i + L]
+                if sub == hw:
+                    continue
+                is_match = run_exact[i : i + L] == hw_exact or (L >= 3 and run_fuzzy[i : i + L] == hw_fuzzy)
+                if is_match:
+                    pos = run_m.start() + i
+                    out = out[:pos] + hw + out[pos + L :]
+                    rescued += 1
+                    replaced_this = True
+                    break
+            if replaced_this:
+                break
+    return out, rescued
 
 
 def _cjk_lat_counts(text: str) -> Tuple[int, int]:
@@ -574,6 +653,47 @@ def fuse_qwen3_and_official_subtitles(
         kept_q.append(item)
     stats.qwen_kept = len(kept_q)
 
+    # 2.5 双轨同音热词择优：利用同时段非音乐官方轨中命中的标准领域词，
+    #     对 Qwen3 轨中的等长同音错字做安全原地纠偏（如 Qwen3「例会图/小白猫」<- 官方「立绘图/小白毛」）。
+    o_spoken_idx = [
+        (
+            float(o["start_sec"]),
+            float(o["end_sec"]),
+            clean_subtitle_text(str(o.get("content") or ""), up_name=up_name, pub_date=pub_date),
+        )
+        for o in o_list
+        if "♪" not in str(o.get("content") or "") and str(o.get("content") or "").strip()
+    ]
+    o_sp_starts = [x[0] for x in o_spoken_idx]
+    o_sp_max_dur = max((max(0.0, x[1] - x[0]) for x in o_spoken_idx), default=0.0)
+    if o_spoken_idx:
+        for item in kept_q:
+            if item.get("_is_manual"):
+                continue
+            qs, qe = float(item["start_sec"]), float(item["end_sec"])
+            q_dur = max(0.05, qe - qs)
+            lo = bisect.bisect_left(o_sp_starts, qs - o_sp_max_dur - 0.5)
+            hi = bisect.bisect_right(o_sp_starts, qe + 0.5)
+            ov_o_texts: List[str] = []
+            for k in range(lo, hi):
+                os_, oe, o_txt = o_spoken_idx[k]
+                if not o_txt:
+                    continue
+                ov = _interval_overlap(qs, qe, os_, oe)
+                o_dur = max(0.05, oe - os_)
+                if ov >= 0.40 or (ov / min(q_dur, o_dur)) >= 0.45:
+                    ov_o_texts.append(o_txt)
+            if ov_o_texts:
+                q_clean = clean_subtitle_text(
+                    str(item.get("content") or ""),
+                    up_name=up_name,
+                    pub_date=pub_date,
+                )
+                rescued_txt, n_fix = _rescue_qwen_hotwords_from_official(q_clean, ov_o_texts)
+                if n_fix > 0:
+                    item["content"] = rescued_txt
+                    stats.qwen_rescued_by_official_hotword += n_fix
+
     # 预建 Qwen3 索引（bisect 加速），确保 4~6 小时超长团播也能毫秒级完成融合
     q_starts = [float(q["start_sec"]) for q in kept_q]
     q_max_dur = max((max(0.0, float(q["end_sec"]) - float(q["start_sec"])) for q in kept_q), default=0.0)
@@ -656,35 +776,68 @@ def fuse_qwen3_and_official_subtitles(
             stats.official_profanity_dropped += 1
             continue
 
-        o_norm = _norm_text(content)
+        raw_o_norm = _norm_text(content)
+        o_norm = _norm_text(o_cleaned)
         if not o_norm:
             continue
-        o_canon = _homophone_dedup_key(content)
+        o_canon = _homophone_dedup_key(o_cleaned)
+        o_rewritten = bool(raw_o_norm and raw_o_norm != o_norm)
+
+        # 检查是否完全包覆了时间轴内的某条 Qwen3 短句（避免官方长框包住 Qwen3 短句造成双行时间重叠，
+        # 如官方 "我C"(3578.46-3580.10) 包住 Qwen3 "我开。"(3578.70-3579.18)，或 "我好HOMI" 包住残片 "咪。"）
+        encloses_solid_q = False
+        enclosed_frag_qs: List[Dict[str, Any]] = []
+        for q in nearby_q:
+            qs, qe = float(q["start_sec"]), float(q["end_sec"])
+            q_dur = max(0.05, qe - qs)
+            q_ov = _interval_overlap(os_, oe, qs, qe)
+            if (q_ov / q_dur) >= 0.75:
+                q_norm_len = len(_norm_text(str(q.get("content") or "")))
+                if q.get("_is_manual") or q_norm_len >= 2:
+                    encloses_solid_q = True
+                    break
+                elif q_norm_len <= 1 and len(o_norm) >= 3:
+                    enclosed_frag_qs.append(q)
+        if encloses_solid_q:
+            continue
 
         is_dup = False
         is_homophone_dup = False
         if nearby_q:
-            combined_q_norm = "".join(_norm_text(str(q["content"])) for q in nearby_q)
-            combined_q_canon = "".join(_homophone_dedup_key(str(q["content"])) for q in nearby_q)
+            q_cleaned_list = [
+                str(q.get("content") or "")
+                if q.get("_is_manual")
+                else clean_subtitle_text(str(q.get("content") or ""), up_name=up_name, pub_date=pub_date)
+                for q in nearby_q
+                if not q.get("_superseded")
+            ]
+            combined_q_norm = "".join(_norm_text(qc_txt) for qc_txt in q_cleaned_list)
+            combined_q_canon = "".join(_homophone_dedup_key(qc_txt) for qc_txt in q_cleaned_list)
             if len(o_norm) >= 3 and o_norm in combined_q_norm:
                 is_dup = True
+                if o_rewritten and raw_o_norm not in combined_q_norm:
+                    is_homophone_dup = True
             elif len(o_canon) >= 3 and o_canon in combined_q_canon:
                 is_dup = True
                 is_homophone_dup = True
             else:
-                for q in nearby_q:
-                    qn = _norm_text(str(q["content"]))
+                for qc_txt in q_cleaned_list:
+                    qn = _norm_text(qc_txt)
                     if not qn:
                         continue
                     # 子串包含或高相似度视为重复句
                     if len(o_norm) >= 4 and (o_norm in qn or qn in o_norm):
                         is_dup = True
+                        if o_rewritten and raw_o_norm not in qn and qn not in raw_o_norm:
+                            is_homophone_dup = True
                         break
                     if difflib.SequenceMatcher(None, o_norm, qn).ratio() >= 0.58:
                         is_dup = True
+                        if o_rewritten and difflib.SequenceMatcher(None, raw_o_norm, qn).ratio() < 0.58:
+                            is_homophone_dup = True
                         break
                     # 同音热词折叠后去重（防“家人跑了”与“嘉然跑了”、“假心它能飞”与“嘉心糖能飞”因时间略偏而并存）
-                    qc = _homophone_dedup_key(str(q["content"]))
+                    qc = _homophone_dedup_key(qc_txt)
                     if qc and (
                         (len(o_canon) >= 4 and (o_canon in qc or qc in o_canon))
                         or difflib.SequenceMatcher(None, o_canon, qc).ratio() >= 0.65
@@ -697,9 +850,15 @@ def fuse_qwen3_and_official_subtitles(
                 stats.official_homophone_deduped += 1
             continue
 
+        # 若官方补漏行完整覆盖了 Qwen3 孤立单字残片（如 "我好HOMI" 包住 "咪。"），标记替换该残片避免时间重叠
+        for frag_q in enclosed_frag_qs:
+            frag_q["_superseded"] = True
+
         # 轻微裁剪边界，防止与紧邻 Qwen3 行重叠
         adj_s, adj_e = os_, oe
         for q in nearby_q:
+            if q.get("_superseded"):
+                continue
             qs, qe = float(q["start_sec"]), float(q["end_sec"])
             if qs <= adj_s < qe:
                 adj_s = qe
@@ -720,7 +879,9 @@ def fuse_qwen3_and_official_subtitles(
             stats.official_gap_filled += 1
 
     # 4. 合并清洗、标准化与去重
-    merged = kept_q + rescued_o
+    active_q = [q for q in kept_q if not q.get("_superseded")]
+    stats.qwen_kept = len(active_q)
+    merged = active_q + rescued_o
     merged.sort(key=lambda x: (float(x["start_sec"]), float(x["end_sec"])))
 
     # 5. 从已有声纹标注的源轨按时间重叠投影继承 speaker_name / speaker_conf，避免单播场次重复跑声纹

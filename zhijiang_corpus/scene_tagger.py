@@ -239,11 +239,18 @@ def classify_video_scene(
             if cue in content:
                 cue_hits[cue] += 1
 
-    # 活跃同场成员判定：至少在 2 个不同 10 分钟时间桶出现，或累计提及 >= 4 次
+    # 活跃同场成员判定：至少在 2 个不同 10 分钟时间桶出现，或累计提及 >= 4 次；
+    # 对心宜/思诺频道，跨团偶发提及 A-SOUL 前辈（如闲聊提及嘉然姐/乃琳姐）需更高门槛才视为同场到场
+    asoul_team = {"嘉然", "贝拉", "乃琳", "向晚", "珈乐"}
+    is_shining_host = up_name in {"心宜", "思诺"}
     active_sub_members = [
         m_name
         for m_name, cnt in member_mentions.items()
-        if len(member_buckets[m_name]) >= 2 or cnt >= 4
+        if (
+            (len(member_buckets[m_name]) >= 4 and cnt >= 10)
+            if (is_shining_host and m_name in asoul_team)
+            else (len(member_buckets[m_name]) >= 2 or cnt >= 4)
+        )
     ]
     if active_sub_members:
         detail = ", ".join(
@@ -279,6 +286,9 @@ def classify_video_scene(
         reasons.append("标题含【突击】且未标注双人/多人联机，归为单播")
     elif special_hits and not is_watchalong_title and "后日谈" not in title and "幕后" not in title and "聊聊生日会" not in title:
         new_scene = "special"
+        confidence = 0.90
+    elif duo_hits and not group_hits and len(title_other_members) <= 1:
+        new_scene = "duo"
         confidence = 0.90
     elif group_hits or (
         len(detected_others) >= 2
