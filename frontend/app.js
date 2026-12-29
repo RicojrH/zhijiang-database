@@ -1885,6 +1885,16 @@
         if (resp.status === 400 || resp.status === 403) {
           throw new Error(detail || `请求受限（HTTP ${resp.status}）`);
         }
+        if (resp.status === 504) {
+          throw new Error(
+            detail || "本次检索耗时较长已超时（HTTP 504）。建议输入更具体的关键词，或缩小日期 / 成员筛选范围、适当减小每页条数后重试。"
+          );
+        }
+        if (resp.status === 502 || resp.status === 503) {
+          throw new Error(
+            detail || `服务当前较忙或正在短暂重启（HTTP ${resp.status}），请稍候几秒后重试。`
+          );
+        }
         throw new Error(detail || `HTTP ${resp.status}`);
       }
       const data = await resp.json();
