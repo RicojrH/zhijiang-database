@@ -169,3 +169,27 @@ def test_v21_recent_audit_additions_and_protections():
         apply_domain_corrections("与这颗星球一同诞生", up_name="思诺", pub_date="2026-08-12")
         == "与这颗星球一同诞生"
     )
+    assert (
+        apply_domain_corrections(
+            "欢迎来到乃一工作室、奶一工作室、乃艺工作室、南一工作室、南艺工作室、我们哪一工作室",
+            up_name="乃琳",
+            pub_date="2023-06-30",
+        )
+        == "欢迎来到乃依工作室、乃依工作室、乃依工作室、乃依工作室、乃依工作室、我们乃依工作室"
+    )
+    assert (
+        apply_domain_corrections(
+            "我叫嘉然艾迟凡，也叫爱吃凡、爱迟凡、爱吃烦、艾食凡、嘉然爱吃饭和家人爱吃粉，欢迎爱吃饭同学！",
+            up_name="嘉然",
+            pub_date="2026-11-27",
+        )
+        == "我叫嘉然艾池繁，也叫艾池繁、艾池繁、艾池繁、艾池繁、嘉然艾池繁和嘉然艾池繁，欢迎艾池繁同学！"
+    )
+    assert (
+        apply_domain_corrections(
+            "小然不爱吃番茄，平时也不怎么爱吃饭，但宝宝爱吃饭团，只有家人爱吃的东西。",
+            up_name="嘉然",
+            pub_date="2026-11-27",
+        )
+        == "小然不爱吃番茄，平时也不怎么爱吃饭，但宝宝爱吃饭团，只有家人爱吃的东西。"
+    )
