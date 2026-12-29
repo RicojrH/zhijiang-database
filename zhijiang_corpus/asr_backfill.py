@@ -203,7 +203,7 @@ MEMBER_QWEN3_CONTEXT: Dict[str, Tuple[str, ...]] = {
     ),
     "心宜": (
         "心宜", "心宜不是心仪", "心宜 Fiona", "Fiona", "欧欧娜", "心旷神宜", "小宜", "宜宝", "宜宜", "宜总", "宜姐",
-        "心球仪", "球宝", "小心思", "小海豹", "今日宜心动", "沦陷讯号", "枝江小太阳", "闪耀舞台", "驼姐", "驼驼", "姐姐驼", "企鹅驼", "哈夫克",
+        "心球仪", "球球", "球宝", "小心思", "小海豹", "今日宜心动", "沦陷讯号", "宜宝放映室", "小宜放映室", "枝江小太阳", "闪耀舞台", "驼姐", "驼驼", "姐姐驼", "企鹅驼", "哈夫克",
     ),
     "思诺": (
         "思诺", "思诺snow", "Gladys", "诺宝", "小诺", "诺诺", "诺姐",
@@ -219,7 +219,7 @@ _GROUP_CONTEXT_TITLE_RE = re.compile(
 )
 
 _MULTILINGUAL_TITLE_RE = re.compile(
-    r"歌回|歌舞|唱跳|歌会|歌友会|K歌|歌曲|歌手|弹唱|唱歌|听歌|点歌|KTV|英文|英语|外语|日语|日文|韩语|韩文|粤语|港乐|翻唱|唱见|演唱会|音乐会|音乐节|声乐|周年|生日会|生日回|纪念直播|纪念回",
+    r"3D|歌回|歌舞|唱跳|歌会|歌友会|K歌|歌曲|歌手|弹唱|唱歌|听歌|点歌|KTV|英文|英语|外语|日语|日文|韩语|韩文|粤语|港乐|翻唱|唱见|演唱会|音乐会|音乐节|声乐|周年|生日会|生日回|纪念直播|纪念回",
     re.IGNORECASE,
 )
 
@@ -494,10 +494,14 @@ def convert_to_16k_wav(
     input_audio: Path,
     output_wav: Path,
     *,
-    normalize_audio: bool = True,
+    normalize_audio: bool = False,
     timeout: float = 600.0,
 ) -> Path:
-    """用 FFmpeg 将 B 站 m4a/mp4 音频轨快速转为 16kHz 单声道 WAV（默认启用带门限动态响度均衡）."""
+    """用 FFmpeg 将 B 站 m4a/mp4 音频轨快速转为 16kHz 单声道 WAV.
+
+    默认保持原始动态（不启用激进 dynaudnorm 压缩），避免在 3D 混响/炸麦/带伴奏演唱场景中放大底噪与失真；
+    如需对极低音量老录播强制增益，可显式传入 normalize_audio=True。
+    """
     ffmpeg = _find_ffmpeg()
     cmd = [
         ffmpeg,
@@ -1708,6 +1712,16 @@ def segment_audio_for_qwen3(
                 e = min(total_samples, int(t["end"]))
                 if e > s:
                     raw_spans.append((s, e))
+            if raw_spans:
+                rescued_spans = _rescue_high_energy_gaps_in_block(
+                    audio,
+                    raw_spans,
+                    sample_rate=sample_rate,
+                    max_chunk_sec=eff_max_sec,
+                )
+                if rescued_spans:
+                    raw_spans.extend(rescued_spans)
+                    raw_spans.sort()
         except Exception:
             raw_spans = []
 
@@ -1811,6 +1825,87 @@ def _format_exc_brief(exc: BaseException) -> str:
     return f"{name}: {msg}"
 
 
+def _rescue_high_energy_gaps_in_block(
+    block_arr: Any,
+    silero_spans: List[Tuple[int, int]],
+    *,
+    sample_rate: int = 16000,
+    max_chunk_sec: float = 30.0,
+    min_gap_sec: float = 8.0,
+    rms_threshold: float = 0.018,
+    min_active_ratio: float = 0.25,
+) -> List[Tuple[int, int]]:
+    """补捞被 Silero VAD 整段吞掉的高能量歌声/带伴奏人声空窗（仅作用于 >=8s 的长空白，不影响正常口语停顿）."""
+    import numpy as np
+
+    total_samples = int(len(block_arr))
+    if total_samples <= 0 or not silero_spans:
+        return []
+
+    min_gap_samples = int(min_gap_sec * sample_rate)
+    gaps: List[Tuple[int, int]] = []
+    prev_end = 0
+    for s, e in sorted(silero_spans):
+        if (s - prev_end) >= min_gap_samples:
+            gaps.append((prev_end, s))
+        prev_end = max(prev_end, e)
+    if (total_samples - prev_end) >= min_gap_samples:
+        gaps.append((prev_end, total_samples))
+
+    if not gaps:
+        return []
+
+    rescued: List[Tuple[int, int]] = []
+    frame_len = max(160, int(0.10 * sample_rate))  # 100ms 能量窗
+    merge_gap_frames = 20  # 合并 <= 2.0s 短间奏/换气
+    min_run_frames = 15  # 忽略 < 1.5s 零星瞬态声响
+    rescue_chunk_sec = min(20.0, max(8.0, float(max_chunk_sec)))
+    min_chunk_samples = int(1.0 * sample_rate)
+
+    for gs, ge in gaps:
+        seg = block_arr[gs:ge]
+        n_frames = len(seg) // frame_len
+        if n_frames < 10:
+            continue
+        frames = seg[: n_frames * frame_len].reshape(n_frames, frame_len)
+        rms = np.sqrt(np.mean(frames * frames, axis=1) + 1e-12)
+        active = rms >= float(rms_threshold)
+        if float(np.mean(active)) < float(min_active_ratio):
+            continue
+
+        runs: List[Tuple[int, int]] = []
+        in_run = False
+        run_s = 0
+        for idx, is_act in enumerate(active):
+            if is_act and not in_run:
+                run_s = idx
+                in_run = True
+            elif not is_act and in_run:
+                runs.append((run_s, idx))
+                in_run = False
+        if in_run:
+            runs.append((run_s, n_frames))
+
+        merged_runs: List[Tuple[int, int]] = []
+        for rs, re_idx in runs:
+            if merged_runs and (rs - merged_runs[-1][1]) <= merge_gap_frames:
+                merged_runs[-1] = (merged_runs[-1][0], re_idx)
+            else:
+                merged_runs.append((rs, re_idx))
+
+        for rs, re_idx in merged_runs:
+            if (re_idx - rs) < min_run_frames:
+                continue
+            sub_s = gs + rs * frame_len
+            sub_e = min(ge, gs + re_idx * frame_len)
+            for cs, ce in _split_span_by_energy_valley(
+                block_arr, sub_s, sub_e, sample_rate, rescue_chunk_sec
+            ):
+                if (ce - cs) >= min_chunk_samples:
+                    rescued.append((cs, ce))
+    return rescued
+
+
 def _detect_speech_spans_in_block(
     block_arr: Any,
     *,
@@ -1850,6 +1945,16 @@ def _detect_speech_spans_in_block(
                 e = min(total_samples, int(t["end"]))
                 if e > s:
                     raw_spans.append((s, e))
+            if raw_spans:
+                rescued_spans = _rescue_high_energy_gaps_in_block(
+                    block_arr,
+                    raw_spans,
+                    sample_rate=sample_rate,
+                    max_chunk_sec=eff_max_sec,
+                )
+                if rescued_spans:
+                    raw_spans.extend(rescued_spans)
+                    raw_spans.sort()
         except Exception:
             raw_spans = []
 

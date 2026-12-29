@@ -2190,3 +2190,65 @@ def test_v21_deep_audit_rules_spaced_latin_lyric_echo_and_scene_duo_guards(tmp_p
         members,
     )
     assert sc.new_scene_type == "duo"
+
+
+def test_asr_accuracy_upgrades_high_bitrate_3d_multilingual_and_energy_gap_rescue(monkeypatch):
+    import inspect
+    import numpy as np
+
+    from zhijiang_corpus.asr_backfill import (
+        _rescue_high_energy_gaps_in_block,
+        build_qwen3_member_context,
+        convert_to_16k_wav,
+        pick_qwen3_language_for_title,
+    )
+    from zhijiang_corpus.bilibili_client import BilibiliClient
+
+    # 1. All 3D shows route to multilingual auto-detection (None); 2D chat stays locked to zh
+    assert pick_qwen3_language_for_title("【直播回放】【3D】2026之最！ 2026年12月29日19点场") is None
+    assert pick_qwen3_language_for_title("【直播回放】【2D】周一快乐~") == "zh"
+
+    # 2. convert_to_16k_wav defaults to normalize_audio=False to avoid dynaudnorm distortion
+    sig = inspect.signature(convert_to_16k_wav)
+    assert sig.parameters["normalize_audio"].default is False
+
+    # 3. Xinyi context includes 球球 & 宜宝放映室
+    ctx = build_qwen3_member_context("心宜", "【直播回放】【3D】2026之最！", pub_date="2026-12-29")
+    assert "球球" in ctx
+    assert "宜宝放映室" in ctx
+
+    # 4. BilibiliClient.get_audio_stream_urls picks highest bitrate AAC track
+    cli = BilibiliClient()
+    monkeypatch.setattr(cli, "get_wbi_keys", lambda: ("a" * 32, "b" * 32))
+    monkeypatch.setattr(
+        cli,
+        "_request_json",
+        lambda *a, **kw: {
+            "data": {
+                "dash": {
+                    "audio": [
+                        {"id": 30216, "bandwidth": 67000, "baseUrl": "https://cdn/low.m4s"},
+                        {"id": 30280, "bandwidth": 173000, "baseUrl": "https://cdn/high.m4s"},
+                        {"id": 30232, "bandwidth": 88000, "baseUrl": "https://cdn/mid.m4s"},
+                    ]
+                }
+            }
+        },
+    )
+    assert cli.get_audio_stream_urls("BV1TEST", 123)[0] == "https://cdn/high.m4s"
+
+    # 5. High-energy singing gap-rescue recovers >=8s loud gaps swallowed by Silero VAD, ignores silent gaps
+    sr = 16000
+    arr = np.zeros(sr * 50, dtype=np.float32)
+    t = np.arange(sr * 50, dtype=np.float32) / sr
+    # Talking burst 0..5s (detected by Silero)
+    arr[0 : 5 * sr] = 0.12 * np.sin(2.0 * np.pi * 300.0 * t[0 : 5 * sr])
+    # Silent pause 5..20s (must NOT be rescued)
+    # Loud singing 22..48s (swallowed by Silero -> MUST be rescued)
+    arr[22 * sr : 48 * sr] = 0.15 * np.sin(2.0 * np.pi * 440.0 * t[22 * sr : 48 * sr])
+
+    rescued = _rescue_high_energy_gaps_in_block(arr, [(0, 5 * sr)], sample_rate=sr, max_chunk_sec=30.0)
+    assert len(rescued) >= 2
+    assert all(s >= 21 * sr for s, _ in rescued)
+    total_rescued_sec = sum((e - s) / sr for s, e in rescued)
+    assert total_rescued_sec >= 24.0

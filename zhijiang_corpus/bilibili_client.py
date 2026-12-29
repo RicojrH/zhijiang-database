@@ -688,9 +688,9 @@ class BilibiliClient:
         dash = data.get("dash") or {}
         audios = dash.get("audio") or []
         if audios:
-            # 语音识别只需 16kHz 单声道，优先挑最小码率的清晰音频轨（如 64k/132k AAC），大幅节省下载时间
+            # 优先挑最高码率的标准 AAC 音频轨（如 132k/192k AAC），保留高频辅音与气声细节，显著提升 3D/带麦噪/演唱场次的 ASR 准确度
             audios_sorted = sorted(audios, key=lambda a: int(a.get("bandwidth") or 0))
-            chosen = audios_sorted[0]
+            chosen = audios_sorted[-1]
             urls: List[str] = []
             for key in ("baseUrl", "base_url"):
                 if chosen.get(key):
