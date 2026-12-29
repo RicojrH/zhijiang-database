@@ -1,0 +1,171 @@
+"""Static invariants and regression guards for config/correction_rules.json."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+
+from zhijiang_corpus.normalizer import (
+    DEFAULT_RULES_PATH,
+    apply_domain_corrections,
+    load_rules,
+)
+
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_REGEX_META_RE = re.compile(r"[\\\(\)\[\]\?\*\+\{\}\^\$\.]")
+
+
+def _load_raw_rules() -> dict:
+    return json.loads(DEFAULT_RULES_PATH.read_text(encoding="utf-8"))
+
+
+def test_replace_rules_schema_and_probes():
+    raw = _load_raw_rules()
+    rules = raw.get("replace_rules", [])
+    assert len(rules) > 0
+
+    id_counts = Counter(r["id"] for r in rules)
+    dup_ids = [rid for rid, cnt in id_counts.items() if cnt > 1]
+    assert not dup_ids, f"Duplicate rule IDs: {dup_ids}"
+
+    missing_probes = []
+    short_probes = []
+    uncovered_literal_branches = []
+
+    for r in rules:
+        rid = r["id"]
+        assert r.get("tier") in (1, 2), f"Invalid tier on {rid}: {r.get('tier')}"
+        assert str(r.get("target") or "").strip(), f"Empty target on {rid}"
+        pat = str(r.get("pattern") or "")
+        assert pat, f"Empty pattern on {rid}"
+
+        min_d = r.get("min_pub_date")
+        max_d = r.get("max_pub_date")
+        if min_d:
+            assert _DATE_RE.match(min_d), f"Bad min_pub_date on {rid}: {min_d}"
+        if max_d:
+            assert _DATE_RE.match(max_d), f"Bad max_pub_date on {rid}: {max_d}"
+        if min_d and max_d:
+            assert min_d <= max_d, f"min_pub_date > max_pub_date on {rid}"
+
+        probes = [str(p).strip() for p in r.get("fts_probes", []) if str(p).strip()]
+        if not probes:
+            missing_probes.append(rid)
+        for pr in probes:
+            if len(pr) <= 1:
+                short_probes.append((rid, pr))
+
+        if not _REGEX_META_RE.search(pat):
+            probes_l = [pr.lower() for pr in probes]
+            alts = [a.strip() for a in pat.split("|") if a.strip()]
+            uncovered = [a for a in alts if not any(pr in a.lower() for pr in probes_l)]
+            if uncovered:
+                uncovered_literal_branches.append((rid, uncovered[:5]))
+
+    assert not missing_probes, f"Rules missing fts_probes: {missing_probes}"
+    assert not short_probes, f"Single-char fts_probes hurt FTS5 perf: {short_probes}"
+    assert not uncovered_literal_branches, (
+        f"Literal branches uncovered by fts_probes: {uncovered_literal_branches[:10]}"
+    )
+
+
+def test_replace_rules_no_empty_match_and_no_cross_corruption():
+    bundle = load_rules(DEFAULT_RULES_PATH)
+    empty_matches = []
+    self_mutations = []
+    cross_mutations = []
+
+    for i, r in enumerate(bundle.replace_rules):
+        if r.regex.search(""):
+            empty_matches.append(r.rule_id)
+        once = r.regex.sub(r.target, r.target)
+        if once != r.target:
+            self_mutations.append((r.rule_id, r.target, once))
+
+        for j, other in enumerate(bundle.replace_rules):
+            if i == j:
+                continue
+            if other.regex.search(r.target):
+                mut = other.regex.sub(other.target, r.target)
+                if mut != r.target:
+                    cross_mutations.append((r.rule_id, r.target, other.rule_id, mut))
+
+    assert not empty_matches, f"Rules matching empty string: {empty_matches}"
+    assert not self_mutations, f"Non-idempotent self-mutating targets: {self_mutations}"
+    assert not cross_mutations, f"Cross-rule target corruption: {cross_mutations[:10]}"
+
+
+def test_fuzzy_groups_deduplicated_and_clean():
+    raw = _load_raw_rules()
+    groups = raw.get("fuzzy_groups", [])
+    assert len(groups) > 0
+
+    canon_seen = {}
+    dup_canonicals = []
+    intra_dups = []
+    too_short = []
+    lower_sets = []
+
+    for idx, grp in enumerate(groups):
+        cleaned = [str(x).strip() for x in grp if str(x).strip()]
+        if len(cleaned) < 2:
+            too_short.append((idx, grp))
+            continue
+        lows = [x.lower() for x in cleaned]
+        if len(set(lows)) != len(lows):
+            intra_dups.append((idx, cleaned))
+        canon_key = lows[0]
+        if canon_key in canon_seen:
+            dup_canonicals.append((cleaned[0], canon_seen[canon_key], idx))
+        else:
+            canon_seen[canon_key] = idx
+        lower_sets.append((idx, cleaned[0], set(lows)))
+
+    subset_groups = []
+    for i, c1, s1 in lower_sets:
+        for j, c2, s2 in lower_sets:
+            if i != j and s1 <= s2:
+                subset_groups.append((i, c1, "subset_of", j, c2))
+
+    assert not too_short, f"Fuzzy groups with <2 entries: {too_short}"
+    assert not intra_dups, f"Case-insensitive duplicates inside fuzzy group: {intra_dups}"
+    assert not dup_canonicals, f"Duplicate canonical fuzzy groups: {dup_canonicals}"
+    assert not subset_groups, f"Redundant subset fuzzy groups: {subset_groups}"
+
+
+def test_v21_recent_audit_additions_and_protections():
+    assert (
+        apply_domain_corrections(
+            "迎接漂泊者来到新年邦，这次重回新连帮", up_name="乃琳", pub_date="2026-12-11"
+        )
+        == "迎接漂泊者来到新联邦，这次重回新联邦"
+    )
+    assert (
+        apply_domain_corrections("异剧塔终将降临这个世界", up_name="贝拉", pub_date="2026-12-05")
+        == "异聚塔终将降临这个世界"
+    )
+    assert (
+        apply_domain_corrections("处理灰领能源的越界行为", up_name="嘉然", pub_date="2026-12-11")
+        == "处理灰岭能源的越界行为"
+    )
+    assert (
+        apply_domain_corrections("在碎波时聊碎波是居民", up_name="思诺", pub_date="2026-11-29")
+        == "在穗波市聊穗波市居民"
+    )
+    assert (
+        apply_domain_corrections("我是为海伦听配音的演员", up_name="贝拉", pub_date="2026-12-05")
+        == "我是为海伦汀配音的演员"
+    )
+    assert (
+        apply_domain_corrections("海伦听到声音后回头", up_name="贝拉", pub_date="2026-12-05")
+        == "海伦听到声音后回头"
+    )
+    assert (
+        apply_domain_corrections("心宜用上星球一同款了", up_name="心宜", pub_date="2026-12-11")
+        == "心宜用上心球仪同款了"
+    )
+    assert (
+        apply_domain_corrections("与这颗星球一同诞生", up_name="思诺", pub_date="2026-08-12")
+        == "与这颗星球一同诞生"
+    )
