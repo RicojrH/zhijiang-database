@@ -3299,6 +3299,106 @@ def test_stats_latest_video_prefers_page_one_and_populates_by_up(tmp_path: Path)
     assert by_up["思诺"]["latest_video"]["page"] == 1
 
 
+def test_apply_delta_row_level_diff_preserves_ids_and_avoids_fts_bloat(tmp_path: Path) -> None:
+    """验证 apply_delta 按行 diff：纯声纹/场景变动零删插零 FTS5 写入，局部改字只动受影响行."""
+    from zhijiang_corpus.db import SubtitleRow, VideoRecord
+    from zhijiang_corpus.sync_delta import apply_delta, build_manifest, export_delta
+
+    local_db = CorpusDB(tmp_path / "local.db")
+    cloud_db = CorpusDB(tmp_path / "cloud.db")
+    local_db.init_db()
+    cloud_db.init_db()
+
+    vid = VideoRecord(
+        bvid="BV1DIFF000001",
+        page=1,
+        up_name="嘉然",
+        pub_date="2026-12-28",
+        subtitle_status="ok",
+        scene_type="group",
+    )
+    rows = [
+        SubtitleRow(up_name="嘉然", bvid="BV1DIFF000001", page=1, pub_date="2026-12-28", start_sec=1.0, end_sec=3.0, content="第一句不变文本", scene_type="group"),
+        SubtitleRow(up_name="嘉然", bvid="BV1DIFF000001", page=1, pub_date="2026-12-28", start_sec=4.0, end_sec=6.0, content="第二句旧错别字", scene_type="group"),
+        SubtitleRow(up_name="嘉然", bvid="BV1DIFF000001", page=1, pub_date="2026-12-28", start_sec=7.0, end_sec=9.0, content="第三句不变文本", scene_type="group"),
+    ]
+    local_db.save_video_and_subtitles(vid, rows)
+
+    p0 = tmp_path / "d0.json.gz"
+    export_delta(local_db, build_manifest(cloud_db), p0)
+    r0 = apply_delta(cloud_db, p0)
+    assert r0["subtitles_inserted"] == 3
+
+    with cloud_db.session() as conn:
+        orig_ids = [
+            int(r["id"])
+            for r in conn.execute("SELECT id FROM subtitles ORDER BY start_sec ASC").fetchall()
+        ]
+        max_id_before = int(conn.execute("SELECT MAX(id) FROM subtitles").fetchone()[0])
+        fts_rows_before = int(conn.execute("SELECT COUNT(*) FROM subtitles_fts_data").fetchone()[0])
+
+    # 1) 仅更新声纹发言人与场景标签（不改字幕正文）：应原地 UPDATE，零删插、原 ID 与 FTS5 段全不变
+    with local_db.session() as conn:
+        conn.execute(
+            "UPDATE subtitles SET speaker_name = '乃琳', speaker_conf = 0.95, scene_type = 'duo' WHERE bvid = 'BV1DIFF000001' AND start_sec = 1.0"
+        )
+        conn.execute(
+            "UPDATE videos SET voiceprint_status = 'ok', scene_type = 'duo', updated_at = '2099-01-01T00:00:01Z' WHERE bvid = 'BV1DIFF000001'"
+        )
+    p1 = tmp_path / "d1.json.gz"
+    export_delta(local_db, build_manifest(cloud_db), p1)
+    r1 = apply_delta(cloud_db, p1)
+    assert r1["parts_applied"] == 1
+    assert r1["subtitles_inserted"] == 0
+    assert r1["subtitles_deleted"] == 0
+    assert r1["subtitles_meta_updated"] == 1
+    assert r1["subtitles_unchanged"] == 2
+
+    with cloud_db.session() as conn:
+        ids_after_meta = [
+            int(r["id"])
+            for r in conn.execute("SELECT id FROM subtitles ORDER BY start_sec ASC").fetchall()
+        ]
+        max_id_after_meta = int(conn.execute("SELECT MAX(id) FROM subtitles").fetchone()[0])
+        fts_rows_after_meta = int(conn.execute("SELECT COUNT(*) FROM subtitles_fts_data").fetchone()[0])
+        spk = conn.execute("SELECT speaker_name, speaker_conf, scene_type FROM subtitles WHERE id = ?", (orig_ids[0],)).fetchone()
+    assert ids_after_meta == orig_ids
+    assert max_id_after_meta == max_id_before
+    assert fts_rows_after_meta == fts_rows_before
+    assert spk["speaker_name"] == "乃琳"
+    assert abs(float(spk["speaker_conf"]) - 0.95) < 1e-4
+    assert spk["scene_type"] == "duo"
+
+    # 2) 仅修正第 2 条字幕的错别字：只删插第 2 条，第 1/3 条保持原 ID 不动，FTS5 同步准确
+    with local_db.session() as conn:
+        sub2_id = int(conn.execute("SELECT id FROM subtitles WHERE start_sec = 4.0").fetchone()[0])
+    local_db.update_subtitle_content(sub2_id, "第二句已修正正文")
+    with local_db.session() as conn:
+        conn.execute("UPDATE videos SET updated_at = '2099-01-01T00:00:02Z' WHERE bvid = 'BV1DIFF000001'")
+
+    p2 = tmp_path / "d2.json.gz"
+    export_delta(local_db, build_manifest(cloud_db), p2)
+    r2 = apply_delta(cloud_db, p2)
+    assert r2["subtitles_inserted"] == 1
+    assert r2["subtitles_deleted"] == 1
+    assert r2["subtitles_unchanged"] == 2
+
+    with cloud_db.session() as conn:
+        ids_after_edit = [
+            int(r["id"])
+            for r in conn.execute("SELECT id FROM subtitles ORDER BY start_sec ASC").fetchall()
+        ]
+    assert ids_after_edit[0] == orig_ids[0]
+    assert ids_after_edit[2] == orig_ids[2]
+    assert ids_after_edit[1] != orig_ids[1]
+
+    svc = SearchService(cloud_db)
+    assert svc.search(SearchQuery(q="已修正正文"))["pagination"]["total"] == 1
+    assert svc.search(SearchQuery(q="旧错别字"))["pagination"]["total"] == 0
+    assert svc.search(SearchQuery(q="第一句不变文本", speakers=["乃琳"]))["pagination"]["total"] == 1
+
+
+
 
 
 

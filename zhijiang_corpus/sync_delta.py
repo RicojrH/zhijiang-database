@@ -219,8 +219,9 @@ def apply_delta(
     delta_path: str | Path,
     *,
     optimize: bool = False,
+    fts_merge_pages: int = 250,
 ) -> Dict[str, Any]:
-    """在云端数据库上热应用增量补丁包（SQLite WAL 事务 + FTS5 触发器自动同步，零停服）."""
+    """在云端数据库上热应用增量补丁包（SQLite WAL 事务 + 按行差量更新 + 渐进 FTS5 合并，零停服）."""
     db.init_db()
     path = Path(delta_path)
     if not path.exists():
@@ -233,9 +234,12 @@ def apply_delta(
     deleted_parts = payload.get("deleted_parts") or []
     parts_applied = 0
     subtitles_inserted = 0
+    subtitles_meta_updated = 0
+    subtitles_unchanged = 0
     parts_deleted = 0
     subtitles_deleted = 0
     feedback_remapped = 0
+    fts_touched = False
 
     if parts or deleted_parts:
         placeholders = ", ".join("?" for _ in VIDEO_COLS)
@@ -271,8 +275,11 @@ def apply_delta(
                     "DELETE FROM ingest_logs WHERE bvid = ? AND page = ?",
                     (d_bvid, d_page),
                 )
+                del_subs = max(0, int(sc.rowcount or 0))
                 parts_deleted += max(0, int(vc.rowcount or 0))
-                subtitles_deleted += max(0, int(sc.rowcount or 0))
+                subtitles_deleted += del_subs
+                if del_subs > 0:
+                    fts_touched = True
 
             for item in parts:
                 v = item["video"]
@@ -282,33 +289,148 @@ def apply_delta(
                 pub_date = str(v["pub_date"])
                 subs = item.get("subtitles") or []
 
-                # 先捕获关联到该分 P 的反馈记录，删旧重建字幕后自动将 subtitle_id 重映射到新行，
-                # 避免人工纠错或重跑字幕增量上云后反馈页显示“字幕条目已删除或不可见”。
-                fb_refs = capture_part_feedback_refs(conn, bvid, page)
-                # 先删旧字幕（trg_subtitles_ad 自动清理旧 FTS5 条目），再批量写入新字幕（trg_subtitles_ai 自动建索引）
-                conn.execute(
-                    "DELETE FROM subtitles WHERE bvid = ? AND page = ?",
+                # 读取云端该分 P 现有字幕，做按行 diff：
+                # - 正文与起止时间一致且元数据未变：零写入、零 FTS5 触发、保留原 subtitle_id；
+                # - 仅元数据（speaker/scene/is_visible/source 等）变动：原地 UPDATE（不触碰 content_fts，零 FTS5 写入）；
+                # - 仅对真正删改或新增的行执行 DELETE / INSERT，避免微小纠错或声纹更新引发整分 P FTS5 墓碑膨胀。
+                existing_rows = conn.execute(
+                    """
+                    SELECT id, up_name, pub_date, start_sec, end_sec, content,
+                           scene_type, speaker_name, speaker_conf, is_visible, source
+                      FROM subtitles
+                     WHERE bvid = ? AND page = ?
+                     ORDER BY id ASC
+                    """,
                     (bvid, page),
-                )
-                if subs:
-                    rows_to_insert = [
-                        (
-                            up_name,
-                            bvid,
-                            page,
-                            pub_date,
-                            round(float(s[0]), 2),
-                            round(float(s[1]), 2),
-                            str(s[2]),
-                            tokenize_for_fts(str(s[2])),
-                            str(s[3]),
-                            str(s[6]) if len(s) > 6 else "",
-                            round(float(s[7]), 3) if len(s) > 7 else 0.0,
-                            int(s[4]),
-                            str(s[5]),
+                ).fetchall()
+
+                existing_by_key: Dict[Tuple[float, float, str], sqlite3.Row] = {}
+                existing_ids: set[int] = set()
+                duplicate_existing_ids: List[int] = []
+                for er in existing_rows:
+                    eid = int(er["id"])
+                    existing_ids.add(eid)
+                    ekey = (
+                        round(float(er["start_sec"]), 2),
+                        round(float(er["end_sec"]), 2),
+                        str(er["content"]),
+                    )
+                    if ekey not in existing_by_key:
+                        existing_by_key[ekey] = er
+                    else:
+                        duplicate_existing_ids.append(eid)
+
+                incoming_by_key: Dict[Tuple[float, float, str], Tuple[Any, ...]] = {}
+                for s in subs:
+                    st = round(float(s[0]), 2)
+                    et = round(float(s[1]), 2)
+                    content = str(s[2])
+                    ikey = (st, et, content)
+                    if ikey in incoming_by_key:
+                        continue
+                    incoming_by_key[ikey] = (
+                        up_name,
+                        pub_date,
+                        st,
+                        et,
+                        content,
+                        str(s[3]),
+                        str(s[6]) if len(s) > 6 else "",
+                        round(float(s[7]), 3) if len(s) > 7 else 0.0,
+                        int(s[4]),
+                        str(s[5]),
+                    )
+
+                to_delete_ids: List[int] = list(duplicate_existing_ids)
+                for ekey, er in existing_by_key.items():
+                    if ekey not in incoming_by_key:
+                        to_delete_ids.append(int(er["id"]))
+
+                to_update_meta: List[Tuple[Any, ...]] = []
+                to_insert_rows: List[Tuple[Any, ...]] = []
+                part_unchanged = 0
+                for ikey, inc in incoming_by_key.items():
+                    er = existing_by_key.get(ikey)
+                    if er is None:
+                        to_insert_rows.append(
+                            (
+                                inc[0],  # up_name
+                                bvid,
+                                page,
+                                inc[1],  # pub_date
+                                inc[2],  # start_sec
+                                inc[3],  # end_sec
+                                inc[4],  # content
+                                tokenize_for_fts(inc[4]),
+                                inc[5],  # scene_type
+                                inc[6],  # speaker_name
+                                inc[7],  # speaker_conf
+                                inc[8],  # is_visible
+                                inc[9],  # source
+                            )
                         )
-                        for s in subs
-                    ]
+                    else:
+                        same_meta = (
+                            str(er["up_name"]) == inc[0]
+                            and str(er["pub_date"]) == inc[1]
+                            and str(er["scene_type"]) == inc[5]
+                            and str(er["speaker_name"] or "") == inc[6]
+                            and abs(float(er["speaker_conf"] or 0.0) - float(inc[7])) <= 1e-4
+                            and int(er["is_visible"]) == inc[8]
+                            and str(er["source"]) == inc[9]
+                        )
+                        if same_meta:
+                            part_unchanged += 1
+                        else:
+                            to_update_meta.append(
+                                (
+                                    inc[0],  # up_name
+                                    inc[1],  # pub_date
+                                    inc[5],  # scene_type
+                                    inc[6],  # speaker_name
+                                    inc[7],  # speaker_conf
+                                    inc[8],  # is_visible
+                                    inc[9],  # source
+                                    int(er["id"]),
+                                )
+                            )
+
+                # 先捕获关联到该分 P 的反馈记录，仅对受删除影响或失联的反馈执行重映射
+                fb_refs = capture_part_feedback_refs(conn, bvid, page) if (to_delete_ids or to_insert_rows) else []
+                deleted_id_set = set(to_delete_ids)
+
+                if to_delete_ids:
+                    if existing_rows and len(to_delete_ids) == len(existing_rows):
+                        conn.execute(
+                            "DELETE FROM subtitles WHERE bvid = ? AND page = ?",
+                            (bvid, page),
+                        )
+                    else:
+                        conn.executemany(
+                            "DELETE FROM subtitles WHERE id = ?",
+                            [(sid,) for sid in to_delete_ids],
+                        )
+                    subtitles_deleted += len(to_delete_ids)
+                    fts_touched = True
+
+                if to_update_meta:
+                    conn.executemany(
+                        """
+                        UPDATE subtitles
+                           SET up_name = ?,
+                               pub_date = ?,
+                               scene_type = ?,
+                               speaker_name = ?,
+                               speaker_conf = ?,
+                               is_visible = ?,
+                               source = ?
+                         WHERE id = ?
+                        """,
+                        to_update_meta,
+                    )
+                    subtitles_meta_updated += len(to_update_meta)
+
+                if to_insert_rows:
                     conn.executemany(
                         """
                         INSERT OR IGNORE INTO subtitles (
@@ -317,33 +439,48 @@ def apply_delta(
                             scene_type, speaker_name, speaker_conf, is_visible, source
                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                        rows_to_insert,
+                        to_insert_rows,
                     )
-                    actual_count = int(
-                        conn.execute(
-                            "SELECT COUNT(*) FROM subtitles WHERE bvid = ? AND page = ?",
-                            (bvid, page),
-                        ).fetchone()[0]
-                    )
-                else:
-                    actual_count = 0
+                    subtitles_inserted += len(to_insert_rows)
+                    fts_touched = True
+
+                subtitles_unchanged += part_unchanged
+                actual_count = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM subtitles WHERE bvid = ? AND page = ?",
+                        (bvid, page),
+                    ).fetchone()[0]
+                )
 
                 if fb_refs:
-                    feedback_remapped += remap_part_feedback_refs(conn, bvid, page, fb_refs)
+                    affected_refs = [
+                        ref
+                        for ref in fb_refs
+                        if int(ref["old_subtitle_id"]) in deleted_id_set
+                        or int(ref["old_subtitle_id"]) not in existing_ids
+                    ]
+                    if affected_refs:
+                        feedback_remapped += remap_part_feedback_refs(conn, bvid, page, affected_refs)
 
                 v["line_count"] = actual_count
                 if "voiceprint_status" not in v or v["voiceprint_status"] is None:
                     v["voiceprint_status"] = ""
                 conn.execute(upsert_sql, [v.get(c) for c in VIDEO_COLS])
                 parts_applied += 1
-                subtitles_inserted += actual_count
 
-        # 默认不自动触发整库 2GB FTS5 全量 optimize（避免云端 2C2G 磁盘卡顿 1~3 分钟）；
-        # 仅执行非阻塞 PASSIVE checkpoint，立即对公网读请求生效且零停服
+        # 默认不自动触发整库 FTS5 全量 optimize（避免云端 2C2G 磁盘卡顿 1~3 分钟）；
+        # 但当本次确实写入/删除了 FTS5 时，执行一次低开销的渐进 merge（~250 页，几十毫秒），
+        # 持续消化删除墓碑，防止云端 FTS5 倒排段长期堆积膨胀。
         if optimize:
             with db.session() as conn:
                 conn.execute("INSERT INTO subtitles_fts(subtitles_fts) VALUES('optimize');")
                 conn.execute("ANALYZE;")
+        elif fts_touched and fts_merge_pages and int(fts_merge_pages) > 0:
+            with db.session() as conn:
+                conn.execute(
+                    "INSERT INTO subtitles_fts(subtitles_fts, rank) VALUES('merge', ?);",
+                    (-int(fts_merge_pages),),
+                )
 
         conn = db.connect()
         try:
@@ -358,6 +495,8 @@ def apply_delta(
         "parts_deleted": parts_deleted,
         "subtitles_inserted": subtitles_inserted,
         "subtitles_deleted": subtitles_deleted,
+        "subtitles_meta_updated": subtitles_meta_updated,
+        "subtitles_unchanged": subtitles_unchanged,
         "feedback_remapped": feedback_remapped,
         "live_stats": {
             "subtitles_total": st["subtitles_total"],
