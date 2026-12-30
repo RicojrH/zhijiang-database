@@ -377,9 +377,11 @@ def run_corpus_normalization(
     # 1. 利用 FTS5 倒排索引收集所有可能命中的 rowid
     candidate_ids: Set[int] = set()
     probe_stats: Dict[str, int] = {}
+    total_rules = len(bundle.replace_rules)
+    last_progress_ts = t0
 
     with db.session() as conn:
-        for rule in bundle.replace_rules:
+        for rule_idx, rule in enumerate(bundle.replace_rules, start=1):
             rule_hits: Set[int] = set()
             for probe in rule.fts_probes:
                 fts_q = build_fts_query(probe)
@@ -419,6 +421,13 @@ def run_corpus_normalization(
             if rule_hits:
                 probe_stats[f"{rule.rule_id}->{rule.target}"] = len(rule_hits)
                 candidate_ids.update(rule_hits)
+            now_ts = time.perf_counter()
+            if progress_cb and rule_idx < total_rules and (now_ts - last_progress_ts) >= 12.0:
+                emit(
+                    f"  FTS5 词表扫描中：{rule_idx}/{total_rules} 条规则，"
+                    f"已定位 {len(candidate_ids):,} 条候选（已耗时 {now_ts - t0:.1f}s）..."
+                )
+                last_progress_ts = now_ts
 
     sorted_ids = sorted(candidate_ids)
     emit(f"FTS5 快速初筛完成：共定位 {len(sorted_ids)} 条候选字幕（耗时 {time.perf_counter()-t0:.1f}s）")

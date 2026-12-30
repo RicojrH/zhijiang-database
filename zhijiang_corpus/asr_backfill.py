@@ -3839,7 +3839,6 @@ def run_asr_backfill(
     engine_factory: Optional[Callable[[], BaseAsrEngine]] = None,
 ) -> AsrBackfillSummary:
     """多线程流水线执行音频提取 + 本地 GPU ASR（Qwen3-ASR / Whisper）补录或重推理并入库."""
-    _silence_third_party_asr_loggers()
     db.init_db()
     run_id = uuid.uuid4().hex[:12]
     wall_t0 = time.perf_counter()
@@ -3922,6 +3921,7 @@ def run_asr_backfill(
             candidates=0,
         )
 
+    _silence_third_party_asr_loggers()
     eff_workers = max(1, min(int(workers), len(targets)))
     eff_prefetch = max(1, min(int(prefetch), len(targets)))
     shard_tag = (

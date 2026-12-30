@@ -445,11 +445,15 @@ def _open_ssh_client(cloud_host: str, password: Optional[str] = None):
 
 
 def _exec_remote(client, cmd: str, *, timeout: int = 300) -> Tuple[int, str, str]:
-    _, stdout, stderr = client.exec_command(cmd, timeout=timeout)
-    out = stdout.read().decode("utf-8", errors="replace")
-    err = stderr.read().decode("utf-8", errors="replace")
-    code = stdout.channel.recv_exit_status()
-    return code, out, err
+    try:
+        _, stdout, stderr = client.exec_command(cmd, timeout=timeout)
+        stdout.channel.settimeout(timeout)
+        out = stdout.read().decode("utf-8", errors="replace")
+        err = stderr.read().decode("utf-8", errors="replace")
+        code = stdout.channel.recv_exit_status()
+        return code, out, err
+    except TimeoutError as exc:
+        raise TimeoutError(f"云端 SSH 命令执行超时（>{timeout}s）") from exc
 
 
 def _fetch_public_stats(public_url: str) -> Optional[Dict[str, Any]]:
@@ -489,17 +493,30 @@ def _restart_remote_service(client, log_cb: LogCallback) -> None:
 
 
 def _pull_remote_code(client, app_dir: str, log_cb: LogCallback) -> None:
-    """在云端拉取最新代码（保护 config/announcements.json 不冲突）."""
+    """在云端拉取最新代码（保护 config/announcements.json 不冲突，网络抖动时自动重试一次）."""
     cmd = (
         f"set -e; cd {app_dir}; "
         "git checkout -- config/announcements.json 2>/dev/null || true; "
-        "git pull --ff-only origin main"
+        "GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=30 "
+        "pull --ff-only origin main"
     )
-    code, out, err = _exec_remote(client, cmd, timeout=60)
-    if code != 0:
-        raise RuntimeError(f"云端 git pull 失败: {err or out}")
-    for ln in out.strip().splitlines():
-        log_cb(f"[git] {ln}")
+    last_exc: Optional[Exception] = None
+    for attempt in (1, 2):
+        try:
+            code, out, err = _exec_remote(client, cmd, timeout=90)
+            if code != 0:
+                raise RuntimeError(f"云端 git pull 失败: {err or out}")
+            for ln in out.strip().splitlines():
+                log_cb(f"[git] {ln}")
+            return
+        except TimeoutError as exc:
+            last_exc = exc
+            if attempt == 1:
+                log_cb("[git] 云端拉取 GitHub 超时（90s），正在自动重试一次...")
+                continue
+    raise TimeoutError(
+        f"云端 git pull 连续 2 次超时（可能是云端访问 GitHub 网络抖动）：{last_exc}"
+    )
 
 
 def setup_ssh_key(cloud_host: str, password: str, log_cb: LogCallback) -> Dict[str, Any]:
@@ -747,7 +764,7 @@ def sync_database_to_cloud(
             log_cb("==> [3/6] 按选项跳过本地 GPU 补录")
 
         log_cb("==> [4/6] 执行枝江专有名词纠错与新视频场景初筛...")
-        norm_stats = run_corpus_normalization(db, dry_run=False)
+        norm_stats = run_corpus_normalization(db, dry_run=False, progress_cb=log_cb)
         log_cb(
             f"  词表纠错完成：命中候选 {norm_stats.get('candidates', 0):,} 条，"
             f"修正 {norm_stats.get('updated', 0):,} 条，去重 {norm_stats.get('dedup_deleted', 0):,} 条。"
