@@ -714,9 +714,9 @@ class VoiceprintEngine:
                 so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
                 so.log_severity_level = 3
                 cuda_opts = {
-                    "cudnn_conv_algo_search": "EXHAUSTIVE",
+                    "cudnn_conv_algo_search": "HEURISTIC",
                     "arena_extend_strategy": "kSameAsRequested",
-                    "gpu_mem_limit": str(3 * 1024 * 1024 * 1024),
+                    "gpu_mem_limit": str(int(1.5 * 1024 * 1024 * 1024)),
                 }
                 providers = [("CUDAExecutionProvider", cuda_opts), "CPUExecutionProvider"]
                 sc = ort.InferenceSession(str(c_path), sess_options=so, providers=providers)
@@ -1137,7 +1137,10 @@ class VoiceprintEngine:
             return
         frame_budget = self._frame_budget(need_wesp=need_wesp)
         eff_bs = max(1, min(self.batch_size, frame_budget // max(1, int(t_frames))))
-        macro_n = max(eff_bs * 4, 512)
+        # 按采样点预算（~6M samples）限制单波 GPU Fbank 规模，防止长句桶（T=260/360）因 macro_n=512
+        # 导致 PyTorch CUDA 显存池暴涨至 4GB+，进而与双 ONNX 会话叠加挤爆 12GB 显存触发 WDDM 共享内存换页
+        max_fbank_n = max(eff_bs, 6_000_000 // max(1, int(sample_len)))
+        macro_n = min(max(eff_bs * 2, 128), max_fbank_n)
 
         rem_fc: Any = None
         rem_fw: Any = None
@@ -1681,19 +1684,27 @@ class VoiceprintEngine:
     ) -> List[Tuple[int, str, float]]:
         """零常驻内存流式读取 WAV 并执行全片分桶批量声纹标注（彻底杜绝 2~4 小时录播 RAM OOM）."""
         with WavSliceReader(wav_path) as reader:
-            return self._identify_part_core(
-                reader.read_float32,
-                reader.total_samples,
-                reader.sr,
-                subtitles,
-                up_name=up_name,
-                pub_date=pub_date,
-                scene_type=scene_type,
-                title=title,
-                candidates=candidates,
-                extra_meta=extra_meta,
-                batch_int16_fetcher=reader.read_int16_batch if reader.supports_int16_batch else None,
-            )
+            try:
+                return self._identify_part_core(
+                    reader.read_float32,
+                    reader.total_samples,
+                    reader.sr,
+                    subtitles,
+                    up_name=up_name,
+                    pub_date=pub_date,
+                    scene_type=scene_type,
+                    title=title,
+                    candidates=candidates,
+                    extra_meta=extra_meta,
+                    batch_int16_fetcher=reader.read_int16_batch if reader.supports_int16_batch else None,
+                )
+            finally:
+                if self.device == "cuda" and self._torch is not None:
+                    try:
+                        if self._torch.cuda.memory_reserved() > 1_200_000_000:
+                            self._torch.cuda.empty_cache()
+                    except Exception:
+                        pass
 
 
 def _watch_along_sql_clause() -> str:
