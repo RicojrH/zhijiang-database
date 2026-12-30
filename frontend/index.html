@@ -180,6 +180,7 @@
           </span>
           <input
             id="qInput"
+            name="q"
             class="search-input"
             type="text"
             autocomplete="off"
@@ -234,7 +235,7 @@
             <div class="filter-sheet-more-row">
               <span class="filter-sheet-group-title">扩展人物</span>
               <label class="more-members-check" title="勾选后显示向晚">
-                <input type="checkbox" id="sheetMoreMembersToggle" class="more-members-toggle" />
+                <input type="checkbox" id="sheetMoreMembersToggle" name="sheet_more_members" class="more-members-toggle" autocomplete="off" />
                 <span>显示向晚</span>
               </label>
             </div>
@@ -261,17 +262,17 @@
                 <span class="filter-sheet-group-title">日期与场次</span>
                 <label class="filter-item filter-date">
                   <span>起始日期</span>
-                  <input id="dateFrom" type="date" />
+                  <input id="dateFrom" name="date_from" type="date" autocomplete="off" />
                 </label>
 
                 <label class="filter-item filter-date">
                   <span>截止日期</span>
-                  <input id="dateTo" type="date" />
+                  <input id="dateTo" name="date_to" type="date" autocomplete="off" />
                 </label>
 
                 <label class="filter-item filter-bvid">
                   <span>BV号</span>
-                  <input id="bvidFilter" type="text" placeholder="限定单个 BV1..." />
+                  <input id="bvidFilter" name="bvid" type="text" autocomplete="off" placeholder="限定单个 BV1..." />
                 </label>
               </div>
 
@@ -279,7 +280,7 @@
                 <span class="filter-sheet-group-title">排序与匹配</span>
                 <label class="filter-item filter-sort">
                   <span>排序</span>
-                  <select id="sortFilter">
+                  <select id="sortFilter" name="sort" autocomplete="off">
                     <option value="date_desc">发布日期倒序</option>
                     <option value="date_asc">发布日期正序</option>
                     <option value="relevance">关键词相关度</option>
@@ -288,7 +289,7 @@
 
                 <label class="filter-item filter-pagesize">
                   <span>每页</span>
-                  <select id="pageSizeFilter">
+                  <select id="pageSizeFilter" name="page_size" autocomplete="off">
                     <option value="20" selected>20 条</option>
                     <option value="50">50 条</option>
                     <option value="100">100 条</option>
@@ -296,7 +297,7 @@
                 </label>
 
                 <label class="fuzzy-check" title="自动同时匹配同音字与常见别称，例如搜 小海诺 同时命中 小海螺/小螺">
-                  <input id="fuzzyToggle" type="checkbox" checked />
+                  <input id="fuzzyToggle" name="fuzzy" type="checkbox" autocomplete="off" checked />
                   <span>同音/别称模糊扩展</span>
                 </label>
               </div>
@@ -443,7 +444,7 @@
             <span>点击直播间卡片按应援色切换筛选，输入关键词即可直达对应台词</span>
           </div>
           <label class="more-members-check more-members-check-compact" title="勾选后显示向晚（与上方筛选区同步）">
-            <input type="checkbox" id="memberGridMoreToggle" class="more-members-toggle" />
+            <input type="checkbox" id="memberGridMoreToggle" name="grid_more_members" class="more-members-toggle" autocomplete="off" />
             <span>显示更多人物</span>
           </label>
         </div>
@@ -956,9 +957,9 @@
           <button type="button" class="share-theme-pill" data-share-font="sans">黑体</button>
         </div>
         <div class="share-card-toggles">
-          <label class="share-opt-check"><input type="checkbox" id="shareOptContext" /><span>附带上下文</span></label>
-          <label class="share-opt-check"><input type="checkbox" id="shareOptHighlight" checked /><span>高亮搜索词</span></label>
-          <label class="share-opt-check" title="附带直达当前检索页的二维码，扫码即可搜同款台词"><input type="checkbox" id="shareOptQr" checked /><span>扫码查同款</span></label>
+          <label class="share-opt-check"><input type="checkbox" id="shareOptContext" name="share_opt_context" autocomplete="off" /><span>附带上下文</span></label>
+          <label class="share-opt-check"><input type="checkbox" id="shareOptHighlight" name="share_opt_highlight" autocomplete="off" checked /><span>高亮搜索词</span></label>
+          <label class="share-opt-check" title="附带直达当前检索页的二维码，扫码即可搜同款台词"><input type="checkbox" id="shareOptQr" name="share_opt_qr" autocomplete="off" checked /><span>扫码查同款</span></label>
         </div>
       </div>
       <div class="share-card-stage">
@@ -1027,7 +1028,7 @@
   <script src="./config.js?v=20261217feedback9"></script>
   <script src="./qrcode-lite.js?v=20261227share1"></script>
   <script src="./share-card.js?v=20261227share6"></script>
-  <script src="./app.js?v=20261230err1"></script>
+  <script src="./app.js?v=20261231fuzzy1"></script>
   <script src="./tour.js?v=20261228tour2"></script>
 </body>
 </html>

@@ -928,7 +928,7 @@
     }).join("");
     const moreToggle = `
       <label class="more-members-check" title="勾选后显示向晚">
-        <input type="checkbox" class="more-members-toggle" ${state.showMoreMembers ? "checked" : ""} />
+        <input type="checkbox" name="member_strip_more_members" class="more-members-toggle" autocomplete="off" ${state.showMoreMembers ? "checked" : ""} />
         <span>显示更多人物</span>
       </label>
     `;
@@ -995,7 +995,7 @@
     }).join("");
     const moreToggle = `
       <label class="more-members-check" title="勾选后显示向晚">
-        <input type="checkbox" class="more-members-toggle" ${state.showMoreMembers ? "checked" : ""} />
+        <input type="checkbox" name="speaker_strip_more_members" class="more-members-toggle" autocomplete="off" ${state.showMoreMembers ? "checked" : ""} />
         <span>显示更多人物</span>
       </label>
     `;
@@ -2102,7 +2102,7 @@
         return `
           <article class="hit-card${isChecked ? " is-selected" : ""}" data-sub-id="${Number(it.id)}" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};--i:${Math.min(idx, 6)};">
             <label class="hit-select-control" title="勾选此条用于本地导出 CSV">
-              <input type="checkbox" class="hit-select-checkbox" data-select-id="${Number(it.id)}" ${isChecked ? "checked" : ""} aria-label="选择此条字幕用于导出" />
+              <input type="checkbox" name="export_select_${Number(it.id)}" class="hit-select-checkbox" data-select-id="${Number(it.id)}" autocomplete="off" ${isChecked ? "checked" : ""} aria-label="选择此条字幕用于导出" />
               <span class="hit-select-box" aria-hidden="true">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="20 6 9 17 4 12"></polyline>
@@ -2607,6 +2607,13 @@
 
   async function init() {
     applyThemeMode(getSavedThemeMode(), false);
+    if ($("dateFrom")) $("dateFrom").value = "";
+    if ($("dateTo")) $("dateTo").value = "";
+    if ($("bvidFilter")) $("bvidFilter").value = "";
+    if ($("sortFilter")) $("sortFilter").value = "date_desc";
+    if ($("pageSizeFilter")) $("pageSizeFilter").value = "20";
+    if ($("fuzzyToggle")) $("fuzzyToggle").checked = true;
+    syncClearBtn();
     renderSceneChips();
     renderAuthorAndGithub();
 
