@@ -59,7 +59,15 @@ def test_scraper_ua_blocking_on_data_endpoints(tmp_path: Path) -> None:
     client = TestClient(create_app(db_path=db_file, enable_admin=False))
 
     # 明显脚本/爬虫 UA、极简伪造 UA 或空 UA 访问数据接口 -> 403
-    for bad_ua in ("python-requests/2.31.0", "curl/8.5.0", "Scrapy/2.11", "GPTBot/1.0", "Mozilla/5.0", ""):
+    for bad_ua in (
+        "python-requests/2.31.0",
+        "curl/8.5.0",
+        "Scrapy/2.11",
+        "GPTBot/1.0",
+        "Mozilla/5.0 (Windows NT 10.0) PowerShell/7.4.0",
+        "Mozilla/5.0",
+        "",
+    ):
         headers = {"User-Agent": bad_ua, "X-Forwarded-For": "203.0.113.55"}
         assert client.get("/api/v1/search", params={"q": "小作文"}, headers=headers).status_code == 403
         assert client.get("/api/v1/videos", headers=headers).status_code == 403
@@ -407,6 +415,11 @@ def test_daily_item_budget_deep_search_quota_and_escalating_ban(tmp_path: Path) 
     r_deep_block = client_deep.get("/api/v1/search", params={"q": "小作文", "offset": 300}, headers=h2)
     assert r_deep_block.status_code == 429
     assert "深度翻页" in r_deep_block.json()["detail"]
+
+    # 带 bvid 查单场回放时免除深分页额外限流，避免长直播翻到一半被卡
+    h2_bv = {**_BROWSER_HEADERS, "X-Forwarded-For": "198.51.100.103"}
+    assert client_deep.get("/api/v1/search", params={"bvid": "BV1DEMO000001", "offset": 200}, headers=h2_bv).status_code == 200
+    assert client_deep.get("/api/v1/search", params={"bvid": "BV1DEMO000001", "offset": 300}, headers=h2_bv).status_code == 200
 
     # 3. 阶梯封禁升级（1x -> 3x）
     now = [1000.0]

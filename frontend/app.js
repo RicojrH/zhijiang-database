@@ -145,6 +145,52 @@
     return resp;
   }
 
+  async function buildFriendlyApiError(resp, fallbackMsg = "") {
+    let detail = "";
+    let code = "";
+    let retryAfter = 0;
+    try {
+      const errBody = await resp.clone().json();
+      if (errBody && typeof errBody === "object") {
+        if (typeof errBody.detail === "string") detail = errBody.detail.trim();
+        if (typeof errBody.code === "string") code = errBody.code.trim();
+        if (Number.isFinite(Number(errBody.retry_after))) retryAfter = Math.max(0, Math.round(Number(errBody.retry_after)));
+      }
+    } catch (_) {}
+    if (!retryAfter) {
+      const ra = parseInt(resp.headers.get("Retry-After") || "", 10);
+      if (Number.isFinite(ra) && ra > 0) retryAfter = ra;
+    }
+    const isChineseDetail = Boolean(detail && /[\u4e00-\u9fff]/.test(detail));
+    let message = isChineseDetail ? detail : "";
+    if (!message) {
+      if (resp.status === 429) {
+        message = retryAfter > 0
+          ? `操作太快触发频率保护啦，请稍等 ${retryAfter} 秒后再试。`
+          : "查询或翻页太快啦，请稍等几秒后再试。";
+      } else if (resp.status === 403) {
+        if (code === "session_expired") {
+          message = "页面停留时间较长，浏览会话已过期，请刷新页面后重试。";
+        } else {
+          message = "本次请求触发了防刷保护，请刷新页面后通过正常浏览器重试。";
+        }
+      } else if (resp.status === 400) {
+        message = "当前筛选条件不太合法或超出翻页范围，请调整关键词、日期或筛选条件后重试。";
+      } else if (resp.status === 504) {
+        message = "本次检索耗时较长已超时，建议输入更具体的关键词，或缩小日期 / 成员筛选范围后重试。";
+      } else if (resp.status === 502 || resp.status === 503) {
+        message = "服务当前较忙或正在短暂更新，请稍等几秒后重试。";
+      } else {
+        message = fallbackMsg || `请求暂时未成功（状态码 ${resp.status}），请稍后重试。`;
+      }
+    }
+    const err = new Error(message);
+    err.status = resp.status;
+    err.code = code;
+    err.retryAfter = retryAfter;
+    return err;
+  }
+
   function getAuthorBilibiliUrl() {
     const uid = String(state.feedback.bilibiliUid || "").replace(/\D+/g, "");
     if (uid) return `https://space.bilibili.com/${uid}`;
@@ -1874,28 +1920,7 @@
       const t0 = performance.now();
       const resp = await fetchProtectedApi(`${API_BASE}/api/v1/search?${params.toString()}`);
       if (!resp.ok) {
-        let detail = "";
-        try {
-          const errBody = await resp.json();
-          if (errBody && typeof errBody.detail === "string") detail = errBody.detail;
-        } catch (_) {}
-        if (resp.status === 429) {
-          throw new Error(detail || "请求过于频繁，请稍候片刻再试。");
-        }
-        if (resp.status === 400 || resp.status === 403) {
-          throw new Error(detail || `请求受限（HTTP ${resp.status}）`);
-        }
-        if (resp.status === 504) {
-          throw new Error(
-            detail || "本次检索耗时较长已超时（HTTP 504）。建议输入更具体的关键词，或缩小日期 / 成员筛选范围、适当减小每页条数后重试。"
-          );
-        }
-        if (resp.status === 502 || resp.status === 503) {
-          throw new Error(
-            detail || `服务当前较忙或正在短暂重启（HTTP ${resp.status}），请稍候几秒后重试。`
-          );
-        }
-        throw new Error(detail || `HTTP ${resp.status}`);
+        throw await buildFriendlyApiError(resp, "检索暂时失败，请稍后重试。");
       }
       const data = await resp.json();
       const elapsedMs = Math.round(performance.now() - t0);
@@ -2200,7 +2225,7 @@
                 limit: "25"
               });
               const r = await fetchProtectedApi(`${API_BASE}/api/v1/videos/${encodeURIComponent(targetItem.bvid)}/subtitles?${qs.toString()}`);
-              if (!r.ok) throw new Error("context fetch failed");
+              if (!r.ok) throw await buildFriendlyApiError(r, "加载前后文失败，请稍后再试。");
               const resData = await r.json();
               return resData.items || [];
             }
@@ -2296,7 +2321,19 @@
     } catch (err) {
       state.currentItems = [];
       syncExportUI();
-      $("hitList").innerHTML = `<div class="state-box">检索提示：${esc(err.message)}</div>`;
+      const status = Number(err && err.status) || 0;
+      const code = String((err && err.code) || "");
+      let actionHtml = "";
+      if (code === "session_expired" || status === 403) {
+        actionHtml = ` <button type="button" class="empty-feedback-btn" id="errReloadBtn">刷新页面</button>`;
+      } else if (status === 429 || status === 502 || status === 503 || status === 504 || status === 0) {
+        actionHtml = ` <button type="button" class="empty-feedback-btn" id="errRetryBtn">稍后重试</button>`;
+      }
+      $("hitList").innerHTML = `<div class="state-box"><div>检索提示：${esc((err && err.message) || "网络或服务暂时异常，请稍后重试。")}${actionHtml}</div></div>`;
+      const reloadBtn = $("errReloadBtn");
+      if (reloadBtn) reloadBtn.addEventListener("click", () => window.location.reload());
+      const retryBtn = $("errRetryBtn");
+      if (retryBtn) retryBtn.addEventListener("click", () => doSearch(targetPage, { scrollToResults: false }));
     }
   }
 
@@ -2449,12 +2486,8 @@
       });
       const r = await fetchProtectedApi(`${API_BASE}/api/v1/videos/${encodeURIComponent(bvid)}/subtitles?${qs.toString()}`);
       if (!r.ok) {
-        let detail = "";
-        try {
-          const errBody = await r.json();
-          if (errBody && typeof errBody.detail === "string") detail = errBody.detail;
-        } catch (_) {}
-        box.textContent = detail || (r.status === 429 ? "请求过于频繁，请稍后再试。" : `加载上下文失败（HTTP ${r.status}）。`);
+        const apiErr = await buildFriendlyApiError(r, "加载前后上下文失败，请稍后重试。");
+        box.textContent = apiErr.message;
         return;
       }
       const data = await r.json();

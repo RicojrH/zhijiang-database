@@ -34,6 +34,7 @@ _SCRAPER_UA_RE = re.compile(
     r"(?:"
     r"scrapy|python-requests|python-urllib|python-httpx|aiohttp|pycurl|"
     r"curl/|wget/|go-http-client|java/|okhttp|apache-httpclient|httpclient|"
+    r"powershell|windowspowershell|"
     r"node-fetch|axios/|undici|got/|superagent|libwww-perl|lwp-trivial|guzzle|php/|"
     r"headlesschrome|phantomjs|selenium|playwright|puppeteer|webdriver|"
     r"gptbot|claudebot|claude-web|anthropic-ai|ccbot|bytespider|amazonbot|petalbot|"
@@ -784,7 +785,10 @@ class AntiScrapeMiddleware:
                     ):
                         resp = JSONResponse(
                             status_code=403,
-                            content={"detail": "检测到自动化抓取请求，已被拒绝。请通过正常浏览器访问。"},
+                            content={
+                                "detail": "检测到自动化抓取请求，已被拒绝。请通过正常浏览器访问本站。",
+                                "code": "scraper_blocked",
+                            },
                             headers={
                                 "X-Robots-Tag": "noindex, nofollow",
                                 "X-Content-Type-Options": "nosniff",
@@ -802,7 +806,7 @@ class AntiScrapeMiddleware:
                         resp = JSONResponse(
                             status_code=403,
                             content={
-                                "detail": "会话校验未通过或已过期，请刷新页面后重试。",
+                                "detail": "页面停留时间较长，浏览会话已过期，请刷新页面后重试。",
                                 "code": "session_expired",
                             },
                             headers={
@@ -821,6 +825,7 @@ class AntiScrapeMiddleware:
                                 status_code=429,
                                 content={
                                     "detail": "今日浏览数据量已达保护上限，请明日再试；如需学术/二创分析数据请联系站长获取。",
+                                    "code": "daily_budget",
                                     "retry_after": budget_wait,
                                 },
                                 headers={
@@ -836,14 +841,15 @@ class AntiScrapeMiddleware:
                     decision = self.limiter.check(client_ip, bucket)
                     if not decision.allowed:
                         msg = (
-                            f"请求触发频率保护，请等待 {decision.retry_after} 秒后再试。"
+                            f"操作触发频率保护，请稍等 {decision.retry_after} 秒后再试。"
                             if decision.banned
-                            else f"请求过于频繁，请等待 {decision.retry_after} 秒后再试。"
+                            else f"查询或翻页太快啦，请稍等 {decision.retry_after} 秒后再试。"
                         )
                         resp = JSONResponse(
                             status_code=429,
                             content={
                                 "detail": msg,
+                                "code": "rate_limited",
                                 "retry_after": decision.retry_after,
                             },
                             headers={
@@ -858,21 +864,24 @@ class AntiScrapeMiddleware:
                         return
 
                     # 4. 深分页额外限流（offset >= deep_offset_threshold 时单独消耗深分页配额，防脚本顺序扫库）
+                    #    注：指定 bvid 查单场回放时免除深分页额外限制，避免长直播翻到一半被限速
                     if bucket == "search" and self.config.deep_offset_threshold > 0:
                         qs_raw = (scope.get("query_string") or b"").decode("latin-1")
                         if qs_raw:
                             qs = parse_qs(qs_raw, keep_blank_values=False)
+                            has_bvid = bool((qs.get("bvid") or [""])[0].strip())
                             try:
                                 req_offset = int((qs.get("offset") or ["0"])[0])
                             except ValueError:
                                 req_offset = 0
-                            if req_offset >= self.config.deep_offset_threshold:
+                            if not has_bvid and req_offset >= self.config.deep_offset_threshold:
                                 deep_dec = self.limiter.check(client_ip, "deep_search")
                                 if not deep_dec.allowed:
                                     resp = JSONResponse(
                                         status_code=429,
                                         content={
-                                            "detail": f"深度翻页请求过于频繁，请等待 {deep_dec.retry_after} 秒后再试，或补充关键词/日期缩小范围。",
+                                            "detail": f"深度翻页有点太快啦，请稍等 {deep_dec.retry_after} 秒后再试，或补充关键词/日期缩小范围。",
+                                            "code": "deep_paging",
                                             "retry_after": deep_dec.retry_after,
                                         },
                                         headers={
