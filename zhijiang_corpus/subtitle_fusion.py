@@ -67,6 +67,29 @@ _KANA_RE = re.compile(r"[\u3040-\u30ff]")
 _HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
 _LATIN_RE = re.compile(r"[A-Za-z]")
 _NORM_RE = re.compile(r"[^\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af0-9a-zA-Z]+")
+_SPACED_LOWER_LETTERS_RE = re.compile(r"(?:^|[^A-Za-z])[a-z](?:\s+[a-z]){2,}(?:$|[^A-Za-z])")
+_CJK_GLUED_BROKEN_LATIN_RE = re.compile(r"[\u4e00-\u9fff][a-z]{1,4}\s+[a-z]{1,4}(?:\s+[a-z]{1,6})+")
+
+
+def is_official_broken_latin_gibberish(text: str) -> bool:
+    """判定不带 ♪ 的官方 ai-zh 补漏行是否为明显的散落小写字母/中英拼接 BGM 乱码（如 `do太太o g a m`）.
+
+    仅匹配小写散落单字母序列（>=3 个）或汉字直连多段小写碎词，且不含任何枝江领域热词，
+    避免误伤正常英文大写缩写（PPT/KTV/BGM/A B C）或游戏按键口语（按e键/我a他）。
+    """
+    if not text or _count_domain_hotwords(text) > 0:
+        return False
+    return bool(_SPACED_LOWER_LETTERS_RE.search(text) or _CJK_GLUED_BROKEN_LATIN_RE.search(text))
+
+
+def _is_unmarked_official_bgm_anchor(text: str) -> bool:
+    """判定不带 ♪ 的官方 ai-zh 补漏行是否可作为“无 ♪ 外语舞蹈 BGM 空耳簇”的强锚点."""
+    if not text or _count_domain_hotwords(text) > 0:
+        return False
+    if is_official_broken_latin_gibberish(text):
+        return True
+    cjk, lat = _cjk_lat_counts(text)
+    return lat >= 8 and lat >= cjk * 2 and cjk <= 6
 
 # 枝江核心专有名词（按长度降序匹配，用于融合阶段衡量 Qwen3 与官方字幕的热词准确度，
 # 防止 B 站官方无热词 AI 字幕覆盖掉 Qwen3 已经识别正确的专有名词）
@@ -722,6 +745,98 @@ def fuse_qwen3_and_official_subtitles(
                 return True
         return False
 
+    # 2.5 构建两类“无 ♪ 官方 BGM 空耳拦截带”：
+    #     (a) Qwen3 外语演唱/BGM 时间带（日/韩假名谚文行，或连续纯英文歌行）：拦截同窗口内不带 ♪ 的 ai-zh 空耳补漏；
+    #     (b) 早期无 ♪ 官方字幕中的连续外语/破损拉丁乱码簇（如 2022 年 3D 舞蹈日语 BGM 被 ai-zh 整段空耳成中英乱码）：
+    #         同一簇内夹在拉丁空耳锚点之间的纯汉字乱码行（如“你也s路痴太迟”“麦当劳的甜蜜安排...”）一并拦截。
+    def _is_q_english_singing_line(text: str) -> bool:
+        cjk_q, lat_q = _cjk_lat_counts(text)
+        return lat_q >= 10 and cjk_q == 0 and _count_domain_hotwords(text) == 0
+
+    def _q_non_foreign_cjk_between(t0: float, t1: float) -> int:
+        if t1 <= t0:
+            return 0
+        mid_qs = _query_q_window(t0, t1)
+        total_cjk = 0
+        for mq in mid_qs:
+            ms, me = float(mq["start_sec"]), float(mq["end_sec"])
+            if ms < t0 or me > t1:
+                continue
+            mtxt = str(mq.get("content") or "")
+            if _is_foreign_singing_line(mtxt) or _is_q_english_singing_line(mtxt):
+                continue
+            total_cjk += _cjk_lat_counts(mtxt)[0]
+        return total_cjk
+
+    foreign_q_spans: List[Tuple[float, float, bool]] = []
+    for q in kept_q:
+        qtxt = str(q.get("content") or "")
+        if _is_foreign_singing_line(qtxt):
+            foreign_q_spans.append((float(q["start_sec"]), float(q["end_sec"]), True))
+        elif _is_q_english_singing_line(qtxt):
+            foreign_q_spans.append((float(q["start_sec"]), float(q["end_sec"]), False))
+
+    foreign_q_regions: List[Tuple[float, float]] = []
+    if foreign_q_spans:
+        fq_clusters: List[List[Tuple[float, float, bool]]] = []
+        for sp in foreign_q_spans:
+            if fq_clusters:
+                prev_end = fq_clusters[-1][-1][1]
+                if (sp[0] - prev_end) <= 25.0 and _q_non_foreign_cjk_between(prev_end, sp[0]) < 15:
+                    fq_clusters[-1].append(sp)
+                    continue
+            fq_clusters.append([sp])
+        for fcl in fq_clusters:
+            has_cjk_foreign = any(is_jk for _, _, is_jk in fcl)
+            if has_cjk_foreign or len(fcl) >= 2:
+                foreign_q_regions.append((fcl[0][0] - 2.5, fcl[-1][1] + 2.5))
+
+    unmarked_bgm_regions: List[Tuple[float, float]] = []
+    o_bgm_anchors: List[Tuple[float, float, int]] = []
+    for o in o_list:
+        oc = str(o.get("content") or "")
+        if "♪" in oc or not _is_unmarked_official_bgm_anchor(oc):
+            continue
+        os_, oe = float(o["start_sec"]), float(o["end_sec"])
+        ov_q = _query_q_window(os_ - 0.5, oe + 0.5)
+        has_zh_q = any(
+            not _is_foreign_singing_line(str(q.get("content") or ""))
+            and _cjk_lat_counts(str(q.get("content") or ""))[0] >= 2
+            and _interval_overlap(os_, oe, float(q["start_sec"]), float(q["end_sec"])) >= 0.30
+            for q in ov_q
+        )
+        if has_zh_q:
+            continue
+        _, lat_o = _cjk_lat_counts(oc)
+        o_bgm_anchors.append((os_, oe, lat_o))
+
+    if o_bgm_anchors:
+        bgm_clusters: List[List[Tuple[float, float, int]]] = []
+        for anc in o_bgm_anchors:
+            if bgm_clusters:
+                prev_end = bgm_clusters[-1][-1][1]
+                if (anc[0] - prev_end) <= 35.0 and _q_non_foreign_cjk_between(prev_end, anc[0]) < 15:
+                    bgm_clusters[-1].append(anc)
+                    continue
+            bgm_clusters.append([anc])
+        for bcl in bgm_clusters:
+            total_lat = sum(x[2] for x in bcl)
+            span_ok = (len(bcl) >= 3) or (
+                len(bcl) >= 2 and total_lat >= 35 and (bcl[-1][0] - bcl[0][1]) <= 25.0
+            )
+            if span_ok:
+                unmarked_bgm_regions.append((bcl[0][0] - 1.5, bcl[-1][1] + 1.5))
+
+    def _in_suppressed_bgm_region(s: float, e: float) -> bool:
+        mid = 0.5 * (s + e)
+        for rs, re_ in foreign_q_regions:
+            if rs <= mid <= re_:
+                return True
+        for rs, re_ in unmarked_bgm_regions:
+            if rs <= mid <= re_:
+                return True
+        return False
+
     # 3. 补齐层：
     #    - 在官方中文演唱覆盖区内：采用官方有效演唱/歌词行（但不覆盖已被热词/插话/人工精校护栏保留的 Qwen3 行）；
     #    - 非音乐行（含歌间插话与普通口语区）：统一做时间重叠 + 文本/同音去重 + 粗口幻觉拦截，严防官方错词重复污染 Qwen3 主轨。
@@ -774,6 +889,12 @@ def fuse_qwen3_and_official_subtitles(
             continue
         if is_official_profanity_hallucination(o_cleaned):
             stats.official_profanity_dropped += 1
+            continue
+        if _count_domain_hotwords(o_cleaned) == 0 and (
+            is_official_broken_latin_gibberish(content) or _in_suppressed_bgm_region(os_, oe)
+        ):
+            stats.official_music_dropped += 1
+            stats.official_foreign_music_dropped += 1
             continue
 
         raw_o_norm = _norm_text(content)

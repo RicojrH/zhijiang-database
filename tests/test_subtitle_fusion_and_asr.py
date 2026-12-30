@@ -2252,3 +2252,51 @@ def test_asr_accuracy_upgrades_high_bitrate_3d_multilingual_and_energy_gap_rescu
     assert all(s >= 21 * sr for s, _ in rescued)
     total_rescued_sec = sum((e - s) / sr for s, e in rescued)
     assert total_rescued_sec >= 24.0
+
+
+def test_fusion_drops_unmarked_official_bgm_gibberish_and_foreign_q_gap_fill():
+    from zhijiang_corpus.subtitle_fusion import (
+        fuse_qwen3_and_official_subtitles,
+        is_official_broken_latin_gibberish,
+    )
+
+    assert is_official_broken_latin_gibberish("do太太o g a m") is True
+    assert is_official_broken_latin_gibberish("同时光棒棒fa mo sin this last time friday") is True
+    assert is_official_broken_latin_gibberish("我按e键放个技能") is False
+    assert is_official_broken_latin_gibberish("今天准备了PPT和KTV") is False
+
+    # 场景 1：2022 老 3D 场无 ♪ 官方字幕在舞蹈日语 BGM 段产生连续中英空耳簇，必须整簇拦截，同时保留正常中文口语补漏
+    qwen = [
+        {"start_sec": 100.0, "end_sec": 103.0, "content": "下面给大家跳一段舞！"},
+        {"start_sec": 210.0, "end_sec": 213.0, "content": "跳完啦好累啊！"},
+    ]
+    official = [
+        {"start_sec": 105.0, "end_sec": 107.0, "content": "准备好了吗各位"},
+        # 无 ♪ 的外语 BGM 空耳簇（150s~195s）
+        {"start_sec": 150.0, "end_sec": 153.0, "content": "that you go back"},
+        {"start_sec": 154.0, "end_sec": 156.0, "content": "you are king"},
+        {"start_sec": 165.0, "end_sec": 167.0, "content": "你也s路痴太迟"},
+        {"start_sec": 167.0, "end_sec": 169.0, "content": "太不断理他们"},
+        {"start_sec": 170.0, "end_sec": 172.0, "content": "do太太o g a m"},
+        {"start_sec": 182.0, "end_sec": 185.0, "content": "come on love to be up and rning morning"},
+    ]
+    merged, stats = fuse_qwen3_and_official_subtitles(qwen, official, up_name="贝拉", pub_date="2022-10-04")
+    texts = [x["content"] for x in merged]
+    assert "准备好了吗各位" in texts
+    assert not any("路痴太迟" in t or "o g a m" in t or "go back" in t or "不断理他们" in t for t in texts)
+    assert stats.official_music_dropped >= 6
+
+    # 场景 2：Qwen3 已识别出日语假名的时间带内，不带 ♪ 的官方空耳补漏同样被拦截
+    qwen_jp = [
+        {"start_sec": 300.0, "end_sec": 304.0, "content": "君のことが好きだから"},
+        {"start_sec": 310.0, "end_sec": 314.0, "content": "このまま夢を見ていたい"},
+    ]
+    official_jp = [
+        {"start_sec": 305.0, "end_sec": 309.0, "content": "麦当劳的甜蜜安排到底是从死给我看完了"},
+        {"start_sec": 330.0, "end_sec": 332.0, "content": "谢谢大家的掌声"},
+    ]
+    merged2, stats2 = fuse_qwen3_and_official_subtitles(qwen_jp, official_jp, up_name="贝拉", pub_date="2022-10-04")
+    texts2 = [x["content"] for x in merged2]
+    assert not any("麦当劳" in t for t in texts2)
+    assert "谢谢大家的掌声" in texts2
+    assert stats2.official_foreign_music_dropped >= 1

@@ -259,3 +259,30 @@ def test_v21_recent_audit_additions_and_protections():
         )
         == "你不是歌势吗？想成为歌势唱苦情歌和小情歌。"
     )
+    # 姐仨 vs 解散 扩展口语护栏（覆盖嘉然单播及全员真实语境，零误伤真正解散/日语/散华）
+    assert (
+        apply_domain_corrections(
+            "即使解散没有第一时间跟上热度，现在是解散一起翻跳，还有解散的战双音乐会一日游，解散，好棒！",
+            up_name="嘉然",
+            pub_date="2026-12-30",
+        )
+        == "即使姐仨没有第一时间跟上热度，现在是姐仨一起翻跳，还有姐仨的战双音乐会一日游，姐仨，好棒！"
+    )
+    assert (
+        apply_domain_corrections(
+            "为什么要解散工会？克拉西克没有彻底解散，正式解散之前请谅解散华的所为，それじゃ今日は解散だ。",
+            up_name="贝拉",
+            pub_date="2026-12-30",
+        )
+        == "为什么要解散工会？克拉西克没有彻底解散，正式解散之前请谅解散华的所为，それじゃ今日は解散だ。"
+    )
+    from zhijiang_corpus.normalizer import build_fuzzy_fts_query
+
+    _, exp_jiesan = build_fuzzy_fts_query("姐三", fuzzy=True)
+    assert "姐仨" in exp_jiesan["姐三"] and "姐三个" in exp_jiesan["姐三"]
+    _, exp_3d = build_fuzzy_fts_query("3D", fuzzy=True)
+    assert "三D" in exp_3d["3D"]
+    _, exp_5th = build_fuzzy_fts_query("5周年", fuzzy=True)
+    assert "五周年" in exp_5th["5周年"]
+    _, exp_ashou = build_fuzzy_fts_query("阿手", fuzzy=True)
+    assert "A-SOUL" in exp_ashou["阿手"]
