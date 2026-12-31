@@ -432,13 +432,53 @@ body {
   border-radius: 9px;
   text-decoration: none;
   color: var(--ink);
-  transition: background 0.14s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+  border: 1px solid transparent;
 }
 
 .reports-dd-item:hover,
 .reports-dd-item:focus-visible {
   background: var(--surface-subtle);
   outline: none;
+}
+
+.reports-dd-item.is-featured {
+  padding: 12px 13px;
+  margin-bottom: 6px;
+  background: linear-gradient(135deg, var(--c-jiaran-bg) 0%, color-mix(in srgb, var(--c-sinuo-bg) 65%, var(--surface)) 100%);
+  border: 1px solid color-mix(in srgb, var(--c-jiaran) 46%, var(--border));
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--c-jiaran) 14%, transparent);
+}
+
+.reports-dd-item.is-featured:hover,
+.reports-dd-item.is-featured:focus-visible {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c-jiaran) 18%, var(--surface)) 0%, color-mix(in srgb, var(--c-sinuo) 14%, var(--surface)) 100%);
+  border-color: var(--c-jiaran);
+}
+
+.reports-dd-item.is-featured .reports-dd-title {
+  font-size: 14.5px;
+  color: var(--c-jiaran-ink);
+}
+
+.reports-dd-item.is-featured .reports-dd-desc {
+  color: var(--ink-secondary);
+}
+
+.reports-dd-item.is-secondary {
+  padding: 8px 12px;
+  opacity: 0.88;
+}
+
+.reports-dd-item.is-secondary:hover,
+.reports-dd-item.is-secondary:focus-visible {
+  opacity: 1;
+}
+
+.reports-dd-item.is-secondary .reports-dd-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-secondary);
 }
 
 .reports-dd-head {
