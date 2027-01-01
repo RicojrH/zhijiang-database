@@ -375,6 +375,9 @@ def build_public_router(
             default=None, description="场景过滤，支持逗号分隔，如 solo,duo,group"
         ),
         bvid: Optional[str] = Query(default=None, description="限定单个 BV 号"),
+        page: Optional[int] = Query(default=None, ge=1, description="限定单场内具体分 P（需配合 bvid 使用）"),
+        start_sec: Optional[float] = Query(default=None, ge=0.0, description="限定单场内起始秒数（需配合 bvid 使用）"),
+        end_sec: Optional[float] = Query(default=None, ge=0.0, description="限定单场内截止秒数（需配合 bvid 使用）"),
         context_lines: int = Query(default=0, ge=0, le=10, description="附带前后上下文字幕条数"),
         fuzzy: bool = Query(
             default=True,
@@ -419,6 +422,18 @@ def build_public_router(
                         ),
                     )
 
+        has_bvid_param = bool(bvid and bvid.strip())
+        if (page is not None or start_sec is not None or end_sec is not None) and not has_bvid_param:
+            raise HTTPException(
+                status_code=400,
+                detail="page / start_sec / end_sec 参数仅支持在指定 bvid 查本场时使用。",
+            )
+        if start_sec is not None and end_sec is not None and end_sec < start_sec:
+            raise HTTPException(
+                status_code=400,
+                detail="end_sec 不能小于 start_sec。",
+            )
+
         up_list = [x.strip() for x in up_name.split(",") if x.strip()] if up_name else None
         speaker_list = [x.strip() for x in speaker.split(",") if x.strip()] if speaker else None
         scene_list = (
@@ -432,6 +447,9 @@ def build_public_router(
             date_to=date_to,
             scene_types=scene_list,
             bvid=bvid,
+            page=page,
+            start_sec=start_sec,
+            end_sec=end_sec,
             include_hidden=False,  # 公网接口始终只返回 is_visible=1
             fuzzy=fuzzy,
             speaker_filter=speaker_filter,
@@ -504,6 +522,20 @@ def build_public_router(
             limit=effective_limit,
             offset=offset,
         )
+
+    @router.get("/videos/{bvid}/outline", summary="获取单场直播分 P 结构、时间段导航与分时段话题关键词")
+    def video_outline(
+        bvid: str,
+        bucket_sec: int = Query(default=600, ge=180, le=1800, description="时间段切片宽度（秒），默认 600 秒（10 分钟）"),
+    ) -> Dict[str, Any]:
+        result = search_svc.get_session_outline(
+            bvid=bvid,
+            bucket_sec=bucket_sec,
+            include_hidden=False,
+        )
+        if result is None:
+            raise HTTPException(status_code=404, detail="未找到该场次的可见字幕大纲。")
+        return result
 
     @router.get("/videos/{bvid}/subtitles", summary="按时间窗口读取某场直播的连续上下文字幕")
     def video_subtitles(

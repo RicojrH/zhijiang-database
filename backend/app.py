@@ -178,10 +178,12 @@ def create_app(
 
         for asset_name in (
             "styles.css",
+            "session-overview.css",
             "tour.css",
             "app.js",
             "qrcode-lite.js",
             "share-card.js",
+            "session-overview.js",
             "tour.js",
             "config.js",
             "favicon.svg",

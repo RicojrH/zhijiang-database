@@ -69,6 +69,15 @@
     announcementsExpanded: false,
     prevSearchState: null,
     activeSessionMeta: null,
+    sessionViewMode: "compact",
+    sessionOutline: null,
+    sessionOutlineBvid: "",
+    sessionOutlineLoading: false,
+    sessionOutlineError: "",
+    sessionActivePart: null,
+    sessionJumpSec: null,
+    lastSearchQuery: "",
+    lastFuzzyExpanded: null,
     members: [],
     stats: null,
     site: {
@@ -397,6 +406,10 @@
     renderSpeakerChips();
     renderLandingStatsAndCards();
     syncVisibleHitCardThemes();
+    if (isSessionCompactActive() && state.currentItems.length) {
+      renderHitsContainer();
+      syncExportUI();
+    }
   }
 
   function cycleThemeMode() {
@@ -565,6 +578,9 @@
     if (!state.exportMode) {
       showExportStatus("");
     }
+    if (isSessionCompactActive() && state.currentItems.length) {
+      renderHitsContainer();
+    }
     syncExportUI();
   }
 
@@ -642,6 +658,13 @@
       if (cb && cb.checked !== checked) cb.checked = checked;
       const txt = card.querySelector(".hit-select-text");
       if (txt) txt.textContent = checked ? "已选" : "选择";
+    });
+    document.querySelectorAll(".tr-row[data-sub-id]").forEach((row) => {
+      const id = Number(row.dataset.subId);
+      const checked = state.exportSelected.has(id);
+      row.classList.toggle("is-selected", checked);
+      const cb = row.querySelector(".tr-select-cb");
+      if (cb && cb.checked !== checked) cb.checked = checked;
     });
   }
 
@@ -1905,7 +1928,22 @@
 
     if (df) params.set("date_from", df);
     if (dt) params.set("date_to", dt);
-    if (bv) params.set("bvid", bv);
+    if (bv) {
+      params.set("bvid", bv);
+      if (bv.toUpperCase() !== state.sessionOutlineBvid.toUpperCase()) {
+        state.sessionActivePart = null;
+        state.sessionJumpSec = null;
+      }
+      if (state.sessionActivePart) {
+        params.set("page", String(state.sessionActivePart));
+      }
+      if (state.sessionJumpSec != null) {
+        params.set("start_sec", String(state.sessionJumpSec));
+      }
+      ensureSessionOutline(bv);
+    } else {
+      clearSessionOutlineState();
+    }
     params.set("sort", sort);
     params.set("fuzzy", fuzzy ? "true" : "false");
     params.set("limit", String(state.pageLimit));
@@ -2003,8 +2041,79 @@
       }
 
       state.currentItems = data.items;
+      state.lastSearchQuery = q;
+      state.lastFuzzyExpanded = data.fuzzy_expanded || null;
+      renderHitsContainer();
 
-      $("hitList").innerHTML = data.items.map((it, idx) => {
+      syncExportUI();
+      renderPager("pagerTop", "top");
+      renderPager("pagerBottom", "bottom");
+
+      if (scrollToResults) {
+        const sec = $("resultsSection");
+        const offsetY = isDesktopSidebarViewport() ? 92 : 76;
+        const topY = sec.getBoundingClientRect().top + window.scrollY - offsetY;
+        window.scrollTo({ top: Math.max(0, topY), behavior: "smooth" });
+      } else if (isDesktopSidebarViewport() && targetPage === 1 && window.scrollY > 140) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } catch (err) {
+      state.currentItems = [];
+      syncExportUI();
+      const status = Number(err && err.status) || 0;
+      const code = String((err && err.code) || "");
+      let actionHtml = "";
+      if (code === "session_expired" || status === 403) {
+        actionHtml = ` <button type="button" class="empty-feedback-btn" id="errReloadBtn">刷新页面</button>`;
+      } else if (status === 429 || status === 502 || status === 503 || status === 504 || status === 0) {
+        actionHtml = ` <button type="button" class="empty-feedback-btn" id="errRetryBtn">稍后重试</button>`;
+      }
+      $("hitList").innerHTML = `<div class="state-box"><div>检索提示：${esc((err && err.message) || "网络或服务暂时异常，请稍后重试。")}${actionHtml}</div></div>`;
+      const reloadBtn = $("errReloadBtn");
+      if (reloadBtn) reloadBtn.addEventListener("click", () => window.location.reload());
+      const retryBtn = $("errRetryBtn");
+      if (retryBtn) retryBtn.addEventListener("click", () => doSearch(targetPage, { scrollToResults: false }));
+    }
+  }
+
+  function isSessionCompactActive() {
+    const bv = $("bvidFilter") ? $("bvidFilter").value.trim() : "";
+    return Boolean(bv && state.sessionViewMode === "compact" && window.ZhijiangSessionOverview);
+  }
+
+  function renderHitsContainer() {
+    const items = state.currentItems || [];
+    if (!items.length) return;
+    const bv = $("bvidFilter") ? $("bvidFilter").value.trim() : "";
+    const q = state.lastSearchQuery || "";
+    const fuzzyExpanded = state.lastFuzzyExpanded || null;
+
+    if (bv && state.sessionViewMode === "compact" && window.ZhijiangSessionOverview) {
+      const outlineParts = (state.sessionOutline && Array.isArray(state.sessionOutline.parts))
+        ? state.sessionOutline.parts
+        : [];
+      window.ZhijiangSessionOverview.renderCompactTranscript($("hitList"), items, {
+        q,
+        fuzzyExpanded,
+        exportMode: state.exportMode && !isMobileViewport(),
+        exportSelected: state.exportSelected,
+        multiPart: outlineParts.length > 1,
+        activePart: state.sessionActivePart,
+        getTheme,
+        highlightText,
+        buildJumpLinks,
+        copyTextSafe,
+        onToggleExportItem: (subId) => toggleExportItem(subId)
+      });
+      return;
+    }
+
+    renderCardHitsList(items, q, fuzzyExpanded, bv);
+  }
+
+  function renderCardHitsList(items, q, fuzzyExpanded, bv) {
+      const data = { items, fuzzy_expanded: fuzzyExpanded };
+      $("hitList").innerHTML = items.map((it, idx) => {
         const t = getTheme(it.up_name);
         const sceneName = SCENE_LABELS[it.scene_type] || it.scene_type;
         let speakerBadge = "";
@@ -2305,35 +2414,107 @@
           toggleExportItem(Number(card.dataset.subId));
         });
       });
+  }
 
-      syncExportUI();
-      renderPager("pagerTop", "top");
-      renderPager("pagerBottom", "bottom");
+  function clearSessionOutlineState() {
+    state.sessionOutline = null;
+    state.sessionOutlineBvid = "";
+    state.sessionOutlineLoading = false;
+    state.sessionOutlineError = "";
+    state.sessionActivePart = null;
+    state.sessionJumpSec = null;
+    const panel = $("sessionOutlinePanel");
+    if (panel) {
+      panel.classList.add("hidden");
+      panel.innerHTML = "";
+    }
+  }
 
-      if (scrollToResults) {
-        const sec = $("resultsSection");
-        const offsetY = isDesktopSidebarViewport() ? 92 : 76;
-        const topY = sec.getBoundingClientRect().top + window.scrollY - offsetY;
-        window.scrollTo({ top: Math.max(0, topY), behavior: "smooth" });
-      } else if (isDesktopSidebarViewport() && targetPage === 1 && window.scrollY > 140) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+  function syncSessionOutlinePanel() {
+    const panel = $("sessionOutlinePanel");
+    const bv = $("bvidFilter") ? $("bvidFilter").value.trim() : "";
+    if (!panel || !bv || !window.ZhijiangSessionOverview) {
+      if (panel) panel.classList.add("hidden");
+      return;
+    }
+    window.ZhijiangSessionOverview.renderOutlinePanel(panel, {
+      outline: state.sessionOutline,
+      loading: state.sessionOutlineLoading,
+      errorMsg: state.sessionOutlineError,
+      viewMode: state.sessionViewMode,
+      activePart: state.sessionActivePart,
+      activeJumpSec: state.sessionJumpSec,
+      onViewModeChange: (mode) => {
+        const nextMode = mode === "cards" ? "cards" : "compact";
+        if (state.sessionViewMode === nextMode) return;
+        state.sessionViewMode = nextMode;
+        syncSessionOutlinePanel();
+        if (state.currentItems.length) {
+          renderHitsContainer();
+          syncExportUI();
+        }
+      },
+      onSelectPart: (partNum) => {
+        state.sessionActivePart = partNum || null;
+        state.sessionJumpSec = null;
+        syncSessionOutlinePanel();
+        runSearch(1, false);
+      },
+      onJumpTime: (sec, partNum) => {
+        state.sessionJumpSec = sec;
+        if (sec != null && partNum) {
+          state.sessionActivePart = partNum;
+        }
+        syncSessionOutlinePanel();
+        runSearch(1, false);
       }
-    } catch (err) {
-      state.currentItems = [];
-      syncExportUI();
-      const status = Number(err && err.status) || 0;
-      const code = String((err && err.code) || "");
-      let actionHtml = "";
-      if (code === "session_expired" || status === 403) {
-        actionHtml = ` <button type="button" class="empty-feedback-btn" id="errReloadBtn">刷新页面</button>`;
-      } else if (status === 429 || status === 502 || status === 503 || status === 504 || status === 0) {
-        actionHtml = ` <button type="button" class="empty-feedback-btn" id="errRetryBtn">稍后重试</button>`;
+    });
+  }
+
+  async function ensureSessionOutline(bvid) {
+    const cleanBv = String(bvid || "").trim();
+    if (!cleanBv || !window.ZhijiangSessionOverview) {
+      clearSessionOutlineState();
+      return;
+    }
+    if (
+      state.sessionOutlineBvid.toUpperCase() === cleanBv.toUpperCase() &&
+      (state.sessionOutline || state.sessionOutlineLoading)
+    ) {
+      syncSessionOutlinePanel();
+      return;
+    }
+    state.sessionOutlineBvid = cleanBv;
+    state.sessionOutline = null;
+    state.sessionOutlineError = "";
+    state.sessionOutlineLoading = true;
+    syncSessionOutlinePanel();
+    try {
+      const resp = await fetchProtectedApi(
+        `${API_BASE}/api/v1/videos/${encodeURIComponent(cleanBv)}/outline`
+      );
+      if (state.sessionOutlineBvid.toUpperCase() !== cleanBv.toUpperCase()) return;
+      if (!resp.ok) {
+        state.sessionOutlineLoading = false;
+        state.sessionOutlineError = "暂无法加载本场话题大纲（仍可正常浏览字幕）";
+        syncSessionOutlinePanel();
+        return;
       }
-      $("hitList").innerHTML = `<div class="state-box"><div>检索提示：${esc((err && err.message) || "网络或服务暂时异常，请稍后重试。")}${actionHtml}</div></div>`;
-      const reloadBtn = $("errReloadBtn");
-      if (reloadBtn) reloadBtn.addEventListener("click", () => window.location.reload());
-      const retryBtn = $("errRetryBtn");
-      if (retryBtn) retryBtn.addEventListener("click", () => doSearch(targetPage, { scrollToResults: false }));
+      const data = await resp.json();
+      if (state.sessionOutlineBvid.toUpperCase() !== cleanBv.toUpperCase()) return;
+      state.sessionOutline = data;
+      state.sessionOutlineLoading = false;
+      state.sessionOutlineError = "";
+      syncSessionOutlinePanel();
+      if (isSessionCompactActive() && state.currentItems.length) {
+        renderHitsContainer();
+        syncExportUI();
+      }
+    } catch (_) {
+      if (state.sessionOutlineBvid.toUpperCase() !== cleanBv.toUpperCase()) return;
+      state.sessionOutlineLoading = false;
+      state.sessionOutlineError = "时间轴大纲加载失败（仍可正常浏览字幕）";
+      syncSessionOutlinePanel();
     }
   }
 
@@ -2393,6 +2574,7 @@
         dateTo: $("dateTo").value,
         bvid: $("bvidFilter").value,
         sort: $("sortFilter").value,
+        pageSize: $("pageSizeFilter") ? $("pageSizeFilter").value : "20",
         fuzzy: $("fuzzyToggle").checked,
         selectedUps: Array.from(state.selectedUps),
         selectedSpeakers: Array.from(state.selectedSpeakers),
@@ -2401,10 +2583,14 @@
       };
     }
     state.activeSessionMeta = { bvid: cleanBv, ...(meta || {}) };
+    state.sessionViewMode = "compact";
+    state.sessionActivePart = null;
+    state.sessionJumpSec = null;
     $("qInput").value = "";
     $("dateFrom").value = "";
     $("dateTo").value = "";
     $("bvidFilter").value = cleanBv;
+    if ($("pageSizeFilter")) $("pageSizeFilter").value = "100";
     state.selectedUps.clear();
     state.selectedSpeakers.clear();
     state.selectedScenes.clear();
@@ -2433,6 +2619,10 @@
     $("dateTo").value = prev.dateTo || "";
     $("bvidFilter").value = prev.bvid || "";
     $("sortFilter").value = prev.sort || "date_desc";
+    if ($("pageSizeFilter") && prev.pageSize) {
+      $("pageSizeFilter").value = prev.pageSize;
+    }
+    if (!prev.bvid) clearSessionOutlineState();
     $("fuzzyToggle").checked = prev.fuzzy !== false;
     state.selectedUps = new Set(prev.selectedUps || []);
     state.selectedSpeakers = new Set(prev.selectedSpeakers || []);
@@ -2459,7 +2649,9 @@
   function exitSessionView() {
     state.prevSearchState = null;
     state.activeSessionMeta = null;
+    clearSessionOutlineState();
     $("bvidFilter").value = "";
+    if ($("pageSizeFilter")) $("pageSizeFilter").value = "20";
     updateMobileFilterBadge();
     if (hasActiveQueryCondition()) {
       runSearch(1, false);
@@ -2582,9 +2774,11 @@
     $("dateTo").value = "";
     $("bvidFilter").value = "";
     $("sortFilter").value = "date_desc";
+    if ($("pageSizeFilter")) $("pageSizeFilter").value = "20";
     $("fuzzyToggle").checked = true;
     state.prevSearchState = null;
     state.activeSessionMeta = null;
+    clearSessionOutlineState();
     state.sidebarCollapsed = false;
     state.exportMode = false;
     state.exportSelected.clear();
@@ -3070,6 +3264,8 @@
       if (initQ && $("qInput")) $("qInput").value = initQ;
       if (initBvid && $("bvidFilter")) {
         $("bvidFilter").value = initBvid;
+        state.sessionViewMode = initQ ? "cards" : "compact";
+        if (!initQ && $("pageSizeFilter")) $("pageSizeFilter").value = "100";
         updateMobileFilterBadge();
         runSearch(1, false);
       } else if (initQ) {

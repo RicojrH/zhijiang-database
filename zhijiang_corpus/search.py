@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass, field
 import json
-from typing import Any, Dict, List, Optional, Sequence
+import threading
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .db import CorpusDB
 from .normalizer import build_fuzzy_fts_query
+from .session_outline import build_part_segments
 
 # 第三方归档中无法区分具体所属直播间来源的场次标识：
 # 无论用户在「直播间」筛选器中选中哪位成员，这些记录都会一并纳入检索结果
@@ -23,6 +26,9 @@ class SearchQuery:
     date_to: Optional[str] = None
     scene_types: Optional[Sequence[str]] = None
     bvid: Optional[str] = None
+    page: Optional[int] = None
+    start_sec: Optional[float] = None
+    end_sec: Optional[float] = None
     include_hidden: bool = False
     fuzzy: bool = True
     speaker_filter: bool = False
@@ -129,6 +135,9 @@ class SearchService:
 
     def __init__(self, db: CorpusDB):
         self.db = db
+        self._outline_cache_lock = threading.Lock()
+        self._outline_cache: OrderedDict[Tuple[Any, ...], Dict[str, Any]] = OrderedDict()
+        self._outline_cache_max = 128
 
     def has_any_hit(self, q: str, *, fuzzy: bool = True, conn: Optional[Any] = None) -> bool:
         """极速探活：判断关键词在可见字幕中是否存在至少 1 条命中（FTS5 LIMIT 1，零全表 COUNT）."""
@@ -235,9 +244,16 @@ class SearchService:
                     }
             where_clauses.append("s.bvid = ?")
             params.append(eff_bv)
-            if eff_page is not None:
+            target_page = eff_page if eff_page is not None else req.page
+            if target_page is not None:
                 where_clauses.append("s.page = ?")
-                params.append(int(eff_page))
+                params.append(int(target_page))
+            if req.start_sec is not None:
+                where_clauses.append("s.start_sec >= ?")
+                params.append(float(req.start_sec))
+            if req.end_sec is not None:
+                where_clauses.append("s.start_sec <= ?")
+                params.append(float(req.end_sec))
 
         # 用户输入了纯标点等无法转为 FTS token 的字符串时，回退 LIKE 匹配
         use_fts = bool(fts_expr)
@@ -551,3 +567,180 @@ class SearchService:
             "count": len(rows),
             "items": [dict(r) for r in rows],
         }
+
+    def get_session_outline(
+        self,
+        bvid: str,
+        *,
+        bucket_sec: int = 600,
+        include_hidden: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """生成单场直播的分 P 导航、时间段锚点与分时段话题关键词（不返回原始字幕全文）."""
+        req_bv = str(bvid or "").strip()
+        if not req_bv:
+            return None
+        eff_bucket = max(180, min(1800, int(bucket_sec)))
+        eff_bv = req_bv
+        eff_page: Optional[int] = None
+        redirected_from: Optional[Dict[str, Any]] = None
+
+        if not include_hidden:
+            resolved = self.db.resolve_replaced_bvid(req_bv)
+            if resolved and resolved.get("target_bvid"):
+                eff_bv = str(resolved["target_bvid"])
+                eff_page = resolved.get("target_page")
+                redirected_from = {
+                    "source_bvid": resolved["source_bvid"],
+                    "target_bvid": eff_bv,
+                    "target_page": eff_page,
+                    "reason": resolved.get("reason", ""),
+                }
+
+        vis_clause = "" if include_hidden else "AND is_visible = 1"
+        page_clause = "AND page = ?" if eff_page is not None else ""
+        vid_params: List[Any] = [eff_bv]
+        if eff_page is not None:
+            vid_params.append(int(eff_page))
+
+        with self.db.session() as conn:
+            vids = conn.execute(
+                f"""
+                SELECT bvid, page, up_name, title, part_title, pub_date,
+                       duration_sec, subtitle_lan, line_count, scene_type, updated_at
+                  FROM videos
+                 WHERE bvid = ? {vis_clause} {page_clause}
+                 ORDER BY page ASC
+                """,
+                vid_params,
+            ).fetchall()
+
+            if not vids:
+                # 兼容仅写入 subtitles 表而无 videos 记录的极端场景
+                sub_probe = conn.execute(
+                    f"""
+                    SELECT DISTINCT page, up_name, pub_date, scene_type
+                      FROM subtitles
+                     WHERE bvid = ? {vis_clause} {page_clause}
+                     ORDER BY page ASC
+                    """,
+                    vid_params,
+                ).fetchall()
+                if not sub_probe:
+                    return None
+                vids_meta = [
+                    {
+                        "bvid": eff_bv,
+                        "page": int(r["page"]),
+                        "up_name": r["up_name"],
+                        "title": "",
+                        "part_title": "",
+                        "pub_date": r["pub_date"],
+                        "duration_sec": 0,
+                        "subtitle_lan": "",
+                        "line_count": 0,
+                        "scene_type": r["scene_type"],
+                        "updated_at": "",
+                    }
+                    for r in sub_probe
+                ]
+            else:
+                vids_meta = [dict(r) for r in vids]
+
+            updated_marker = "|".join(
+                f"{m['page']}:{m['line_count']}:{m.get('updated_at', '')}" for m in vids_meta
+            )
+            cache_key = (eff_bv, eff_page, eff_bucket, include_hidden, updated_marker)
+            with self._outline_cache_lock:
+                cached = self._outline_cache.get(cache_key)
+                if cached is not None:
+                    self._outline_cache.move_to_end(cache_key)
+                    if redirected_from is not None:
+                        return {**cached, "redirected_from": redirected_from}
+                    return dict(cached)
+
+            sub_rows = conn.execute(
+                f"""
+                SELECT page, start_sec, end_sec, content, speaker_name, source
+                  FROM subtitles
+                 WHERE bvid = ? {vis_clause} {page_clause}
+                 ORDER BY page ASC, start_sec ASC, id ASC
+                """,
+                vid_params,
+            ).fetchall()
+
+        if not sub_rows:
+            return None
+
+        rows_by_page: Dict[int, List[Dict[str, Any]]] = {}
+        first_source = ""
+        for r in sub_rows:
+            p_num = int(r["page"])
+            if not first_source and r["source"]:
+                first_source = str(r["source"])
+            rows_by_page.setdefault(p_num, []).append(
+                {
+                    "start_sec": float(r["start_sec"]),
+                    "end_sec": float(r["end_sec"]),
+                    "content": str(r["content"] or ""),
+                    "speaker_name": str(r["speaker_name"] or ""),
+                }
+            )
+
+        primary = vids_meta[0]
+        asr_info = classify_subtitle_asr(first_source, str(primary.get("subtitle_lan") or ""))
+
+        parts_out: List[Dict[str, Any]] = []
+        total_lines = 0
+        total_duration = 0
+        for m in vids_meta:
+            p_num = int(m["page"])
+            p_rows = rows_by_page.get(p_num, [])
+            if not p_rows:
+                continue
+            p_dur = int(m.get("duration_sec") or 0)
+            max_end = int(max(r["end_sec"] for r in p_rows))
+            eff_dur = max(p_dur, max_end)
+            segs = build_part_segments(
+                p_rows,
+                duration_sec=eff_dur,
+                bucket_sec=eff_bucket,
+                top_k=4,
+                host_name=str(m.get("up_name") or ""),
+            )
+            parts_out.append(
+                {
+                    "page": p_num,
+                    "part_title": str(m.get("part_title") or ""),
+                    "duration_sec": eff_dur,
+                    "line_count": len(p_rows),
+                    "video_url": build_bilibili_video_url(eff_bv, p_num),
+                    "segments": segs,
+                }
+            )
+            total_lines += len(p_rows)
+            total_duration += eff_dur
+
+        payload: Dict[str, Any] = {
+            "bvid": eff_bv,
+            "up_name": str(primary.get("up_name") or ""),
+            "title": str(primary.get("title") or ""),
+            "pub_date": str(primary.get("pub_date") or ""),
+            "scene_type": str(primary.get("scene_type") or "unknown"),
+            "is_asr": asr_info["is_asr"],
+            "asr_tier": asr_info["asr_tier"],
+            "source_label": asr_info["source_label"],
+            "source_tip": asr_info["source_tip"],
+            "bucket_sec": eff_bucket,
+            "total_lines": total_lines,
+            "total_duration_sec": total_duration,
+            "redirected_from": redirected_from,
+            "parts": parts_out,
+        }
+
+        with self._outline_cache_lock:
+            self._outline_cache[cache_key] = payload
+            self._outline_cache.move_to_end(cache_key)
+            while len(self._outline_cache) > self._outline_cache_max:
+                self._outline_cache.popitem(last=False)
+
+        return dict(payload)

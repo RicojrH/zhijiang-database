@@ -49,6 +49,7 @@
     })();
   </script>
   <link rel="stylesheet" href="./styles.css?v=20270101annual" />
+  <link rel="stylesheet" href="./session-overview.css?v=20270102overview4" />
   <link rel="stylesheet" href="./tour.css?v=20261228tour2" />
 </head>
 <body>
@@ -472,6 +473,7 @@
       </div>
 
       <div class="session-mode-bar hidden" id="sessionModeBar" role="status"></div>
+      <div class="session-outline-panel hidden" id="sessionOutlinePanel" aria-label="本场时间轴与话题速览"></div>
 
       <div class="result-summary-bar">
         <span id="resultSummaryText">—</span>
@@ -645,6 +647,22 @@
       </div>
       <div class="changelog-timeline" role="list">
         <article class="changelog-entry is-latest" role="listitem">
+          <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
+          <div class="changelog-body">
+            <div class="changelog-meta">
+              <time class="changelog-date">2027-01-02</time>
+              <span class="announcement-tag tag-teal">功能上新</span>
+            </div>
+            <h4 class="changelog-title">单场直播「字幕一览」上线 · 成员开场口号与歌词专项纠错</h4>
+            <ul class="changelog-points">
+              <li><strong>新增单场「字幕一览」紧凑逐句视图</strong>：点击任意检索结果的「查本场」或通过 BV 号进入单场模式时，默认进入高密度逐句视图（每页 100 句），完整保留应援色发言人胶囊、一键复制与 B 站秒级空降（手机端直唤 App），顶部可随时在「字幕一览 / 卡片视图」间切换并兼容批量导出。</li>
+              <li><strong>新增单场分 P 与每 10 分钟时间跳点条</strong>：顶部新增极简分 P 切换与 <code>00:00</code> / <code>10:00</code> / <code>20:00</code>… 时间轴跳点胶囊，点选即可直达对应时段继续按页翻阅，快速纵览整场直播不再需要逐页硬翻。</li>
+              <li><strong>成员口号与歌词专项纠错（共修 559 条）</strong>：补齐针对 Qwen3-ASR 的 6 位成员自我介绍与口号纠错规则（覆盖 <code>东嘎西嘎哈米嘎</code>、<code>关注乃琳多贼啦</code>、<code>乃琳 Eileen</code>、<code>英文名 Bella</code>、<code>嘉然 Diana</code>、<code>心宜 Fiona</code>、<code>思诺 Gladys</code> 等），并修正《恋爱过敏源》歌词库笔误与跨年场次残缺歌词。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="changelog-entry" role="listitem">
           <div class="changelog-axis" aria-hidden="true"><span class="changelog-dot"></span></div>
           <div class="changelog-body">
             <div class="changelog-meta">
@@ -1044,7 +1062,8 @@
   <script src="./config.js?v=20261217feedback9"></script>
   <script src="./qrcode-lite.js?v=20261227share1"></script>
   <script src="./share-card.js?v=20261227share6"></script>
-  <script src="./app.js?v=20261231fuzzy1"></script>
+  <script src="./session-overview.js?v=20270102overview4"></script>
+  <script src="./app.js?v=20270102overview4"></script>
   <script src="./tour.js?v=20261228tour2"></script>
 </body>
 </html>

@@ -359,7 +359,9 @@ def classify_api_bucket(path: str) -> Optional[str]:
         return None
     if path == "/api/v1/search":
         return "search"
-    if path.startswith("/api/v1/videos/") and path.endswith("/subtitles"):
+    if path.startswith("/api/v1/videos/") and (
+        path.endswith("/subtitles") or path.endswith("/outline")
+    ):
         return "subtitles"
     if path == "/api/v1/videos" or path.startswith("/api/v1/videos/"):
         return "videos"
