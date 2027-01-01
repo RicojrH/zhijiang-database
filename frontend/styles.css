@@ -5485,16 +5485,13 @@ body.modal-open {
     width: auto;
     max-width: none;
   }
-  /* 手机端操作栏：主按钮打开 B 站置顶，次要操作四等分排在下方（本场模式三等分） */
+  /* 手机端操作栏：主按钮打开 B 站置顶，次要操作四等分排在下方（本场模式把「查本场」换为「回一览」，同样四等分） */
   .hit-actions {
     order: 6;
     margin-top: 10px;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
-  }
-  .hit-actions.in-session {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .act-link {
     min-width: 0;

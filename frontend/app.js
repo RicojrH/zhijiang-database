@@ -2235,7 +2235,6 @@
         }
         const links = buildJumpLinks(it);
         const alreadyInFullSession = Boolean(bv && bv.toUpperCase() === String(it.bvid || "").toUpperCase() && !q);
-        const inSameSession = Boolean(bv && bv.toUpperCase() === String(it.bvid || "").toUpperCase() && window.ZhijiangSessionOverview);
         const sessionBtnHtml = alreadyInFullSession
           ? ""
           : `<button type="button" class="act-link session-btn"
@@ -2243,7 +2242,7 @@
               title="查看本场直播全部字幕（清空关键词并锁定此 BV 号）">
               查本场
             </button>`;
-        const backOverviewBtnHtml = inSameSession
+        const backOverviewBtnHtml = (alreadyInFullSession && window.ZhijiangSessionOverview)
           ? `<button type="button" class="act-link back-overview-btn" data-sub-id="${Number(it.id)}"
               title="切回「字幕一览」并定位到此句">
               <span class="label-desktop">回到一览</span><span class="label-mobile">回一览</span>
