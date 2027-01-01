@@ -414,3 +414,22 @@
 .hit-card.is-jump-highlight {
   animation: hitCardJumpPulse 2.4s ease-out;
 }
+
+@keyframes trRowJumpPulse {
+  0% {
+    background: color-mix(in srgb, var(--accent) 26%, var(--accent-bg));
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  70% {
+    background: color-mix(in srgb, var(--accent) 14%, var(--accent-bg));
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  100% {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+.tr-row.is-jump-highlight {
+  animation: trRowJumpPulse 2.4s ease-out;
+}

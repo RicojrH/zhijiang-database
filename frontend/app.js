@@ -2129,6 +2129,23 @@
     }
   }
 
+  function openSubtitleInOverview(subId) {
+    state.sessionViewMode = "compact";
+    syncSessionOutlinePanel();
+    if (state.currentItems.length) {
+      renderHitsContainer();
+      syncExportUI();
+    }
+    const row = document.querySelector(`.tr-row[data-sub-id="${Number(subId)}"]`);
+    if (row) {
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+      row.classList.remove("is-jump-highlight");
+      void row.offsetWidth;
+      row.classList.add("is-jump-highlight");
+      setTimeout(() => row.classList.remove("is-jump-highlight"), 2500);
+    }
+  }
+
   function renderCardHitsList(items, q, fuzzyExpanded, bv) {
       const data = { items, fuzzy_expanded: fuzzyExpanded };
       $("hitList").innerHTML = items.map((it, idx) => {
@@ -2218,6 +2235,7 @@
         }
         const links = buildJumpLinks(it);
         const alreadyInFullSession = Boolean(bv && bv.toUpperCase() === String(it.bvid || "").toUpperCase() && !q);
+        const inSameSession = Boolean(bv && bv.toUpperCase() === String(it.bvid || "").toUpperCase() && window.ZhijiangSessionOverview);
         const sessionBtnHtml = alreadyInFullSession
           ? ""
           : `<button type="button" class="act-link session-btn"
@@ -2225,6 +2243,12 @@
               title="查看本场直播全部字幕（清空关键词并锁定此 BV 号）">
               查本场
             </button>`;
+        const backOverviewBtnHtml = inSameSession
+          ? `<button type="button" class="act-link back-overview-btn" data-sub-id="${Number(it.id)}"
+              title="切回「字幕一览」并定位到此句">
+              <span class="label-desktop">回到一览</span><span class="label-mobile">回一览</span>
+            </button>`
+          : "";
         const isChecked = state.exportSelected.has(Number(it.id));
         return `
           <article class="hit-card${isChecked ? " is-selected" : ""}" data-sub-id="${Number(it.id)}" data-up="${esc(it.up_name)}" style="--m-color:${t.color};--m-bg:${t.bg};--m-ink:${t.ink};--i:${Math.min(idx, 6)};">
@@ -2265,6 +2289,7 @@
                   <span class="label-desktop">前后上下文</span><span class="label-mobile">上下文</span>
                 </button>
                 ${sessionBtnHtml}
+                ${backOverviewBtnHtml}
                 <button type="button" class="act-link copy-btn" data-copy="${esc(links.copyUrl)}">
                   <span class="label-desktop">复制链接</span><span class="label-mobile">复制</span>
                 </button>
@@ -2293,6 +2318,12 @@
             up_name: btn.dataset.up || "",
             pub_date: btn.dataset.date || ""
           });
+        });
+      });
+
+      $("hitList").querySelectorAll(".back-overview-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          openSubtitleInOverview(Number(btn.dataset.subId));
         });
       });
 
