@@ -395,3 +395,22 @@
     font-size: 12px;
   }
 }
+
+/* 从「字幕一览」单句一键切到「卡片视图」时的定位高亮脉冲 */
+@keyframes hitCardJumpPulse {
+  0% {
+    box-shadow: 0 0 0 3px var(--accent), 0 8px 24px color-mix(in srgb, var(--accent) 28%, transparent);
+    border-color: var(--accent);
+  }
+  70% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 65%, transparent), 0 6px 18px color-mix(in srgb, var(--accent) 18%, transparent);
+    border-color: var(--accent);
+  }
+  100% {
+    box-shadow: none;
+  }
+}
+
+.hit-card.is-jump-highlight {
+  animation: hitCardJumpPulse 2.4s ease-out;
+}

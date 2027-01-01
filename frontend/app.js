@@ -2103,12 +2103,30 @@
         highlightText,
         buildJumpLinks,
         copyTextSafe,
-        onToggleExportItem: (subId) => toggleExportItem(subId)
+        onToggleExportItem: (subId) => toggleExportItem(subId),
+        onOpenInCardView: (subId) => openSubtitleInCardView(subId)
       });
       return;
     }
 
     renderCardHitsList(items, q, fuzzyExpanded, bv);
+  }
+
+  function openSubtitleInCardView(subId) {
+    state.sessionViewMode = "cards";
+    syncSessionOutlinePanel();
+    if (state.currentItems.length) {
+      renderHitsContainer();
+      syncExportUI();
+    }
+    const card = document.querySelector(`.hit-card[data-sub-id="${Number(subId)}"]`);
+    if (card) {
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      card.classList.remove("is-jump-highlight");
+      void card.offsetWidth;
+      card.classList.add("is-jump-highlight");
+      setTimeout(() => card.classList.remove("is-jump-highlight"), 2500);
+    }
   }
 
   function renderCardHitsList(items, q, fuzzyExpanded, bv) {

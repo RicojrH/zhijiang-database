@@ -162,7 +162,8 @@
       highlightText,
       buildJumpLinks,
       copyTextSafe,
-      onToggleExportItem
+      onToggleExportItem,
+      onOpenInCardView
     } = opts;
 
     const showPageTag = Boolean(multiPart && !activePart);
@@ -206,6 +207,7 @@
           </div>
           <div class="tr-body">${spHtml}${highlightText(it.content, q, fuzzyExpanded)}</div>
           <div class="tr-actions">
+            <button type="button" class="tr-act-btn tr-open-card" data-card-id="${Number(it.id)}" title="在卡片视图中定位到此句（可看上下文 / 生成分享图 / 反馈报错）">卡片</button>
             <button type="button" class="tr-act-btn tr-copy-text" data-copy-text="${esc(it.content)}" title="复制本句台词">复制</button>
             <button type="button" class="tr-act-btn tr-copy-link" data-copy-link="${esc(links.copyUrl)}" title="复制 B 站空降链接">链接</button>
           </div>
@@ -221,6 +223,14 @@
         <div class="transcript-rows">${rowsHtml}</div>
       </div>
     `;
+
+    containerEl.querySelectorAll(".tr-open-card").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (onOpenInCardView) {
+          onOpenInCardView(Number(btn.dataset.cardId));
+        }
+      });
+    });
 
     containerEl.querySelectorAll(".tr-copy-text").forEach((btn) => {
       btn.addEventListener("click", () => {
