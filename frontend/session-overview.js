@@ -207,7 +207,7 @@
           </div>
           <div class="tr-body">${spHtml}${highlightText(it.content, q, fuzzyExpanded)}</div>
           <div class="tr-actions">
-            <button type="button" class="tr-act-btn tr-open-card" data-card-id="${Number(it.id)}" title="在卡片视图中定位到此句（可看上下文 / 生成分享图 / 反馈报错）">卡片</button>
+            <button type="button" class="tr-act-btn tr-open-card" data-card-id="${Number(it.id)}" title="切到卡片视图定位到此句（可看前后上下文 / 生成分享图 / 一键纠错反馈）"><span class="label-desktop">详情/反馈</span><span class="label-mobile">详情</span></button>
             <button type="button" class="tr-act-btn tr-copy-text" data-copy-text="${esc(it.content)}" title="复制本句台词">复制</button>
             <button type="button" class="tr-act-btn tr-copy-link" data-copy-link="${esc(links.copyUrl)}" title="复制 B 站空降链接">链接</button>
           </div>
