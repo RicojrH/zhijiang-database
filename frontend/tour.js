@@ -207,7 +207,76 @@
     `;
   }
 
-  function enterResultsDemo(withExportActive) {
+  function buildDemoSessionOverviewHtml() {
+    return {
+      outline: `
+        <div class="session-outline-head">
+          <div class="session-outline-title-wrap">
+            <span class="session-outline-heading">
+              <span class="session-outline-dot" aria-hidden="true"></span>
+              <span>整场字幕一览</span>
+            </span>
+            <span class="session-outline-meta">引导示例 · 共 2,294 句 · 约 2小时23分</span>
+          </div>
+          <div class="session-outline-controls">
+            <div class="session-view-switch" role="group">
+              <button type="button" class="session-view-opt active" tabindex="-1">字幕一览</button>
+              <button type="button" class="session-view-opt" tabindex="-1">卡片视图</button>
+            </div>
+          </div>
+        </div>
+        <div class="session-nav-strip">
+          <div class="session-timebar">
+            <span class="session-strip-label">跳转</span>
+            <button type="button" class="session-time-pill active" tabindex="-1">从头开始</button>
+            <button type="button" class="session-time-pill" tabindex="-1">00:00</button>
+            <button type="button" class="session-time-pill" tabindex="-1">10:00</button>
+            <button type="button" class="session-time-pill" tabindex="-1">20:00</button>
+            <button type="button" class="session-time-pill" tabindex="-1">30:00</button>
+          </div>
+        </div>
+      `,
+      sheet: `
+        <div class="transcript-sheet" data-tour-demo-overview="1">
+          <div class="transcript-sheet-bar">
+            <span class="transcript-progress-pill">本页时段 13:22 – 18:45（100 句）</span>
+            <span>点击时间直达 B 站 · 发现错字点「详情/反馈」一键报错</span>
+          </div>
+          <div class="transcript-rows">
+            <div class="tr-row">
+              <div class="tr-left"><span class="tr-time">13:22 ↗</span></div>
+              <div class="tr-body"><span class="tr-speaker" style="--sp-color:var(--c-nailin);--sp-bg:var(--c-nailin-bg);--sp-ink:var(--c-nailin-ink);">乃琳</span>嗨嗨，大家晚上好，我是 A-SOUL 的乃琳 Eileen 哦，东嘎西嘎哈米嘎，关注乃琳多贼啦！</div>
+              <div class="tr-actions">
+                <button type="button" class="tr-act-btn" tabindex="-1"><span class="label-desktop">详情/反馈</span><span class="label-mobile">详情</span></button>
+                <button type="button" class="tr-act-btn" tabindex="-1">复制</button>
+                <button type="button" class="tr-act-btn" tabindex="-1">链接</button>
+              </div>
+            </div>
+            <div class="tr-row">
+              <div class="tr-left"><span class="tr-time">13:27 ↗</span></div>
+              <div class="tr-body"><span class="tr-speaker" style="--sp-color:var(--c-jiaran);--sp-bg:var(--c-jiaran-bg);--sp-ink:var(--c-jiaran-ink);">嘉然</span>Hello，大家晚上好，这里是 A-SOUL 的嘉然 Diana，关注嘉然顿顿解馋，谢谢！</div>
+              <div class="tr-actions">
+                <button type="button" class="tr-act-btn" tabindex="-1"><span class="label-desktop">详情/反馈</span><span class="label-mobile">详情</span></button>
+                <button type="button" class="tr-act-btn" tabindex="-1">复制</button>
+                <button type="button" class="tr-act-btn" tabindex="-1">链接</button>
+              </div>
+            </div>
+            <div class="tr-row">
+              <div class="tr-left"><span class="tr-time">13:37 ↗</span></div>
+              <div class="tr-body"><span class="tr-speaker" style="--sp-color:var(--c-beila);--sp-bg:var(--c-beila-bg);--sp-ink:var(--c-beila-ink);">贝拉</span>Hello，大家晚上好，这里是 A-SOUL 队长兼舞蹈担当贝拉，大家可以叫我的英文名 Bella。</div>
+              <div class="tr-actions">
+                <button type="button" class="tr-act-btn" tabindex="-1"><span class="label-desktop">详情/反馈</span><span class="label-mobile">详情</span></button>
+                <button type="button" class="tr-act-btn" tabindex="-1">复制</button>
+                <button type="button" class="tr-act-btn" tabindex="-1">链接</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `,
+    };
+  }
+
+  function enterResultsDemo(withExportActive, withSessionOverview) {
     if (demoStartedFromResults) {
       ensureDesktopSidebarExpanded();
       return;
@@ -215,6 +284,7 @@
     const landing = document.getElementById("landingBoard");
     const results = document.getElementById("resultsSection");
     const hitList = document.getElementById("hitList");
+    const outlinePanel = document.getElementById("sessionOutlinePanel");
     const summaryEl = document.getElementById("resultSummaryText");
     const mobileTip = document.getElementById("mobileExportTip");
     const idleView = document.getElementById("exportIdleView");
@@ -228,6 +298,8 @@
     if (!demoSnapshot) {
       demoSnapshot = {
         hitListHtml: hitList ? hitList.innerHTML : "",
+        outlineHtml: outlinePanel ? outlinePanel.innerHTML : "",
+        outlineHidden: outlinePanel ? outlinePanel.classList.contains("hidden") : true,
         summaryText: summaryEl ? summaryEl.textContent : "",
         mobileTipHidden: mobileTip ? mobileTip.classList.contains("hidden") : false,
         mobileTipEmpty: mobileTip ? mobileTip.classList.contains("is-empty") : false,
@@ -246,10 +318,25 @@
     document.body.classList.add("is-results-view");
     document.body.classList.remove("is-desktop-sidebar-collapsed");
     if (summaryEl) {
-      summaryEl.textContent = "引导示例 · 展示搜出结果后的完整功能（退出引导后自动恢复首页）";
+      summaryEl.textContent = withSessionOverview
+        ? "引导示例 · 展示「查本场」进入单场字幕一览后的紧凑阅读视图"
+        : "引导示例 · 展示搜出结果后的完整功能（退出引导后自动恢复首页）";
     }
     const showExport = Boolean(withExportActive && !isMobile());
-    if (hitList) hitList.innerHTML = buildDemoHitCardsHtml(showExport);
+    if (withSessionOverview) {
+      const demoOv = buildDemoSessionOverviewHtml();
+      if (outlinePanel) {
+        outlinePanel.innerHTML = demoOv.outline;
+        outlinePanel.classList.remove("hidden");
+      }
+      if (hitList) hitList.innerHTML = demoOv.sheet;
+    } else {
+      if (outlinePanel) {
+        outlinePanel.classList.add("hidden");
+        outlinePanel.innerHTML = "";
+      }
+      if (hitList) hitList.innerHTML = buildDemoHitCardsHtml(showExport);
+    }
     if (mobileTip) {
       mobileTip.classList.remove("hidden", "is-empty", "is-dismissing");
     }
@@ -270,6 +357,7 @@
     const landing = document.getElementById("landingBoard");
     const results = document.getElementById("resultsSection");
     const hitList = document.getElementById("hitList");
+    const outlinePanel = document.getElementById("sessionOutlinePanel");
     const summaryEl = document.getElementById("resultSummaryText");
     const mobileTip = document.getElementById("mobileExportTip");
     const idleView = document.getElementById("exportIdleView");
@@ -284,6 +372,10 @@
     if (landing) landing.classList.remove("hidden");
     if (results) results.classList.add("hidden");
     if (hitList) hitList.innerHTML = snap.hitListHtml;
+    if (outlinePanel) {
+      outlinePanel.innerHTML = snap.outlineHtml;
+      outlinePanel.classList.toggle("hidden", snap.outlineHidden);
+    }
     if (summaryEl) summaryEl.textContent = snap.summaryText;
     if (mobileTip) {
       mobileTip.classList.toggle("hidden", snap.mobileTipHidden);
@@ -307,7 +399,7 @@
       id: "welcome",
       kicker: "欢迎使用 · 新手引导",
       title: "30 秒上手枝江字幕检索",
-      desc: "覆盖嘉然、贝拉、乃琳、向晚、心宜、思诺近 6 年直播回放精修字幕，支持毫秒级检索台词、声纹区分发言人、B 站原片空降与批量导出。",
+      desc: "覆盖嘉然、贝拉、乃琳、向晚、心宜、思诺近 6 年直播回放精修字幕，支持毫秒级检索台词、声纹区分发言人、单场「字幕一览」速览、B 站原片空降与批量导出。",
       chips: ["完全免费 · 无广告", "Qwen3 + 官方融合字幕", "支持电脑与手机端"],
       target: null,
       showQaLink: true,
@@ -397,12 +489,31 @@
       kicker: "搜出结果后",
       title: "看上下文、查本场、生成分享图与秒级空降",
       desc: mobile
-        ? "搜出结果后以台词正文优先展示：每条卡片支持展开前后 25 秒上下文、「查本场」浏览整场完整字幕、点「分享图」一键生成高清台词卡片发群，并唤起 B 站 App 秒级空降。"
-        : "搜出结果后自动切为左侧筛选 + 右侧结果的宽屏双栏：每条卡片支持展开前后 25 秒上下文、「查本场」看整场字幕、点「分享卡片」一键生成高清台词图发群，并秒级空降 B 站原片。",
+        ? "搜出结果后以台词正文优先展示：每条卡片支持展开前后 25 秒上下文、「查本场」进入单场字幕一览、点「分享图」一键生成高清台词卡片发群，并唤起 B 站 App 秒级空降。"
+        : "搜出结果后自动切为左侧筛选 + 右侧结果的宽屏双栏：每条卡片支持展开前后 25 秒上下文、「查本场」进入单场字幕一览、点「分享卡片」一键生成高清台词图发群，并秒级空降 B 站原片。",
       chips: ["前后 25 秒上下文", "一键生成分享图", "B 站秒级空降"],
       target: () => document.querySelector("#hitList .hit-card") || document.getElementById("resultsSection"),
       placement: "bottom",
-      beforeEnter: () => enterResultsDemo(false),
+      beforeEnter: () => enterResultsDemo(false, false),
+    });
+
+    steps.push({
+      id: "session-overview",
+      kicker: "单场速览 · 纠错互助",
+      title: "单场「字幕一览」快速扫读与一键定位报错",
+      desc: mobile
+        ? "点「查本场」或输 BV 号进入单场，默认以每页 100 句「字幕一览」紧凑展示，顶部支持分 P 与每 10 分钟时间跳点直达。看到识别错字或想看详情时，点右侧「详情」即可一键定位到对应卡片报错或分享，卡片页也可点「回一览」原位返回。"
+        : "点「查本场」或按 BV 号进入单场，默认进入每页 100 句的「字幕一览」紧凑逐句视图，顶部支持分 P 与每 10 分钟时间跳点直达。连续浏览更容易一眼发现语音识别错字，看到不对的地方点右侧「详情/反馈」即可直达对应卡片一键报错，卡片页也可点「回到一览」精准返回。",
+      chips: ["每页 100 句速览", "分P与10分钟跳点", "详情/反馈 ⇄ 回到一览"],
+      target: () => {
+        const els = [
+          document.getElementById("sessionOutlinePanel"),
+          document.querySelector("#hitList .transcript-sheet"),
+        ].filter(isElementVisible);
+        return els.length ? els : document.getElementById("resultsSection");
+      },
+      placement: "bottom",
+      beforeEnter: () => enterResultsDemo(false, true),
     });
 
     if (mobile) {
