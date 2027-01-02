@@ -499,9 +499,9 @@ def test_v21_recent_audit_additions_and_protections():
     )
     assert (
         apply_domain_corrections(
-            "化解杀气、梦碎凯旋门、一路播到今晚、MVC啊和PVC啊、在浙江这里做菜、去浙江教育局。",
+            "化解杀气、了解撒娇、梦碎凯旋门、一路播到今晚、MVC啊和PVC啊、在浙江这里做菜、去浙江教育局。",
             up_name="嘉然",
             pub_date="2026-12-26",
         )
-        == "化解杀气、梦碎凯旋门、一路播到今晚、MVC啊和PVC啊、在浙江这里做菜、去浙江教育局。"
+        == "化解杀气、了解撒娇、梦碎凯旋门、一路播到今晚、MVC啊和PVC啊、在浙江这里做菜、去浙江教育局。"
     )
