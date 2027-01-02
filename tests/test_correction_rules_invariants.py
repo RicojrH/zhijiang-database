@@ -303,3 +303,56 @@ def test_v21_recent_audit_additions_and_protections():
         )
         == "走，向巨楼，巨楼里等着，我们在聚龙湾公园集合。"
     )
+    # v2.4 全库巡检与零命中搜索日志挖掘修复与误伤护栏
+    assert (
+        apply_domain_corrections(
+            "我们浙江大学研毕生不要言毕喽，找带肝代干不如看超时空灰机和灰夜姬，请看 B C R，此时 B J M 和 P G M 响起，在 OPS 里调 R N B。",
+            up_name="贝拉",
+            pub_date="2026-05-28",
+        )
+        == "我们枝江大学延毕生不要延毕喽，找代肝代肝不如看超时空辉夜姬和辉夜姬，请看 VCR，此时 BGM 和 BGM 响起，在 OBS 里调 R&B。"
+    )
+    assert (
+        apply_domain_corrections(
+            "我们浙江卫视和我们浙江这边的方言，spec ops 里的灰机涂装，It's a personal thing, I'm a kid.",
+            up_name="贝拉",
+            pub_date="2026-05-28",
+        )
+        == "我们浙江卫视和我们浙江这边的方言，spec ops 里的灰机涂装，It's a personal thing, I'm a kid."
+    )
+    assert (
+        apply_domain_corrections(
+            "男老师还是一如既往强，火男老师封锁视野，喜欢男老师还是女老师，思诺是男老师。",
+            up_name="乃琳",
+            pub_date="2026-09-05",
+        )
+        == "乃老师还是一如既往强，火男老师封锁视野，喜欢男老师还是女老师，思诺是男老师。"
+    )
+    assert (
+        apply_domain_corrections(
+            "不要念那种 S C 来伤害 M C，看一下涂装 P V，这是小宜放电视和男老师放电视，A V A 懒羊羊，G A V A，P V P 和 P V P V。",
+            up_name="心宜",
+            pub_date="2026-02-13",
+        )
+        == "不要念那种 SC 来伤害 MC，看一下涂装 PV，这是小宜放映室和乃老师放映室，Ava 懒羊羊，G A V A，PVP 和 P V P V。"
+    )
+    from zhijiang_corpus.normalizer import expand_numeral_variants
+
+    assert "六点三" in expand_numeral_variants("6.3")
+    assert "6.3" in expand_numeral_variants("六点三")
+    assert "零六号火车" in expand_numeral_variants("06号火车")
+    assert "06号火车" in expand_numeral_variants("零六号火车")
+    q_asoul, _ = build_fuzzy_fts_query("我们是ASOUL", fuzzy=True)
+    assert '"a soul"' in q_asoul and '"我 们 是"' in q_asoul
+    q_hot, _ = build_fuzzy_fts_query("hot男团", fuzzy=True)
+    assert '"hot"' in q_hot and '"男 团"' in q_hot
+    q_op, _ = build_fuzzy_fts_query("卧槽op", fuzzy=True)
+    assert '"我 超"' in q_op and '"op"' in q_op
+    q_tun, _ = build_fuzzy_fts_query("然tun的魅力", fuzzy=True)
+    assert '"然 臀 的 魅 力"' in q_tun and '"然 t u n 的 魅 力"' in q_tun
+    q_tian, _ = build_fuzzy_fts_query("天呐你太帅了", fuzzy=True)
+    assert '"天 啊"' in q_tian and '"你 太 帅 了"' in q_tian
+    q_zb, _ = build_fuzzy_fts_query("铸币吧", fuzzy=True)
+    assert '"猪 鼻"' in q_zb
+    q_99, _ = build_fuzzy_fts_query("奶淇琳99", fuzzy=True)
+    assert '"久 久"' in q_99

@@ -103,10 +103,19 @@ _CN_DIGIT_MAP = {
 _CN_UNIT_MAP = {"十": 10, "百": 100, "千": 1000, "万": 10000}
 _ARABIC_PERCENT_RE = re.compile(r"(\d{1,3})%")
 _CN_PERCENT_RE = re.compile(r"百分之([零〇一二两三四五六七八九十百]{1,6})")
+_ARABIC_DEC_RE = re.compile(r"(?<!\d)(\d{1,3})\.(\d{1,2})(?!\d)")
+_CN_DEC_RE = re.compile(r"([零〇一二两三四五六七八九十]{1,3})点([零〇一二三四五六七八九]{1,2})(?![十百千万分秒钟个])")
 _ARABIC_INT_RE = re.compile(r"(?<!\d)(\d{1,5})(?!\d)")
 _CN_NUM_RE = re.compile(r"[零〇一二两三四五六七八九十百千万]{1,7}")
 _CN_QUANT_FOLLOW = "点分秒天周月日年号个次遍块元毛角斤米岁级名层楼集期场倍成折只首"
 _SPACED_LATIN_RUN_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2,6})(?![A-Za-z0-9])")
+_CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
+_ASCII_WORD_RE = re.compile(r"[A-Za-z]{2,}")
+_CJK_LATIN_SPLIT_RE = re.compile(r"(?<=[\u4e00-\u9fff])(?=[A-Za-z]{2,})|(?<=[A-Za-z]{2})(?=[\u4e00-\u9fff])")
+_CJK_TRAILING_99_RE = re.compile(r"^([\u4e00-\u9fff]{2,})(99)$")
+_PURE_CJK_RE = re.compile(r"^[\u4e00-\u9fff]+$")
+_NUMERAL_UNIT_FULL_RE = re.compile(r"^\d{1,5}(?:[" + _CN_QUANT_FOLLOW + r"]|周年|期生|号火车)$")
+_MODAL_PARTICLES = frozenset({"吧", "呢", "啊", "呀", "吗", "嘛", "哦", "啦", "了"})
 
 
 def _expand_spaced_latin_variant(term: str) -> Optional[str]:
@@ -198,7 +207,7 @@ def expand_numeral_variants(term: str) -> List[str]:
 
     def _push(v: str) -> None:
         v = v.strip()
-        if v and v.lower() not in seen and len(out) < 4:
+        if v and v.lower() not in seen and len(out) < 5:
             seen.add(v.lower())
             out.append(v)
 
@@ -215,13 +224,31 @@ def expand_numeral_variants(term: str) -> List[str]:
         if val_opt is not None:
             _push(_CN_PERCENT_RE.sub(f"{val_opt}%", raw, count=1))
 
-    # 2. 阿拉伯整数 -> 中文口语 / 逐位读法（如 12点 -> 十二点，2026年 -> 二零二六年）
+    # 1.5 小数双向转换：6.3 <-> 六点三
+    m_dec = _ARABIC_DEC_RE.search(raw) if not m_pct else None
+    if m_dec:
+        cn_int = _int_to_cn_spoken(int(m_dec.group(1)))
+        cn_frac = _int_to_cn_digits(m_dec.group(2))
+        if cn_int and cn_frac:
+            _push(f"{raw[: m_dec.start()]}{cn_int}点{cn_frac}{raw[m_dec.end() :]}")
+    m_cndec = _CN_DEC_RE.search(raw) if (not m_cnpct and not m_dec) else None
+    if m_cndec:
+        iv = _cn_to_int(m_cndec.group(1))
+        if iv is not None and all(ch in _CN_DIGIT_MAP for ch in m_cndec.group(2)):
+            fv = "".join(str(_CN_DIGIT_MAP[ch]) for ch in m_cndec.group(2))
+            _push(f"{raw[: m_cndec.start()]}{iv}.{fv}{raw[m_cndec.end() :]}")
+
+    # 2. 阿拉伯整数 -> 中文口语 / 逐位读法（如 12点 -> 十二点，06号 -> 零六号，2026年 -> 二零二六年）
     m_ar = _ARABIC_INT_RE.search(raw)
-    if m_ar and not m_pct:
+    if m_ar and not m_pct and not m_dec:
         num_str = m_ar.group(1)
         val = int(num_str)
-        if 1900 <= val <= 2099 or (len(num_str) >= 3 and num_str.startswith("0")):
+        if 1900 <= val <= 2099 or (len(num_str) >= 2 and num_str.startswith("0")):
             _push(_ARABIC_INT_RE.sub(_int_to_cn_digits(num_str), raw, count=1))
+        if num_str in ("99", "88", "66"):
+            _push(_ARABIC_INT_RE.sub(_int_to_cn_digits(num_str), raw, count=1))
+            if num_str == "99":
+                _push(_ARABIC_INT_RE.sub("久久", raw, count=1))
         # 口语中 "2+量词" 常用 "两"（如 2点 -> 两点、2周年 -> 两周年）
         if val == 2 and m_ar.end() < len(raw) and raw[m_ar.end()] in _CN_QUANT_FOLLOW:
             _push(raw[: m_ar.start()] + "两" + raw[m_ar.end() :])
@@ -231,9 +258,9 @@ def expand_numeral_variants(term: str) -> List[str]:
         if len(num_str) == 4 and not (1900 <= val <= 2099):
             _push(_ARABIC_INT_RE.sub(_int_to_cn_digits(num_str), raw, count=1))
 
-    # 3. 中文数词 -> 阿拉伯数字（如 十二点 -> 12点，第一名 -> 第1名，一周年 -> 1周年，一千五百 -> 1500）
+    # 3. 中文数词 -> 阿拉伯数字（如 十二点 -> 12点，零六号 -> 06号，第一名 -> 第1名，一周年 -> 1周年）
     # 单字中文数字仅在带量词/序数词语境下转换，避免误伤“一心一意 / 二创 / 一起”等专有名词与日常词
-    if not m_cnpct and not m_ar:
+    if not m_cnpct and not m_ar and not m_dec and not m_cndec:
         m_cn = _CN_NUM_RE.search(raw)
         if m_cn:
             cn_sub = m_cn.group(0)
@@ -243,6 +270,8 @@ def expand_numeral_variants(term: str) -> List[str]:
             is_multi = len(cn_sub) >= 2
             has_quant_ctx = (prev_ch == "第") or (bool(next_ch) and next_ch in _CN_QUANT_FOLLOW)
             if is_multi or has_quant_ctx:
+                if len(cn_sub) >= 2 and cn_sub[0] in ("零", "〇") and all(ch in _CN_DIGIT_MAP for ch in cn_sub):
+                    _push(raw[:s_pos] + "".join(str(_CN_DIGIT_MAP[ch]) for ch in cn_sub) + raw[e_pos:])
                 val_opt = _cn_to_int(cn_sub)
                 if val_opt is not None:
                     _push(raw[:s_pos] + str(val_opt) + raw[e_pos:])
@@ -277,6 +306,64 @@ def apply_domain_corrections(
     return out
 
 
+def _split_unspaced_query_part(part: str, bundle: RulesBundle) -> List[str]:
+    """对未加空格的中英混写或粘连词条做轻量切分，提升模糊词表命中率（如 我们是ASOUL / hot男团 / 然tun的魅力 / 铸币吧）."""
+    if not part:
+        return []
+    low = part.lower()
+    norm_key = "".join(tokenize_list(part))
+    if low in bundle.fuzzy_lookup or norm_key in bundle.fuzzy_lookup:
+        return [part]
+    if (
+        _ARABIC_PERCENT_RE.fullmatch(part)
+        or _ARABIC_DEC_RE.fullmatch(part)
+        or _NUMERAL_UNIT_FULL_RE.fullmatch(part)
+    ):
+        return [part]
+
+    has_cjk = bool(_CJK_CHAR_RE.search(part))
+    has_ascii_word = bool(_ASCII_WORD_RE.search(part))
+
+    # 1. 中英边界切分（如 我们是ASOUL / hot男团 / 卧槽op / 免费sc / vip弹幕 / asoul零六号火车）
+    # 注意：若整词以中英混合模糊词为前缀/后缀（如 然tun的魅力），保留整词由主循环做原地替换扩展，
+    # 以同时兼容逐字母空格展开（'然 t u n 的魅力'）与同音词展开（'然臀的魅力'）
+    if has_cjk and (has_ascii_word or any(ch.isdigit() for ch in part)):
+        max_len = min(8, len(part) - 1)
+        for length in range(max_len, 1, -1):
+            pref = low[:length]
+            if pref in bundle.fuzzy_lookup and _CJK_CHAR_RE.search(pref) and any(c.isascii() and c.isalnum() for c in pref):
+                return [part]
+            suff = low[-length:]
+            if suff in bundle.fuzzy_lookup and _CJK_CHAR_RE.search(suff) and any(c.isascii() and c.isalnum() for c in suff):
+                return [part]
+
+    if has_cjk and has_ascii_word:
+        segs = [s for s in _CJK_LATIN_SPLIT_RE.split(part) if s]
+        if len(segs) > 1:
+            return segs
+
+    # 3. 粉丝名+99（如 奶淇琳99 / 嘉心糖99 -> ['奶淇琳', '99']）
+    m99 = _CJK_TRAILING_99_RE.fullmatch(part)
+    if m99:
+        return [m99.group(1), m99.group(2)]
+
+    # 4. 纯中文长词条（3~10字）剥离一次前缀/后缀模糊词（如 铸币吧 / 天呐你太帅了）
+    if _PURE_CJK_RE.fullmatch(part) and 3 <= len(part) <= 10:
+        max_len = min(5, len(part) - 1)
+        for length in range(max_len, 1, -1):
+            pref = low[:length]
+            rem = part[length:]
+            if pref in bundle.fuzzy_lookup and (len(rem) >= 2 or rem in _MODAL_PARTICLES):
+                return [part[:length], rem]
+        for length in range(max_len, 1, -1):
+            suff = low[-length:]
+            pre = part[:-length]
+            if suff in bundle.fuzzy_lookup and len(pre) >= 2:
+                return [pre, part[-length:]]
+
+    return [part]
+
+
 def build_fuzzy_fts_query(
     raw_query: str,
     *,
@@ -300,7 +387,11 @@ def build_fuzzy_fts_query(
     clauses: List[str] = []
     expanded_map: Dict[str, List[str]] = {}
 
-    for part in raw_query.strip().split():
+    parts: List[str] = []
+    for raw_part in raw_query.strip().split():
+        parts.extend(_split_unspaced_query_part(raw_part, bundle))
+
+    for part in parts:
         variants = bundle.fuzzy_lookup.get(part.lower())
         if not variants:
             # 也尝试匹配去标点/小写后的形式（如 A-SOUL / a-soul）
@@ -323,6 +414,27 @@ def build_fuzzy_fts_query(
             if sp_lat and sp_lat.lower() not in seen_raw:
                 seen_raw.add(sp_lat.lower())
                 combined.append(sp_lat)
+            # 若整词以中英混合模糊词为前缀/后缀（如 然tun的魅力），原地替换展开所有变体
+            low_p = part.lower()
+            if _CJK_CHAR_RE.search(part) and any(c.isascii() and c.isalnum() for c in part):
+                max_l = min(8, len(part) - 1)
+                for length in range(max_l, 1, -1):
+                    pref = low_p[:length]
+                    if pref in bundle.fuzzy_lookup and _CJK_CHAR_RE.search(pref) and any(c.isascii() and c.isalnum() for c in pref):
+                        for v in bundle.fuzzy_lookup[pref]:
+                            cand = v + part[length:]
+                            if cand.lower() not in seen_raw:
+                                seen_raw.add(cand.lower())
+                                combined.append(cand)
+                        break
+                    suff = low_p[-length:]
+                    if suff in bundle.fuzzy_lookup and _CJK_CHAR_RE.search(suff) and any(c.isascii() and c.isalnum() for c in suff):
+                        for v in bundle.fuzzy_lookup[suff]:
+                            cand = part[:-length] + v
+                            if cand.lower() not in seen_raw:
+                                seen_raw.add(cand.lower())
+                                combined.append(cand)
+                        break
 
         if len(combined) > 1:
             sub_phrases: List[str] = []
