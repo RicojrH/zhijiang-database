@@ -286,3 +286,20 @@ def test_v21_recent_audit_additions_and_protections():
     assert "五周年" in exp_5th["5周年"]
     _, exp_ashou = build_fuzzy_fts_query("阿手", fuzzy=True)
     assert "A-SOUL" in exp_ashou["阿手"]
+    # 反馈 #14：巨龙（巨楼/聚龙）与逐字母 A B C C -> ABCC
+    assert (
+        apply_domain_corrections(
+            "那如果说巨楼想看A B C C呢？主要是巨楼他说，欢迎聚龙联系枝江娱乐，a b c c 还不算违法吗？",
+            up_name="贝拉",
+            pub_date="2026-05-19",
+        )
+        == "那如果说巨龙想看ABCC呢？主要是巨龙他说，欢迎巨龙联系枝江娱乐，ABCC 还不算违法吗？"
+    )
+    assert (
+        apply_domain_corrections(
+            "走，向巨楼，巨楼里等着，我们在聚龙湾公园集合。",
+            up_name="心宜",
+            pub_date="2026-12-27",
+        )
+        == "走，向巨楼，巨楼里等着，我们在聚龙湾公园集合。"
+    )

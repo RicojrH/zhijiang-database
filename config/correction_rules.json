@@ -10347,6 +10347,28 @@
         "老淡"
       ],
       "note": "思诺场次修复戏曲行当 老旦 被误识为 老淡"
+    },
+    {
+      "id": "meme_julong_v24_t2",
+      "tier": 2,
+      "target": "巨龙",
+      "pattern": "(?<!向)巨楼(?!里|层|顶|梯|道|下|上|房)|聚龙(?!湾|山|阁|镇|湖|村|公园|广场|街|路|大厦)",
+      "fts_probes": [
+        "巨楼",
+        "聚龙"
+      ],
+      "note": "修复枝江黑话「巨龙」（金主/商单）被误识为 巨楼/聚龙，排除 向巨楼/巨楼里 及 聚龙湾 等地名"
+    },
+    {
+      "id": "fmt_spaced_abcc_v24_t1",
+      "tier": 1,
+      "target": "ABCC",
+      "pattern": "(?<![A-Za-z])A\\s+B\\s+C\\s+C(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "A B C C"
+      ],
+      "note": "合并逐字母拆开的 A B C C -> ABCC"
     }
   ],
   "fuzzy_groups": [
