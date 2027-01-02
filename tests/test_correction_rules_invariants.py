@@ -479,3 +479,29 @@ def test_v21_recent_audit_additions_and_protections():
         )
         == "贝雷猫和贝雷帽、八十贝雷、贝雷亚坦、曾遇上几多风雨花、绽放不一样的光芒、枝江永远的快乐、我是坨空气、a b c d e f g、Be a secret dreamer, He is a boy, 我q他对q q他。"
     )
+
+    # v2.7 多视角拼音深挖收敛规则及误伤护栏
+    assert (
+        apply_domain_corrections(
+            "欢迎来 B K 零七幺七星云，淘汰解撒和解杀，谢谢小人莎和小人沙老师；请看B C二和VC 啊，听M P 三、M P 四、M P 五和T X T，抽S S 二，上路播，什么其他树也都可以。",
+            up_name="贝拉",
+            pub_date="2026-12-26",
+        )
+        == "欢迎来 BK0717星云，淘汰姐仨和姐仨，谢谢小连杀和小连杀老师；请看VCR和VCR，听MP3、MP4、MP5和TXT，抽SSR，上录播，什么其他塑也都可以。"
+    )
+    assert (
+        apply_domain_corrections(
+            "穿着碎凯和穗凯打金舟杯，领取环宇琼英礼盒，在新联方见银领和银铃的大头团；玩闪愿吧噜咪心要节心耀节，打普八，丢燃烧蛋，投一个头子，请上 P T T，吃 G A B A，R P甲方不是K Y，玩P C和C S。",
+            up_name="嘉然",
+            pub_date="2026-12-26",
+        )
+        == "穿着碎铠和碎铠打今州杯，领取寰宇琼英礼盒，在新联邦见吟霖和吟霖的大头团；玩闪耀吧噜咪星愿节星愿节，打普巴，丢燃烧弹，投一个骰子，请上 PTT，吃 GABA，RP甲方不是KY，玩PC和CS。"
+    )
+    assert (
+        apply_domain_corrections(
+            "化解杀气、梦碎凯旋门、一路播到今晚、MVC啊和PVC啊、在浙江这里做菜、去浙江教育局。",
+            up_name="嘉然",
+            pub_date="2026-12-26",
+        )
+        == "化解杀气、梦碎凯旋门、一路播到今晚、MVC啊和PVC啊、在浙江这里做菜、去浙江教育局。"
+    )

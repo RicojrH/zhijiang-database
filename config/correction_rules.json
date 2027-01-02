@@ -12488,6 +12488,376 @@
       ],
       "note": "中文双侧边界合并 C L -> CL，严格保护英文短语",
       "ignore_case": true
+    },
+    {
+      "id": "fandom_bk0717_v27_t1",
+      "tier": 1,
+      "target": "BK0717",
+      "pattern": "B ?K ?零七[幺一]七",
+      "ignore_case": true,
+      "fts_probes": [
+        "零七幺七",
+        "零七一七"
+      ],
+      "note": "贝极星星云编号 BK0717 规整"
+    },
+    {
+      "id": "meme_jiesan_jiesa_v27_t2",
+      "tier": 2,
+      "target": "姐仨",
+      "pattern": "(?:解撒|(?<!化)解杀)",
+      "fts_probes": [
+        "解撒",
+        "解杀"
+      ],
+      "note": "多视角核实『解撒/解杀』->『姐仨』，严格避开『化解杀气/化解杀生』"
+    },
+    {
+      "id": "cv_xiaoliansha_xiaorensha_v27_t1",
+      "tier": 1,
+      "target": "小连杀",
+      "pattern": "小人[莎沙]",
+      "fts_probes": [
+        "小人莎",
+        "小人沙"
+      ],
+      "note": "配音演员『小连杀』误识为『小人莎/小人沙』"
+    },
+    {
+      "id": "fmt_bc2_to_vcr_v27_t1",
+      "tier": 1,
+      "target": "VCR",
+      "pattern": "B +C ?二",
+      "ignore_case": true,
+      "fts_probes": [
+        "B C二",
+        "B C 二"
+      ],
+      "note": "『请看 B C 二』->『请看 VCR』"
+    },
+    {
+      "id": "fmt_vca_to_vcr_v27_t2",
+      "tier": 2,
+      "target": "VCR",
+      "pattern": "(?<![A-Za-z])VC ?啊",
+      "ignore_case": true,
+      "fts_probes": [
+        "VC 啊",
+        "VC啊"
+      ],
+      "note": "『请看 VC 啊』->『请看 VCR』，避开 MVC啊/PVC啊"
+    },
+    {
+      "id": "fmt_mp3_v27_t1",
+      "tier": 1,
+      "target": "MP3",
+      "pattern": "(?<![A-Za-z])[MN] +P ?三",
+      "ignore_case": true,
+      "fts_probes": [
+        "M P 三",
+        "N P 三",
+        "M P三",
+        "N P三"
+      ],
+      "note": "『M P 三 / N P 三』->『MP3』"
+    },
+    {
+      "id": "fmt_mp4_v27_t1",
+      "tier": 1,
+      "target": "MP4",
+      "pattern": "(?<![A-Za-z])M +P ?四",
+      "ignore_case": true,
+      "fts_probes": [
+        "M P 四",
+        "M P四"
+      ],
+      "note": "『M P 四』->『MP4』"
+    },
+    {
+      "id": "fmt_mp5_v27_t1",
+      "tier": 1,
+      "target": "MP5",
+      "pattern": "(?<![A-Za-z])M +P ?五",
+      "ignore_case": true,
+      "fts_probes": [
+        "M P 五",
+        "M P五"
+      ],
+      "note": "『M P 五』->『MP5』"
+    },
+    {
+      "id": "fmt_ssr_v27_t1",
+      "tier": 1,
+      "target": "SSR",
+      "pattern": "(?<![A-Za-z])S +S ?二",
+      "ignore_case": true,
+      "fts_probes": [
+        "S S 二",
+        "S S二"
+      ],
+      "note": "『S S 二』->『SSR』"
+    },
+    {
+      "id": "slang_lubo_v27_t2",
+      "tier": 2,
+      "target": "录播",
+      "pattern": "(?<=上)路播|路播(?=，请看)",
+      "fts_probes": [
+        "上路播",
+        "路播"
+      ],
+      "note": "『上路播』->『上录播』，避开『一路播到』"
+    },
+    {
+      "id": "slang_qitasu_v27_t2",
+      "tier": 2,
+      "target": "其他塑",
+      "pattern": "(?<=什么)其他树(?=也都可以)",
+      "fts_probes": [
+        "其他树"
+      ],
+      "note": "动物塑『其他树也都可以』->『其他塑也都可以』"
+    },
+    {
+      "id": "game_ww_suikai_v27_t1",
+      "tier": 1,
+      "target": "碎铠",
+      "pattern": "[碎穗]凯(?!旋门)",
+      "fts_probes": [
+        "碎凯",
+        "穗凯"
+      ],
+      "note": "鸣潮4.0穿戴机甲『碎铠』误识为『碎凯/穗凯』，保护『梦碎凯旋门』"
+    },
+    {
+      "id": "game_ww_jinzhoubei_v27_t1",
+      "tier": 1,
+      "target": "今州杯",
+      "pattern": "金舟杯",
+      "fts_probes": [
+        "金舟杯"
+      ],
+      "note": "鸣潮赛事『今州杯』误识为『金舟杯』"
+    },
+    {
+      "id": "game_ww_huanyuqiongying_v27_t1",
+      "tier": 1,
+      "target": "寰宇琼英",
+      "pattern": "环宇琼英",
+      "fts_probes": [
+        "环宇琼英"
+      ],
+      "note": "鸣潮爱弥斯『寰宇琼英』礼盒误识"
+    },
+    {
+      "id": "game_ww_xinlianbang_fang_v27_t1",
+      "tier": 1,
+      "target": "新联邦",
+      "pattern": "新联方",
+      "fts_probes": [
+        "新联方"
+      ],
+      "note": "鸣潮4.0『新联邦』误识为『新联方』"
+    },
+    {
+      "id": "game_ww_yinlin_v27_t2",
+      "tier": 2,
+      "target": "吟霖",
+      "pattern": "银领|银铃(?=(?:岂不是可以站起来|的大头团|的[，,。]))",
+      "fts_probes": [
+        "银领",
+        "银铃"
+      ],
+      "note": "鸣潮角色『吟霖』误识为『银领/银铃』"
+    },
+    {
+      "id": "game_lumi_title_v27_t1",
+      "tier": 1,
+      "target": "闪耀吧噜咪",
+      "pattern": "闪愿吧噜咪",
+      "fts_probes": [
+        "闪愿吧"
+      ],
+      "note": "游戏名『闪耀吧噜咪』误识为『闪愿吧噜咪』"
+    },
+    {
+      "id": "game_lumi_xingyuanjie_v27_t1",
+      "tier": 1,
+      "target": "星愿节",
+      "pattern": "心[要耀]节",
+      "fts_probes": [
+        "心要节",
+        "心耀节"
+      ],
+      "note": "闪耀吧噜咪活动『星愿节』误识为『心要节/心耀节』"
+    },
+    {
+      "id": "game_delta_puba_v27_t2",
+      "tier": 2,
+      "target": "普巴",
+      "pattern": "(?:(?<=打)|(?<=出过))普八",
+      "fts_probes": [
+        "普八"
+      ],
+      "note": "三角洲普通巴克什简称『普巴』误识为『普八』"
+    },
+    {
+      "id": "game_ranshaodan_v27_t1",
+      "tier": 1,
+      "target": "燃烧弹",
+      "pattern": "燃烧蛋",
+      "fts_probes": [
+        "燃烧蛋"
+      ],
+      "note": "射击游戏道具『燃烧弹』误识为『燃烧蛋』"
+    },
+    {
+      "id": "game_touyigetouzi_v27_t1",
+      "tier": 1,
+      "target": "骰子",
+      "pattern": "(?<=投一个)[头投]子",
+      "fts_probes": [
+        "投一个头子",
+        "投一个投子"
+      ],
+      "note": "『投一个头子/投子』->『投一个骰子』"
+    },
+    {
+      "id": "place_zhijiang_in_to_v27_t2",
+      "tier": 2,
+      "target": "枝江",
+      "pattern": "(?:(?:(?<=我们在)|(?<=咱们在)|(?<=嘉然在)|(?<=然然在)|(?<=贝拉在)|(?<=乃琳在)|(?<=向晚在)|(?<=心宜在)|(?<=思诺在)|(?<=我在)|(?<=回)|(?<=来)|(?<=去))浙江(?=(?:出门|做客|上班|上什么班|之后|以后|之前|以前|海边|的话|都是|玩的|考古|聊天|的客厅|就要|彩排|之外|影业|江边|工作|任职|称王称霸|五年以上|遇到过|也就))|浙江(?=不是地狱|的建筑|，浙江))",
+      "fts_probes": [
+        "在浙江",
+        "回浙江",
+        "来浙江",
+        "去浙江",
+        "浙江不是地狱",
+        "浙江的建筑",
+        "浙江，浙江"
+      ],
+      "note": "高频高置信『在/来/回/去浙江』->『枝江』，严格避开浙江省菜系与真实机构"
+    },
+    {
+      "id": "fmt_spaced_ptt_v27_t1",
+      "tier": 1,
+      "target": "PTT",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))P +T +T(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])P +T +T(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "P T T"
+      ],
+      "note": "中文语境合并逐字母拆开的 P T T -> PTT"
+    },
+    {
+      "id": "fmt_spaced_txt_v27_t1",
+      "tier": 1,
+      "target": "TXT",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))T +X +T(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])T +X +T(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "T X T"
+      ],
+      "note": "中文语境合并逐字母拆开的 T X T -> TXT"
+    },
+    {
+      "id": "fmt_spaced_gaba_v27_t1",
+      "tier": 1,
+      "target": "GABA",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))G +A +B +A(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])G +A +B +A(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "G A B A"
+      ],
+      "note": "中文语境合并逐字母拆开的 G A B A -> GABA"
+    },
+    {
+      "id": "fmt_spaced_okok_v27_t1",
+      "tier": 1,
+      "target": "OK OK",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))O +K +O +K(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])O +K +O +K(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "O K O K"
+      ],
+      "note": "中文语境合并逐字母拆开的 O K O K -> OK OK"
+    },
+    {
+      "id": "fmt_spaced_2l_rp_v27_t1",
+      "tier": 1,
+      "target": "RP",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))R +P(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "ignore_case": true,
+      "fts_probes": [
+        "R P"
+      ],
+      "note": "中文双侧边界合并 R P -> RP，严格保护英文短语"
+    },
+    {
+      "id": "fmt_spaced_2l_ky_v27_t1",
+      "tier": 1,
+      "target": "KY",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))K +Y(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "ignore_case": true,
+      "fts_probes": [
+        "K Y"
+      ],
+      "note": "中文双侧边界合并 K Y -> KY，严格保护英文短语"
+    },
+    {
+      "id": "fmt_spaced_2l_pc_v27_t1",
+      "tier": 1,
+      "target": "PC",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))P +C(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "ignore_case": true,
+      "fts_probes": [
+        "P C"
+      ],
+      "note": "中文双侧边界合并 P C -> PC，严格保护英文短语"
+    },
+    {
+      "id": "fmt_spaced_2l_cs_v27_t1",
+      "tier": 1,
+      "target": "CS",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))C +S(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "ignore_case": true,
+      "fts_probes": [
+        "C S"
+      ],
+      "note": "中文双侧边界合并 C S -> CS，严格保护英文短语"
+    },
+    {
+      "id": "fmt_spaced_2l_tv_v27_t1",
+      "tier": 1,
+      "target": "TV",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))T +V(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "ignore_case": true,
+      "fts_probes": [
+        "T V"
+      ],
+      "note": "中文双侧边界合并 T V -> TV，严格保护英文短语"
+    },
+    {
+      "id": "fmt_spaced_2l_kd_v27_t1",
+      "tier": 1,
+      "target": "KD",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))K +D(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "ignore_case": true,
+      "fts_probes": [
+        "K D"
+      ],
+      "note": "中文双侧边界合并 K D -> KD，严格保护英文短语"
+    },
+    {
+      "id": "fmt_spaced_2l_pr_v27_t1",
+      "tier": 1,
+      "target": "PR",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))P +R(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "ignore_case": true,
+      "fts_probes": [
+        "P R"
+      ],
+      "note": "中文双侧边界合并 P R -> PR，严格保护英文短语"
     }
   ],
   "fuzzy_groups": [
@@ -14951,6 +15321,18 @@
     [
       "糕手杯",
       "高手杯"
+    ],
+    [
+      "PPT",
+      "PTT"
+    ],
+    [
+      "BK0717",
+      "BK零七幺七"
+    ],
+    [
+      "碎铠",
+      "隧铠"
     ]
   ]
 }
