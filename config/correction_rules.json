@@ -12858,6 +12858,372 @@
         "P R"
       ],
       "note": "中文双侧边界合并 P R -> PR，严格保护英文短语"
+    },
+    {
+      "id": "glyph_shenme_v28_t1",
+      "tier": 1,
+      "target": "什么",
+      "pattern": "什幺",
+      "fts_probes": [
+        "什幺"
+      ],
+      "note": "异体字 U+5E7A 幺 -> 么 规整"
+    },
+    {
+      "id": "glyph_zenme_v28_t1",
+      "tier": 1,
+      "target": "怎么",
+      "pattern": "怎幺",
+      "fts_probes": [
+        "怎幺"
+      ],
+      "note": "异体字 U+5E7A 幺 -> 么 规整"
+    },
+    {
+      "id": "glyph_name_v28_t1",
+      "tier": 1,
+      "target": "那么",
+      "pattern": "那幺",
+      "fts_probes": [
+        "那幺"
+      ],
+      "note": "异体字 U+5E7A 幺 -> 么 规整"
+    },
+    {
+      "id": "glyph_zheme_v28_t1",
+      "tier": 1,
+      "target": "这么",
+      "pattern": "这幺",
+      "fts_probes": [
+        "这幺"
+      ],
+      "note": "异体字 U+5E7A 幺 -> 么 规整"
+    },
+    {
+      "id": "glyph_duome_v28_t1",
+      "tier": 1,
+      "target": "多么",
+      "pattern": "多幺",
+      "fts_probes": [
+        "多幺"
+      ],
+      "note": "异体字 U+5E7A 幺 -> 么 规整"
+    },
+    {
+      "id": "nick_xinyi_nibao_v28_t2",
+      "tier": 2,
+      "target": "宜宝",
+      "pattern": "(?<![爱谢想喊叫当是给哄逗])你宝(?!宝|贝|子|箱|物|石|藏|贵)",
+      "up_names": [
+        "心宜"
+      ],
+      "fts_probes": [
+        "你宝"
+      ],
+      "note": "心宜直播间自称『宜宝』误识为『你宝』，严格保护爱你宝宝/你宝贝"
+    },
+    {
+      "id": "nick_xinyi_yibao_yi_v28_t2",
+      "tier": 2,
+      "target": "宜宝",
+      "pattern": "(?<![所可难足])以宝(?!宝|贝|箱|物|石)",
+      "up_names": [
+        "心宜"
+      ],
+      "fts_probes": [
+        "以宝"
+      ],
+      "note": "心宜直播间『以宝』->『宜宝』，避开所以宝宝"
+    },
+    {
+      "id": "nick_xinyi_yibao_intent_v28_t2",
+      "tier": 2,
+      "target": "宜宝",
+      "pattern": "(?<!在)意宝(?!宝|贝)",
+      "up_names": [
+        "心宜"
+      ],
+      "fts_probes": [
+        "意宝"
+      ],
+      "note": "心宜直播间『意宝』->『宜宝』，避开不要在意宝"
+    },
+    {
+      "id": "nick_nailin_laibao_v28_t2",
+      "tier": 2,
+      "target": "乃宝",
+      "pattern": "(?<![数多原刚进出回过上下来])来宝(?!宝|贝|子|箱|灯|物|石|库|儿)",
+      "up_names": [
+        "乃琳"
+      ],
+      "fts_probes": [
+        "来宝"
+      ],
+      "note": "乃琳直播间『来宝』->『乃宝』，避开数来宝/刚来宝宝"
+    },
+    {
+      "id": "nick_nailin_nanbao_v28_t2",
+      "tier": 2,
+      "target": "乃宝",
+      "pattern": "南宝(?!石|贝|宝|山|村|寺|镇|区)",
+      "up_names": [
+        "嘉然"
+      ],
+      "fts_probes": [
+        "南宝"
+      ],
+      "note": "嘉然直播间28/28『南宝』均指乃琳（乃宝）"
+    },
+    {
+      "id": "nick_nailin_lingbao_v28_t2",
+      "tier": 2,
+      "target": "琳宝",
+      "pattern": "(?<![福精])灵宝(?!地|宝|贝|山)",
+      "up_names": [
+        "乃琳"
+      ],
+      "fts_probes": [
+        "灵宝"
+      ],
+      "note": "乃琳直播间『灵宝』->『琳宝』，避开福灵宝地/精灵宝宝"
+    },
+    {
+      "id": "nick_nailin_lailaoshi_v28_t2",
+      "tier": 2,
+      "target": "乃老师",
+      "pattern": "(?<!接下)来老师(?=太强|好强|真强|来|请|帮|说)",
+      "up_names": [
+        "乃琳"
+      ],
+      "fts_probes": [
+        "来老师"
+      ],
+      "note": "乃琳直播间『来老师』->『乃老师』，避开接下来老师"
+    },
+    {
+      "id": "nick_xiangwan_wanbao_wan_v28_t2",
+      "tier": 2,
+      "target": "晚宝",
+      "pattern": "万宝(?!路|龙|宝|贝|囊|箱|库)",
+      "up_names": [
+        "向晚"
+      ],
+      "fts_probes": [
+        "万宝"
+      ],
+      "note": "向晚直播间『万宝』->『晚宝』"
+    },
+    {
+      "id": "nick_xiangwan_wanbao_done_v28_t2",
+      "tier": 2,
+      "target": "晚宝",
+      "pattern": "(?<![集讨卖吃喝用写做打看听买拿送发跳])完宝(?!宝|贝|箱|物|石)",
+      "up_names": [
+        "向晚"
+      ],
+      "fts_probes": [
+        "完宝"
+      ],
+      "note": "向晚直播间『完宝』->『晚宝』"
+    },
+    {
+      "id": "nick_xiangwan_xiaowan_wan_v28_t2",
+      "tier": 2,
+      "target": "小晚",
+      "pattern": "小万(?!一|岁|块|年|字|人|个|粉|元|美|能|事|物)",
+      "up_names": [
+        "向晚"
+      ],
+      "fts_probes": [
+        "小万"
+      ],
+      "note": "向晚直播间12/12『小万』->『小晚』"
+    },
+    {
+      "id": "nick_xiangwan_xiaowan_done_v28_t2",
+      "tier": 2,
+      "target": "小晚",
+      "pattern": "小完(?!全|成|美)",
+      "up_names": [
+        "向晚"
+      ],
+      "fts_probes": [
+        "小完"
+      ],
+      "note": "向晚直播间『小完』->『小晚』"
+    },
+    {
+      "id": "nick_xiangwan_xiaowan_wanzi_v28_t2",
+      "tier": 2,
+      "target": "小晚",
+      "pattern": "小丸(?!子)",
+      "up_names": [
+        "向晚"
+      ],
+      "fts_probes": [
+        "小丸"
+      ],
+      "note": "向晚直播间『小丸』->『小晚』，严格避开小丸子"
+    },
+    {
+      "id": "nick_sinuo_ruobao_v28_t2",
+      "tier": 2,
+      "target": "诺宝",
+      "pattern": "(?:若宝(?!宝|贝)|(?<!掉)落宝(?!宝|贝|物|箱))",
+      "up_names": [
+        "思诺"
+      ],
+      "fts_probes": [
+        "若宝",
+        "落宝"
+      ],
+      "note": "思诺直播间『若宝/落宝』->『诺宝』，避开掉落宝物"
+    },
+    {
+      "id": "nick_sinuo_xiaoruo_v28_t2",
+      "tier": 2,
+      "target": "小诺",
+      "pattern": "小若(?!宝|子)",
+      "up_names": [
+        "思诺"
+      ],
+      "fts_probes": [
+        "小若"
+      ],
+      "note": "思诺直播间『小若』->『小诺』"
+    },
+    {
+      "id": "nick_jiaran_lanbi_v28_t2",
+      "tier": 2,
+      "target": "然比",
+      "pattern": "(?:蓝比(?!较)|人比(?=救救|[，,。！？!?]$))",
+      "up_names": [
+        "嘉然"
+      ],
+      "fts_probes": [
+        "蓝比",
+        "人比"
+      ],
+      "note": "嘉然直播间『蓝比/人比』->『然比』，避开人比较少"
+    },
+    {
+      "id": "nick_xiangwan_wanzhidao_v28_t2",
+      "tier": 2,
+      "target": "晚指导",
+      "pattern": "(?<![晚更比小都向])晚知道(?!什么|了|这|那|他|她|我|你)",
+      "max_pub_date": "2024-06-01",
+      "fts_probes": [
+        "晚知道"
+      ],
+      "note": "向晚时期48/48『晚知道』->『晚指导』，避开向晚知道/晚晚知道/更晚知道"
+    },
+    {
+      "id": "nick_xiangwan_xiaoxiangwan_v28_t1",
+      "tier": 1,
+      "target": "小向晚",
+      "pattern": "小象玩(?!偶|具)",
+      "fts_probes": [
+        "小象玩"
+      ],
+      "note": "35/35『小象玩』->『小向晚』，严格避开小象玩偶/小象玩具"
+    },
+    {
+      "id": "nick_xiangwan_aba_v28_t1",
+      "tier": 1,
+      "target": "Ava",
+      "pattern": "A +B +A(?= ?向晚)",
+      "ignore_case": true,
+      "fts_probes": [
+        "A B A向晚",
+        "A B A 向晚"
+      ],
+      "note": "『A B A向晚』->『Ava向晚』"
+    },
+    {
+      "id": "cp_tangciwan_v28_t2",
+      "tier": 2,
+      "target": "糖瓷碗",
+      "pattern": "(?<![一那这])(?<!那个)(?<!还有)搪瓷碗(?!的热水|儿，还有搪瓷|喝|盛|装|吃|端|洗|买)",
+      "fts_probes": [
+        "搪瓷碗"
+      ],
+      "note": "嘉晚饭粉丝称呼『搪瓷碗』->『糖瓷碗』，保护实体搪瓷碗"
+    },
+    {
+      "id": "member_jiale_jiale_v28_t2",
+      "tier": 2,
+      "target": "珈乐",
+      "pattern": "(?<!更)(?<!大)(?<!万)(?<!十万)嘉乐",
+      "max_pub_date": "2022-05-10",
+      "fts_probes": [
+        "嘉乐"
+      ],
+      "note": "2021-2022五人时期『嘉乐』->『珈乐』"
+    },
+    {
+      "id": "fan_beijixing_juxing_v28_t1",
+      "tier": 1,
+      "target": "贝极星",
+      "pattern": "[被贝]巨星",
+      "up_names": [
+        "贝拉"
+      ],
+      "fts_probes": [
+        "被巨星",
+        "贝巨星"
+      ],
+      "note": "贝拉直播间『被巨星/贝巨星』->『贝极星』"
+    },
+    {
+      "id": "fan_xinqiuyi_xingqiuyi_v28_t1",
+      "tier": 1,
+      "target": "心球仪",
+      "pattern": "星球乙",
+      "fts_probes": [
+        "星球乙"
+      ],
+      "note": "3/3『星球乙』->『心球仪』"
+    },
+    {
+      "id": "place_zhijiang_dehua_v28_t1",
+      "tier": 1,
+      "target": "枝江的话",
+      "pattern": "浙江的话",
+      "fts_probes": [
+        "浙江的话"
+      ],
+      "note": "全库12/12『浙江的话』->『枝江的话』"
+    },
+    {
+      "id": "slang_shoushouwei_v28_t1",
+      "tier": 1,
+      "target": "收收味",
+      "pattern": "收收胃",
+      "fts_probes": [
+        "收收胃"
+      ],
+      "note": "全库4/4『收收胃』->『收收味』"
+    },
+    {
+      "id": "slang_anke_ankou_v28_t2",
+      "tier": 2,
+      "target": "安可",
+      "pattern": "(?<!招聘)安口",
+      "fts_probes": [
+        "安口"
+      ],
+      "note": "全库7/7『安口』->『安可』（含演唱会安可与鸣潮角色安可）"
+    },
+    {
+      "id": "brand_asoul_ashou_typo_v28_t1",
+      "tier": 1,
+      "target": "A-SOUL",
+      "pattern": "A[受守](?=啊成员|后世)",
+      "fts_probes": [
+        "A受",
+        "A守"
+      ],
+      "note": "『A受/A守』->『A-SOUL』，保留爱称『A手』并通过fuzzy互通"
     }
   ],
   "fuzzy_groups": [
