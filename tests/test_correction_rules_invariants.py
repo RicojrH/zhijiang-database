@@ -437,3 +437,45 @@ def test_v21_recent_audit_additions_and_protections():
         ]
     )
     assert sc_new[2] != "天都亮了 梦该醒了" and ("Baby" in sc_new[2] or "宝贝" in sc_new[2])
+
+    # v2.6 跨场次与多视角深挖规则及误伤护栏
+    assert (
+        apply_domain_corrections(
+            "关注乃琳 queen、贝拉 Kira 和思诺 snow；哪林和哪琳来了，奶梨老师和奶淇老师好。",
+            up_name="嘉然",
+            pub_date="2026-10-09",
+        )
+        == "关注乃琳Queen、贝拉kira 和思诺snow；乃琳和乃琳来了，乃琳老师和乃琳老师好。"
+    )
+    assert (
+        apply_domain_corrections(
+            "贝雷爸的家贝可以搜到哦，嘉北唱点老歌吧，欢迎报名加贝斯教课，静待贝雷和近代贝蕾，风雨花与风雨画，绽放不露、绽放不容、绽放不露木，跳心跳跳投屏。",
+            up_name="嘉然",
+            pub_date="2026-05-15",
+        )
+        == "蓓蕾Bud嘉贝可以搜到哦，嘉贝唱点老歌吧，欢迎报名嘉贝私教课，静待蓓蕾和静待蓓蕾，风与花与风与花，绽放Bloom、绽放Bloom、绽放Bloom，跳心跳同频。"
+    )
+    assert (
+        apply_domain_corrections(
+            "浙江永远的快和枝江送面儿宝，我是浙江H一姐，老天坨和睁眼坨加油，我是坨，再见了。加贝莉娜和小墨笔，小狗锁，小严沙老师。",
+            up_name="嘉然",
+            pub_date="2026-12-11",
+        )
+        == "枝江永远的困和枝江聪明二宝，我是枝江HE姐，老天驼和睁眼驼加油，我是驼，再见了。嘉贝莉娜和小莫比，小钩锁，小连杀老师。"
+    )
+    assert (
+        apply_domain_corrections(
+            "结局算是B E还是H E呢？先看O P再听E D，用 Q Q 音乐，把 A B C D 全调真心，恋爱 I N G 我的 L O V E，这是 Z Z Z。",
+            up_name="嘉然",
+            pub_date="2026-11-01",
+        )
+        == "结局算是BE还是HE呢？先看OP再听ED，用 QQ 音乐，把 ABCD 全调真心，恋爱 ING 我的 LOVE，这是 ZZZ。"
+    )
+    assert (
+        apply_domain_corrections(
+            "贝雷猫和贝雷帽、八十贝雷、贝雷亚坦、曾遇上几多风雨花、绽放不一样的光芒、枝江永远的快乐、我是坨空气、a b c d e f g、Be a secret dreamer, He is a boy, 我q他对q q他。",
+            up_name="贝拉",
+            pub_date="2026-11-16",
+        )
+        == "贝雷猫和贝雷帽、八十贝雷、贝雷亚坦、曾遇上几多风雨花、绽放不一样的光芒、枝江永远的快乐、我是坨空气、a b c d e f g、Be a secret dreamer, He is a boy, 我q他对q q他。"
+    )

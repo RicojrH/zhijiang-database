@@ -11649,6 +11649,845 @@
         "变走"
       ],
       "note": "鸣潮战斗术语『变奏』误识为变走/便走纠偏，严格避开随便走走"
+    },
+    {
+      "id": "official_nailin_queen_space_v26_t1",
+      "tier": 1,
+      "target": "乃琳Queen",
+      "pattern": "乃琳 +queen(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "乃琳 queen"
+      ],
+      "note": "官方账号名 乃琳 queen -> 乃琳Queen 空格与大小写规整"
+    },
+    {
+      "id": "official_beila_kira_space_v26_t1",
+      "tier": 1,
+      "target": "贝拉kira",
+      "pattern": "贝拉 +kira(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "贝拉 kira"
+      ],
+      "note": "官方账号名 贝拉 Kira -> 贝拉kira 空格与大小写规整"
+    },
+    {
+      "id": "official_sinuo_snow_space_v26_t1",
+      "tier": 1,
+      "target": "思诺snow",
+      "pattern": "思诺 +snow(?![A-Za-z])",
+      "ignore_case": true,
+      "fts_probes": [
+        "思诺 snow"
+      ],
+      "note": "官方账号名 思诺 snow -> 思诺snow 空格规整"
+    },
+    {
+      "id": "member_nailin_nalin_v26_t1",
+      "tier": 1,
+      "target": "乃琳",
+      "pattern": "哪[林琳]",
+      "fts_probes": [
+        "哪林",
+        "哪琳"
+      ],
+      "note": "全库18/18『哪林/哪琳』均为乃琳误识"
+    },
+    {
+      "id": "nick_nailinlaoshi_naili_v26_t2",
+      "tier": 2,
+      "target": "乃琳老师",
+      "pattern": "(?:奶梨|奶淇|乃梨|奶林|乃林)老师",
+      "fts_probes": [
+        "奶梨老师",
+        "奶淇老师",
+        "乃梨老师",
+        "奶林老师",
+        "乃林老师"
+      ],
+      "note": "多视角核实的『奶梨老师/奶淇老师』->『乃琳老师』"
+    },
+    {
+      "id": "nick_beila_lala_lale_v26_t2",
+      "tier": 2,
+      "target": "拉拉",
+      "pattern": "拉了(?=拉了|，你(?:可以|把|看|怎么|每天|有奖杯)|来唱)",
+      "fts_probes": [
+        "拉了"
+      ],
+      "note": "呼语及唱歌分工语境下『拉了』->『拉拉』纠偏，严格避开动词拉了"
+    },
+    {
+      "id": "member_jiaran_residual_cute_v26_t2",
+      "tier": 2,
+      "target": "嘉然",
+      "pattern": "家人(?=有多可爱|多可爱|好棒|太棒)",
+      "fts_probes": [
+        "家人有多",
+        "家人多可",
+        "家人好棒",
+        "家人太棒"
+      ],
+      "note": "多视角对齐补齐『家人有多可爱』->『嘉然有多可爱』"
+    },
+    {
+      "id": "nick_jiaran_tina_cute_v26_t2",
+      "tier": 2,
+      "target": "蒂娜",
+      "pattern": "(?:Tina|缇娜)(?=有多可爱|多可爱|好可爱|太可爱)",
+      "ignore_case": true,
+      "fts_probes": [
+        "Tina",
+        "缇娜"
+      ],
+      "note": "多视角对齐补齐『Tina有多可爱』->『蒂娜有多可爱』"
+    },
+    {
+      "id": "meme_zhijiang_yongyuandekun_v26_t1",
+      "tier": 1,
+      "target": "枝江永远的困",
+      "pattern": "(?:(?:浙江|之间|这将|指甲|只叫)永远的困|(?:枝江|浙江)永远的快(?!乐))",
+      "fts_probes": [
+        "永远的困",
+        "永远的快"
+      ],
+      "note": "乃琳称号/游戏ID『枝江永远的困』同音误识，保护『枝江永远的快乐』"
+    },
+    {
+      "id": "meme_yongyuandekun_kill_v26_t2",
+      "tier": 2,
+      "target": "永远的困",
+      "pattern": "永远的快(?=击杀)",
+      "fts_probes": [
+        "永远的快击杀"
+      ],
+      "note": "游戏击杀播报『永远的快击杀』->『永远的困击杀』"
+    },
+    {
+      "id": "meme_zhijiang_congmingerbao_v26_t1",
+      "tier": 1,
+      "target": "枝江聪明二宝",
+      "pattern": "枝江送面儿宝",
+      "fts_probes": [
+        "送面儿宝"
+      ],
+      "note": "贝拉称号『枝江聪明二宝』误识为『枝江送面儿宝』"
+    },
+    {
+      "id": "meme_he_jie_v26_t2",
+      "tier": 2,
+      "target": "HE姐",
+      "pattern": "H一姐",
+      "ignore_case": true,
+      "fts_probes": [
+        "H一姐"
+      ],
+      "note": "嘉然梗『我是枝江HE姐』误识为『H一姐』"
+    },
+    {
+      "id": "staff_tuo_named_v26_t1",
+      "tier": 1,
+      "target": "驼",
+      "pattern": "(?:(?:(?<=老天|睁眼)|(?<=救一下)|(?<=都怪他坏))坨|(?<=我是)坨(?![A-Za-z0-9\\u4e00-\\u9fff]))",
+      "fts_probes": [
+        "老天坨",
+        "睁眼坨",
+        "坏坨",
+        "救一下坨",
+        "我是坨"
+      ],
+      "note": "工作人员『老天驼/睁眼驼/坏驼/救一下驼/我是驼』纠偏，严格避开『我是坨空气』与量词一坨"
+    },
+    {
+      "id": "song_beilei_bud_v26_t1",
+      "tier": 1,
+      "target": "蓓蕾Bud",
+      "pattern": "(?:贝雷|贝蕾|蓓蕾)[爸霸巴]的",
+      "fts_probes": [
+        "贝雷爸",
+        "贝雷霸",
+        "贝雷巴",
+        "贝蕾爸",
+        "贝蕾霸",
+        "蓓蕾爸",
+        "蓓蕾霸"
+      ],
+      "note": "口语提及双人曲《蓓蕾Bud》误识为『贝雷爸的/贝雷霸的/贝雷巴的』"
+    },
+    {
+      "id": "song_jingdai_beilei_v26_t1",
+      "tier": 1,
+      "target": "静待蓓蕾",
+      "pattern": "(?:近代|静待)(?:贝雷|贝蕾|蓓蕾)",
+      "fts_probes": [
+        "近代贝雷",
+        "近代贝蕾",
+        "近代蓓蕾",
+        "静待贝雷",
+        "静待贝蕾"
+      ],
+      "note": "口语词『静待蓓蕾』误识为『近代贝雷/近代蓓蕾/静待贝雷』"
+    },
+    {
+      "id": "song_beilei_v26_t2",
+      "tier": 2,
+      "target": "蓓蕾",
+      "pattern": "(?:贝蕾|(?<!头上吹)(?<!八十)贝雷(?!帽|猫|塔|军|亚))",
+      "fts_probes": [
+        "贝蕾",
+        "贝雷"
+      ],
+      "note": "全库核实的原创曲《蓓蕾》误识为『贝蕾/贝雷』，严格保护贝雷帽/贝雷猫/贝雷塔/贝雷亚坦/八十贝雷"
+    },
+    {
+      "id": "cp_jiabei_sijiaoke_v26_t1",
+      "tier": 1,
+      "target": "嘉贝私教课",
+      "pattern": "加贝斯教课",
+      "fts_probes": [
+        "加贝斯教课"
+      ],
+      "note": "嘉然贝拉双人企划『嘉贝私教课』误识纠偏"
+    },
+    {
+      "id": "cp_jiabei_ctx_v26_t2",
+      "tier": 2,
+      "target": "嘉贝",
+      "pattern": "(?:(?:(?<=蓓蕾Bud的)|(?<=蓓蕾Bud)|(?<=乃贝还是)|(?<=蓓蕾的))(?:家贝|加贝|嘉北)|嘉北(?=唱点|唱的|双人))",
+      "fts_probes": [
+        "家贝",
+        "加贝",
+        "嘉北"
+      ],
+      "note": "高置信双人语境『家贝/加贝/嘉北』->『嘉贝』，避开嘉贝莉娜与普通词"
+    },
+    {
+      "id": "song_fengyuhua_v26_t2",
+      "tier": 2,
+      "target": "风与花",
+      "pattern": "(?<!几多)风雨[花画]",
+      "fts_probes": [
+        "风雨花",
+        "风雨画"
+      ],
+      "note": "全库35/35原创曲《风与花》误识为『风雨花/风雨画』，保护粤语歌词『曾遇上几多风雨花』"
+    },
+    {
+      "id": "song_zhanfang_bloom_v26_t1",
+      "tier": 1,
+      "target": "绽放Bloom",
+      "pattern": "绽放不(?:露木|露面|落幕|露|容|落(?=》|吗))",
+      "fts_probes": [
+        "绽放不露",
+        "绽放不容",
+        "绽放不落"
+      ],
+      "note": "全库9/9团曲《绽放Bloom》口语误识纠偏，严格保护绽放不朽/不一样/不如"
+    },
+    {
+      "id": "song_xintiaotongpin_v26_t1",
+      "tier": 1,
+      "target": "心跳同频",
+      "pattern": "心跳跳?(?:投屏|同屏|同平|铜瓶)",
+      "fts_probes": [
+        "心跳投屏",
+        "心跳跳投屏",
+        "心跳同屏",
+        "心跳同平"
+      ],
+      "note": "团曲《心跳同频》口语提及误识为『心跳投屏/心跳跳投屏/心跳同屏』"
+    },
+    {
+      "id": "song_kunjiubuqilai_v26_t2",
+      "tier": 2,
+      "target": "困就不起来",
+      "pattern": "(?<=[听唱放跳首《])困就起不来",
+      "fts_probes": [
+        "困就起不来"
+      ],
+      "note": "歌曲语境『听困就起不来』->《困就不起来》"
+    },
+    {
+      "id": "place_zhijiang_huashiren_v26_t1",
+      "tier": 1,
+      "target": "枝江话事人",
+      "pattern": "(?:枝江|浙江)话市人",
+      "fts_probes": [
+        "话市人"
+      ],
+      "note": "『浙江话市人』->『枝江话事人』"
+    },
+    {
+      "id": "place_zhijiang_diyu_v26_t2",
+      "tier": 2,
+      "target": "枝江地狱",
+      "pattern": "(?:浙江地狱|(?:枝江|浙江)地域(?=运动服))",
+      "fts_probes": [
+        "浙江地狱",
+        "地域运动服"
+      ],
+      "note": "『浙江地域运动服/浙江地狱』->『枝江地狱』"
+    },
+    {
+      "id": "place_zhijiang_deep_ctx_v26_t2",
+      "tier": 2,
+      "target": "枝江",
+      "pattern": "(?:(?<=全)浙江(?=，还要全世界)|(?:(?<=我们可是)|(?<=这里是)|(?<=刚来)|(?<=初来)|(?<=回来)|(?<=还在)|(?<=待在)|(?<=留在)|(?<=咱))浙江(?!(?:省|卫视|电视|杭州|宁波|温州|绍兴|嘉兴|湖州|金华|义乌|舟山|台州|衢州|丽水|人|话|方言))|浙江(?=(?:唯一|偶像|五人|四人|三人|女团|男团|好声音|春晚|夜市|运动会|辩论|车站|后台|话事人|流星雨|的发型师|录音室|练习室|动捕|小分队|F4| ?gamer| ?H ?E| ?B ?E|HE姐|BE姐))|(?<=来)浙江(?=不直播)|(?<=不直播来)浙江)",
+      "fts_probes": [
+        "全浙江",
+        "我们可是浙江",
+        "这里是浙江",
+        "咱浙江",
+        "刚来浙江",
+        "初来浙江",
+        "回来浙江",
+        "还在浙江",
+        "待在浙江",
+        "留在浙江",
+        "浙江唯一",
+        "浙江偶像",
+        "浙江五人",
+        "浙江四人",
+        "浙江三人",
+        "浙江女团",
+        "浙江车站",
+        "浙江后台",
+        "浙江流星雨",
+        "浙江的发型师",
+        "浙江录音室",
+        "浙江练习室",
+        "浙江动捕",
+        "浙江gamer",
+        "浙江HE",
+        "浙江 H",
+        "浙江B",
+        "来浙江不直播"
+      ],
+      "note": "直播间高频高置信『浙江』->『枝江』语境补齐，严格排除浙江省/城市/卫视/方言/浙江人"
+    },
+    {
+      "id": "slang_haohomie_v26_t2",
+      "tier": 2,
+      "target": "好homie",
+      "pattern": "好后米",
+      "fts_probes": [
+        "好后米"
+      ],
+      "note": "『好后米』->『好homie』（保留常见中文梗写法『好厚米』并通过fuzzy互通）"
+    },
+    {
+      "id": "game_ww_jiabeilina_v26_t1",
+      "tier": 1,
+      "target": "嘉贝莉娜",
+      "pattern": "加贝莉娜",
+      "fts_probes": [
+        "加贝莉娜"
+      ],
+      "note": "鸣潮角色『嘉贝莉娜』误识为『加贝莉娜』补齐"
+    },
+    {
+      "id": "game_ww_xiaomobi_v26_t1",
+      "tier": 1,
+      "target": "小莫比",
+      "pattern": "小墨笔",
+      "fts_probes": [
+        "小墨笔"
+      ],
+      "note": "鸣潮4.0露西尔伙伴『小莫比』误识为『小墨笔』"
+    },
+    {
+      "id": "game_ww_gousuo_v26_t2",
+      "tier": 2,
+      "target": "钩锁",
+      "pattern": "(?:(?<=小)|(?<=我的)|(?<=这里有)|(?<=吃了)|(?<=用)|(?<=拿))狗锁",
+      "fts_probes": [
+        "狗锁"
+      ],
+      "note": "鸣潮探索工具『钩锁/小钩锁』误识为『狗锁/小狗锁』"
+    },
+    {
+      "id": "cv_xiaoliansha_xiaoyansha_v26_t1",
+      "tier": 1,
+      "target": "小连杀",
+      "pattern": "小严沙",
+      "fts_probes": [
+        "小严沙"
+      ],
+      "note": "配音演员『小连杀』多视角核实误识为『小严沙』"
+    },
+    {
+      "id": "game_pgr_gaoshoubei_v26_t2",
+      "tier": 2,
+      "target": "糕手杯",
+      "pattern": "高手杯",
+      "up_names": [
+        "贝拉"
+      ],
+      "min_pub_date": "2026-12-01",
+      "fts_probes": [
+        "高手杯"
+      ],
+      "note": "贝拉战双赛事『糕手杯』误识为『高手杯』"
+    },
+    {
+      "id": "game_pgr_lamiya_laliya_v26_t2",
+      "tier": 2,
+      "target": "拉弥亚",
+      "pattern": "(?<=只会)拉里呀",
+      "up_names": [
+        "贝拉"
+      ],
+      "fts_probes": [
+        "只会拉里呀"
+      ],
+      "note": "贝拉战双角色『拉弥亚』误识为『只会拉里呀』"
+    },
+    {
+      "id": "game_lumi_xingcai_v26_t2",
+      "tier": 2,
+      "target": "星彩",
+      "pattern": "新彩(?=的[，, ]*我只有金色)",
+      "fts_probes": [
+        "新彩的"
+      ],
+      "note": "闪耀吧噜咪稀有度『星彩』误识为『新彩』"
+    },
+    {
+      "id": "slang_yinyou_yingyou_v26_t2",
+      "tier": 2,
+      "target": "音游",
+      "pattern": "(?:(?<=我|打|玩)英游|英游(?=玩的|的话))",
+      "fts_probes": [
+        "英游"
+      ],
+      "note": "音乐游戏『音游』误识为『英游』"
+    },
+    {
+      "id": "slang_hulisu_v26_t2",
+      "tier": 2,
+      "target": "狐狸塑",
+      "pattern": "狐狸树(?=或者)",
+      "fts_probes": [
+        "狐狸树"
+      ],
+      "note": "动物塑『狐狸塑』误识为『狐狸树』"
+    },
+    {
+      "id": "slang_xuanguan_v26_t2",
+      "tier": 2,
+      "target": "选管",
+      "pattern": "(?<=当那个)玄管",
+      "fts_probes": [
+        "当那个玄管"
+      ],
+      "note": "综艺术语『选管』误识为『玄管』"
+    },
+    {
+      "id": "fmt_spaced_abcd_v26_t1",
+      "tier": 1,
+      "target": "ABCD",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))A +B +C +D(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])(?! +[Ee])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])A +B +C +D(?! +[Ee])(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "A B C D"
+      ],
+      "note": "中文语境合并逐字母拆开的 A B C D -> ABCD"
+    },
+    {
+      "id": "fmt_spaced_abc_v26_t1",
+      "tier": 1,
+      "target": "ABC",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))A +B +C(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])(?! +[Dd])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])A +B +C(?! +[Dd])(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "A B C"
+      ],
+      "note": "中文语境合并逐字母拆开的 A B C -> ABC"
+    },
+    {
+      "id": "fmt_spaced_ing_v26_t1",
+      "tier": 1,
+      "target": "ING",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))I +N +G(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])I +N +G(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "I N G"
+      ],
+      "note": "中文语境合并逐字母拆开的 I N G -> ING"
+    },
+    {
+      "id": "fmt_spaced_love_v26_t1",
+      "tier": 1,
+      "target": "LOVE",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))L +O +V +E(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])L +O +V +E(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "L O V E"
+      ],
+      "note": "中文语境合并逐字母拆开的 L O V E -> LOVE"
+    },
+    {
+      "id": "fmt_spaced_zzz_v26_t1",
+      "tier": 1,
+      "target": "ZZZ",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))Z +Z +Z(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])Z +Z +Z(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "Z Z Z"
+      ],
+      "note": "中文语境合并逐字母拆开的 Z Z Z -> ZZZ"
+    },
+    {
+      "id": "fmt_spaced_emo_v26_t1",
+      "tier": 1,
+      "target": "EMO",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))E +M +O(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])E +M +O(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "E M O"
+      ],
+      "note": "中文语境合并逐字母拆开的 E M O -> EMO"
+    },
+    {
+      "id": "fmt_spaced_bug_v26_t1",
+      "tier": 1,
+      "target": "BUG",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))B +U +G(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])B +U +G(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "B U G"
+      ],
+      "note": "中文语境合并逐字母拆开的 B U G -> BUG"
+    },
+    {
+      "id": "fmt_spaced_ooc_v26_t1",
+      "tier": 1,
+      "target": "OOC",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))O +O +C(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])O +O +C(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "O O C"
+      ],
+      "note": "中文语境合并逐字母拆开的 O O C -> OOC"
+    },
+    {
+      "id": "fmt_spaced_yyds_v26_t1",
+      "tier": 1,
+      "target": "YYDS",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))Y +Y +D +S(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])Y +Y +D +S(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "Y Y D S"
+      ],
+      "note": "中文语境合并逐字母拆开的 Y Y D S -> YYDS"
+    },
+    {
+      "id": "fmt_spaced_asmr_v26_t1",
+      "tier": 1,
+      "target": "ASMR",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))A +S +M +R(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])A +S +M +R(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "A S M R"
+      ],
+      "note": "中文语境合并逐字母拆开的 A S M R -> ASMR"
+    },
+    {
+      "id": "fmt_spaced_boss_v26_t1",
+      "tier": 1,
+      "target": "BOSS",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))B +O +S +S(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])B +O +S +S(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "B O S S"
+      ],
+      "note": "中文语境合并逐字母拆开的 B O S S -> BOSS"
+    },
+    {
+      "id": "fmt_spaced_npc_v26_t1",
+      "tier": 1,
+      "target": "NPC",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))N +P +C(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])N +P +C(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "N P C"
+      ],
+      "note": "中文语境合并逐字母拆开的 N P C -> NPC"
+    },
+    {
+      "id": "fmt_spaced_dlc_v26_t1",
+      "tier": 1,
+      "target": "DLC",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))D +L +C(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])D +L +C(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "D L C"
+      ],
+      "note": "中文语境合并逐字母拆开的 D L C -> DLC"
+    },
+    {
+      "id": "fmt_spaced_rpg_v26_t1",
+      "tier": 1,
+      "target": "RPG",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))R +P +G(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])R +P +G(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "R P G"
+      ],
+      "note": "中文语境合并逐字母拆开的 R P G -> RPG"
+    },
+    {
+      "id": "fmt_spaced_gta_v26_t1",
+      "tier": 1,
+      "target": "GTA",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))G +T +A(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])G +T +A(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "G T A"
+      ],
+      "note": "中文语境合并逐字母拆开的 G T A -> GTA"
+    },
+    {
+      "id": "fmt_spaced_ktv_v26_t1",
+      "tier": 1,
+      "target": "KTV",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))K +T +V(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])K +T +V(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "K T V"
+      ],
+      "note": "中文语境合并逐字母拆开的 K T V -> KTV"
+    },
+    {
+      "id": "fmt_spaced_ppt_v26_t1",
+      "tier": 1,
+      "target": "PPT",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))P +P +T(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])P +P +T(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "P P T"
+      ],
+      "note": "中文语境合并逐字母拆开的 P P T -> PPT"
+    },
+    {
+      "id": "fmt_spaced_vup_v26_t1",
+      "tier": 1,
+      "target": "VUP",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))V +U +P(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])V +U +P(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "V U P"
+      ],
+      "note": "中文语境合并逐字母拆开的 V U P -> VUP"
+    },
+    {
+      "id": "fmt_spaced_ost_v26_t1",
+      "tier": 1,
+      "target": "OST",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))O +S +T(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])O +S +T(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "O S T"
+      ],
+      "note": "中文语境合并逐字母拆开的 O S T -> OST"
+    },
+    {
+      "id": "fmt_spaced_app_v26_t1",
+      "tier": 1,
+      "target": "APP",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))A +P +P(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])A +P +P(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "A P P"
+      ],
+      "note": "中文语境合并逐字母拆开的 A P P -> APP"
+    },
+    {
+      "id": "fmt_spaced_vip_v26_t1",
+      "tier": 1,
+      "target": "VIP",
+      "pattern": "(?:(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))V +I +P(?![A-Za-z0-9'’\\u00C0-\\u024F])(?! +[A-Za-z'’\\u00C0-\\u024F])|(?<![A-Za-z'’\\u00C0-\\u024F] )(?<![A-Za-z0-9'’\\u00C0-\\u024F])V +I +P(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]))",
+      "ignore_case": true,
+      "fts_probes": [
+        "V I P"
+      ],
+      "note": "中文语境合并逐字母拆开的 V I P -> VIP"
+    },
+    {
+      "id": "fmt_spaced_2l_be_v26_t1",
+      "tier": 1,
+      "target": "BE",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))B +E(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "B E"
+      ],
+      "note": "中文双侧边界合并 B E -> BE，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_he_v26_t1",
+      "tier": 1,
+      "target": "HE",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))H +E(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "H E"
+      ],
+      "note": "中文双侧边界合并 H E -> HE，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_op_v26_t1",
+      "tier": 1,
+      "target": "OP",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))O +P(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "O P"
+      ],
+      "note": "中文双侧边界合并 O P -> OP，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_ed_v26_t1",
+      "tier": 1,
+      "target": "ED",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))E +D(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "E D"
+      ],
+      "note": "中文双侧边界合并 E D -> ED，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_id_v26_t1",
+      "tier": 1,
+      "target": "ID",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))I +D(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "I D"
+      ],
+      "note": "中文双侧边界合并 I D -> ID，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_qq_v26_t1",
+      "tier": 1,
+      "target": "QQ",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))Q +Q(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "Q Q"
+      ],
+      "note": "中文双侧边界合并 Q Q -> QQ，严格保护英文短语"
+    },
+    {
+      "id": "fmt_spaced_2l_oc_v26_t1",
+      "tier": 1,
+      "target": "OC",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))O +C(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "O C"
+      ],
+      "note": "中文双侧边界合并 O C -> OC，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_ow_v26_t1",
+      "tier": 1,
+      "target": "OW",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))O +W(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "O W"
+      ],
+      "note": "中文双侧边界合并 O W -> OW，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_bw_v26_t1",
+      "tier": 1,
+      "target": "BW",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))B +W(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "B W"
+      ],
+      "note": "中文双侧边界合并 B W -> BW，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_os_v26_t1",
+      "tier": 1,
+      "target": "OS",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))O +S(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "O S"
+      ],
+      "note": "中文双侧边界合并 O S -> OS，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_sl_v26_t1",
+      "tier": 1,
+      "target": "SL",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))S +L(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "S L"
+      ],
+      "note": "中文双侧边界合并 S L -> SL，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_qb_v26_t1",
+      "tier": 1,
+      "target": "QB",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))Q +B(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "Q B"
+      ],
+      "note": "中文双侧边界合并 Q B -> QB，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_ps_v26_t1",
+      "tier": 1,
+      "target": "PS",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))P +S(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "P S"
+      ],
+      "note": "中文双侧边界合并 P S -> PS，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_yy_v26_t1",
+      "tier": 1,
+      "target": "YY",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))Y +Y(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "Y Y"
+      ],
+      "note": "中文双侧边界合并 Y Y -> YY，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_pd_v26_t1",
+      "tier": 1,
+      "target": "PD",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))P +D(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "P D"
+      ],
+      "note": "中文双侧边界合并 P D -> PD，严格保护英文短语",
+      "ignore_case": true
+    },
+    {
+      "id": "fmt_spaced_2l_cl_v26_t1",
+      "tier": 1,
+      "target": "CL",
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】])|(?<=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】] ))C +L(?=[\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]| [\\u4e00-\\u9fff，。！？、：；“”‘’（）《》【】]|$)",
+      "fts_probes": [
+        "C L"
+      ],
+      "note": "中文双侧边界合并 C L -> CL，严格保护英文短语",
+      "ignore_case": true
     }
   ],
   "fuzzy_groups": [
@@ -13730,7 +14569,9 @@
       "好红米",
       "好毫米",
       "好后裔",
-      "猴米"
+      "猴米",
+      "好厚米",
+      "厚米"
     ],
     [
       "立绘图",
@@ -14102,6 +14943,14 @@
     [
       "辉夜姬",
       "灰夜姬"
+    ],
+    [
+      "钩锁",
+      "钩索"
+    ],
+    [
+      "糕手杯",
+      "高手杯"
     ]
   ]
 }
