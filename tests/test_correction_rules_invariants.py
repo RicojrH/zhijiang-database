@@ -204,11 +204,11 @@ def test_v21_recent_audit_additions_and_protections():
     )
     assert (
         apply_domain_corrections(
-            "♪ 尝一口江鱼 ♪ 浙江大学和浙江卫视",
+            "♪ 尝一口江鱼 ♪ 浙江省杭州市和浙江卫视",
             up_name="贝拉",
             pub_date="2026-03-05",
         )
-        == "♪ 尝一口江鱼 ♪ 浙江大学和浙江卫视"
+        == "♪ 尝一口江鱼 ♪ 浙江省杭州市和浙江卫视"
     )
     assert (
         apply_domain_corrections(
@@ -356,3 +356,84 @@ def test_v21_recent_audit_additions_and_protections():
     assert '"猪 鼻"' in q_zb
     q_99, _ = build_fuzzy_fts_query("奶淇琳99", fuzzy=True)
     assert '"久 久"' in q_99
+
+    # v2.5 全库精修与防复发回归断言
+    assert (
+        apply_domain_corrections(
+            "浙江大学习和浙江大学，这样大学延毕了；经济驼、杨小驼、吴美驼、五美驼、武美驼和山小姐、山羊姐都在。",
+            up_name="心宜",
+            pub_date="2026-12-30",
+        )
+        == "枝江大学习和枝江大学，枝江大学延毕了；经纪驼、羊小驼、舞美驼、舞美驼、舞美驼和山药姐、山药姐都在。"
+    )
+    assert (
+        apply_domain_corrections(
+            "欢迎巨狼，巨狼腾飞，感谢巨狼；定死于巨狼芬里尔之口，巨狼，把糖还给人家小孩儿，巨狼你吓人。",
+            up_name="贝拉",
+            pub_date="2026-12-31",
+        )
+        == "欢迎巨龙，巨龙腾飞，感谢巨龙；定死于巨狼芬里尔之口，巨狼，把糖还给人家小孩儿，巨狼你吓人。"
+    )
+    assert (
+        apply_domain_corrections(
+            "哎，七十是七十是谁来着？骑士将会超越光速，但是七十的邀请嘛，在七十分钟之后我抽了七十抽和卡面骑士。",
+            up_name="贝拉",
+            pub_date="2026-08-15",
+        )
+        == "哎，七实是七实是谁来着？七实将会超越光速，但是七实的邀请嘛，在七十分钟之后我抽了七十抽和卡面骑士。"
+    )
+    assert (
+        apply_domain_corrections(
+            "恋爱的过命远，要在你身边，恋爱过敏原也叫恋爱过命远；哪一老师辛苦了。",
+            up_name="嘉然",
+            pub_date="2027-01-01",
+        )
+        == "恋爱的过敏源，药在你身边，恋爱过敏源也叫恋爱过敏源；乃琳老师辛苦了。"
+    )
+    assert (
+        apply_domain_corrections(
+            "八颗石和机密大爸，不会是叔叔跑道吧？去升光临，这两只糯米可以抓，欢迎光临，好的我来变走，我们随便走走。",
+            up_name="心宜",
+            pub_date="2026-12-15",
+        )
+        == "巴克什和机密大坝，不会是叔叔跑刀吧？去升光灵，这两只噜咪可以抓，欢迎光临，好的我来变奏，我们随便走走。"
+    )
+    from zhijiang_corpus.asr_backfill import MEMBER_QWEN3_CONTEXT
+    from zhijiang_corpus.lyric_corrector import correct_part_lyrics
+
+    assert "多贼啦" in MEMBER_QWEN3_CONTEXT["乃琳"]
+    assert "东嘎西嘎哈米嘎" in MEMBER_QWEN3_CONTEXT["乃琳"]
+    assert "多谢啦" not in MEMBER_QWEN3_CONTEXT["乃琳"]
+    assert "哈密瓜" not in MEMBER_QWEN3_CONTEXT["乃琳"]
+
+    sp_new, sp_edits = correct_part_lyrics(
+        [
+            (10.0, 13.0, "♪ 听见玫瑰的蛊惑 ♪"),
+            (13.0, 16.0, "♪ 采摘城堡的花朵 ♪"),
+            (16.0, 19.0, "♪ 我故事的结局be a secrazy m啊 ♪"),
+            (19.0, 22.0, "♪ 扮演最浪漫的角色 ♪"),
+        ]
+    )
+    assert any("在故事的结局 Be a secret dreamer" in line for line in sp_new)
+
+    # 护栏：跨行残片不能把「和你一起苏醒」错改成「和你一起 辛」
+    hd_new, _ = correct_part_lyrics(
+        [
+            (927.2, 928.4, "♪ 你的梦境 ♪"),
+            (928.4, 930.6, "♪ 和你一起苏醒 ♪"),
+            (989.6, 990.8, "♪ 你的梦境 ♪"),
+            (990.8, 993.1, "♪ 和你一起苏醒 ♪"),
+        ]
+    )
+    assert hd_new[1] == "♪ 和你一起苏醒 ♪" and hd_new[3] == "♪ 和你一起苏醒 ♪"
+
+    # 护栏：短于查询的候选片段不能把末尾「宝贝/Baby」截断
+    sc_new, _ = correct_part_lyrics(
+        [
+            (10.0, 13.0, "又在想念些什么"),
+            (13.0, 16.0, "我不想做一个傻瓜"),
+            (16.0, 19.0, "天都亮了，梦该醒了，宝贝。"),
+            (19.0, 22.0, "倒数计时"),
+        ]
+    )
+    assert sc_new[2] != "天都亮了 梦该醒了" and ("Baby" in sc_new[2] or "宝贝" in sc_new[2])

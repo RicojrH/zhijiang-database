@@ -450,24 +450,58 @@ def _trim_boundary_mismatches(
             hi -= 1
         else:
             break
-    # 等长情况下，仅在跨歌词行边界或紧邻英文词时裁剪首尾无关杂字
-    if (hi - lo) > 4:
+    # 等长或更长情况下，仅在跨歌词行边界或紧邻英文词时裁剪首尾无关杂字（严禁裁剪已短于查询的片段）
+    for _ in range(2):
+        if (hi - lo) <= 4 or (hi - lo) < len(q_keys):
+            break
+        changed = False
         cur_score = _weighted_key_similarity(q_keys, s_keys[lo:hi])
+        left_script_mismatch = q_keys[0].startswith("en:") != s_keys[lo].startswith("en:")
         left_cross = (lo + 1 < hi) and (
-            s_line_idx[lo] != s_line_idx[lo + 1] or s_keys[lo + 1].startswith("en:")
+            s_line_idx[lo] != s_line_idx[lo + 1]
+            or (not s_keys[lo].startswith("en:") and s_keys[lo + 1].startswith("en:"))
         )
-        if left_cross and _fuzzy_key_edit_distance(q_keys[0], s_keys[lo]) >= 0.9:
+        left_thresh = 0.84 if (left_script_mismatch and s_line_idx[lo] != s_line_idx[lo + 1]) else 0.90
+        if left_cross and _fuzzy_key_edit_distance(q_keys[0], s_keys[lo]) >= left_thresh:
             alt = _weighted_key_similarity(q_keys, s_keys[lo + 1 : hi])
-            if alt >= cur_score - 0.04 and (hi - (lo + 1)) >= 4:
+            tol = 0.05 if left_thresh < 0.90 else 0.04
+            if alt >= cur_score - tol and (hi - (lo + 1)) >= 4:
                 lo += 1
                 cur_score = alt
-        right_cross = (hi - 2 >= lo) and (
-            s_line_idx[hi - 1] != s_line_idx[hi - 2] or s_keys[hi - 2].startswith("en:")
-        )
-        if (hi - lo) > 4 and right_cross and _fuzzy_key_edit_distance(q_keys[-1], s_keys[hi - 1]) >= 0.9:
-            alt = _weighted_key_similarity(q_keys, s_keys[lo : hi - 1])
-            if alt >= cur_score - 0.04 and ((hi - 1) - lo) >= 4:
-                hi -= 1
+                changed = True
+        if (hi - lo) > 4 and (hi - lo) >= len(q_keys):
+            right_script_mismatch = q_keys[-1].startswith("en:") != s_keys[hi - 1].startswith("en:")
+            right_cross = (hi - 2 >= lo) and (
+                s_line_idx[hi - 1] != s_line_idx[hi - 2]
+                or (not s_keys[hi - 1].startswith("en:") and s_keys[hi - 2].startswith("en:"))
+            )
+            right_thresh = 0.84 if (right_script_mismatch and s_line_idx[hi - 1] != s_line_idx[hi - 2]) else 0.90
+            if right_cross and _fuzzy_key_edit_distance(q_keys[-1], s_keys[hi - 1]) >= right_thresh:
+                alt = _weighted_key_similarity(q_keys, s_keys[lo : hi - 1])
+                tol = 0.05 if right_thresh < 0.90 else 0.04
+                if alt >= cur_score - tol and ((hi - 1) - lo) >= 4:
+                    hi -= 1
+                    changed = True
+        if not changed:
+            break
+
+    # 剥离跨行切片在相邻行半途截断留下的 1~2 单元残片（如「和你一起 辛」截断「辛苦…」，或「it's not 我不想…」截断「If it's not」）
+    if (hi - lo) > 4 and s_line_idx[lo] != s_line_idx[hi - 1]:
+        last_li = s_line_idx[hi - 1]
+        if hi < len(s_line_idx) and s_line_idx[hi] == last_li:
+            tail_cnt = 0
+            while hi - 1 - tail_cnt >= lo and s_line_idx[hi - 1 - tail_cnt] == last_li:
+                tail_cnt += 1
+            if tail_cnt <= 2 and (hi - tail_cnt - lo) >= 4:
+                hi -= tail_cnt
+    if (hi - lo) > 4 and s_line_idx[lo] != s_line_idx[hi - 1]:
+        first_li = s_line_idx[lo]
+        if lo > 0 and s_line_idx[lo - 1] == first_li:
+            head_cnt = 0
+            while lo + head_cnt < hi and s_line_idx[lo + head_cnt] == first_li:
+                head_cnt += 1
+            if head_cnt <= 2 and (hi - (lo + head_cnt)) >= 4:
+                lo += head_cnt
     return lo, hi
 
 
