@@ -13224,6 +13224,890 @@
         "A守"
       ],
       "note": "『A受/A守』->『A-SOUL』，保留爱称『A手』并通过fuzzy互通"
+    },
+    {
+      "id": "glyph_variant_yao_shake_v29_t1",
+      "tier": 1,
+      "pattern": "揺(?=荡|动|晃|摆|头|篮|滚)|(?<=动)揺",
+      "target": "摇",
+      "fts_probes": [
+        "揺荡",
+        "动揺"
+      ]
+    },
+    {
+      "id": "glyph_variant_zhe_particle_v29_t2",
+      "tier": 2,
+      "pattern": "(?<=[缠吻问绵随送迎祷碰满费怀舞盖经复荡扯])著(?![名作称书述录文者手眼力重实意急迷恋相])",
+      "target": "着",
+      "fts_probes": [
+        "缠著",
+        "吻著",
+        "问著",
+        "绵著",
+        "随著",
+        "送著",
+        "迎著",
+        "祷著",
+        "碰著",
+        "满著",
+        "费著",
+        "怀著",
+        "舞著",
+        "盖著",
+        "经著",
+        "复著",
+        "荡著",
+        "扯著"
+      ]
+    },
+    {
+      "id": "nick_nailaoshi_allrooms_v29_t2",
+      "tier": 2,
+      "pattern": "(?<!高中)(?<!初中)(?<!小学)(?<!中学)(?<!大学)(?<!学校)(?<!数学)(?<!语文)(?<!英语)(?<!物理)(?<!化学)(?<!体育)(?<!美术)(?<!格)(?<!江)(?<!蔚)(?<!魏)(?<!惠)(?<!乌)(?<!纳)(?<!木)(?<!芥)(?<!马)(?<!兰)(?<!童)(?<!火)(?<!铁)(?<!冰)(?<!剑)(?<!宅)(?<!渣)(?<!猛)(?<!暖)(?<!直)(?<!型)(?<!美)(?<!狗)(?<!个)(?<!是)(?<!多)(?<!群)(?<!样)(?<!时)(?<!男)(?:男男|蓝蓝|男|兰|蓝)老师(?!还是女老师|，男歌手|查|很少|的作品)",
+      "target": "乃老师",
+      "fts_probes": [
+        "男老师",
+        "兰老师",
+        "蓝老师"
+      ]
+    },
+    {
+      "id": "nick_nailin_nanbao_all_v29_t2",
+      "tier": 2,
+      "pattern": "(?<!寝室)(?<!各位)(?<!男)(?:男男|男)宝(?![宝贝们妈]|现象|日常|也可以用|不是有男)",
+      "target": "乃宝",
+      "fts_probes": [
+        "男宝"
+      ]
+    },
+    {
+      "id": "member_xinyi_room_de_v29_t2",
+      "tier": 2,
+      "up_names": [
+        "心宜",
+        "思诺"
+      ],
+      "min_pub_date": "2023-08-01",
+      "pattern": "(?<!不是)(?<!自己)(?<!大家)(?<!你们)(?<!他们)(?<!她们)(?<!选个)(?<!选到)(?<!选了)(?<!挑个)(?<!挑件)(?<!挑到)(?<!买个)(?<!买到)(?<!买了)(?<!找到)(?<!考上)(?<!考入)(?<!考到)(?<!考出)(?<!拿到)(?<!录取)(?<!报个)(?<!没有)(?<!什么)(?<!哪个)(?<!哪款)(?<!抽到)(?<!换个)(?<!遇到)(?<!碰到)(?<!最)(?<!很)(?<!挺)(?<!您)(?<!你)(?<!他)(?<!她)(?<!唱)(?<!叫)(?<!过)心仪(?=的(?!(?:大学|学校|高中|院校|专业|工作|岗位|工资|公司|offer|对象|男嘉宾|女嘉宾|男生|女生|礼物|商品|款式|口味|职业|舞种|号码|座位|东西|奖品|房子|地段|车|角色|武器|装备|皮肤|分数|电影|生活)))",
+      "target": "心宜",
+      "fts_probes": [
+        "心仪的"
+      ]
+    },
+    {
+      "id": "member_xinyi_cross_de_v29_t2",
+      "tier": 2,
+      "min_pub_date": "2023-08-01",
+      "pattern": "(?<!不是)心仪(?=的(?:切片|是六号|声音|直播间|生日会|房间))",
+      "target": "心宜",
+      "fts_probes": [
+        "心仪的"
+      ]
+    },
+    {
+      "id": "nick_xinyi_fiona_una_v29_t1",
+      "tier": 1,
+      "pattern": "(?:心宜|心仪|心意|心比|心)\\s*(?:fiuna|funa|比una|飞龙)(?=的|，|。|！|\\s|$)",
+      "target": "心宜 Fiona",
+      "ignore_case": true,
+      "fts_probes": [
+        "fiuna",
+        "funa",
+        "una",
+        "心宜飞龙"
+      ]
+    },
+    {
+      "id": "brand_zhijiang_ent_intro_v29_t2",
+      "tier": 2,
+      "pattern": "(?<=我是来自)(?:江娱|枝江游|枝江乐|珠江娱乐|浙江油|浙江人|漳州|郑州|张宇|张掖|张远|智亚|这样)(?=的(?:思诺|心宜|心仪|心意|Snow))",
+      "target": "枝江娱乐",
+      "ignore_case": true,
+      "fts_probes": [
+        "来自江娱",
+        "来自枝江游",
+        "来自枝江乐",
+        "来自珠江娱乐",
+        "来自浙江油",
+        "来自浙江人",
+        "来自漳州",
+        "来自郑州",
+        "来自张宇",
+        "来自张掖",
+        "来自张远",
+        "来自智亚",
+        "来自这样"
+      ]
+    },
+    {
+      "id": "member_jiaran_person_ctx_v29_t2",
+      "tier": 2,
+      "up_names": [
+        "嘉然",
+        "贝拉",
+        "乃琳",
+        "向晚",
+        "珈乐",
+        "A-SOUL"
+      ],
+      "pattern": "(?:(?<=cos )家人|(?<=cosplay )家人|家人(?= cos(?:play)?\\b)|(?<=贝拉和|贝拉跟|乃琳和|乃琳跟|向晚和|向晚跟|晚晚和|琳琳和|拉拉和)家人|家人(?=和贝拉|跟贝拉|和乃琳|跟乃琳|和向晚|跟向晚|转告珈乐)|(?<=被)家人(?=踢出去|扯掉))",
+      "target": "嘉然",
+      "ignore_case": true,
+      "fts_probes": [
+        "cos 家人",
+        "cosplay 家人",
+        "家人 cos",
+        "贝拉和家人",
+        "贝拉跟家人",
+        "乃琳和家人",
+        "乃琳跟家人",
+        "向晚和家人",
+        "晚晚和家人",
+        "琳琳和家人",
+        "拉拉和家人",
+        "家人和贝拉",
+        "家人和乃琳",
+        "家人和向晚",
+        "家人转告珈乐",
+        "被家人踢",
+        "被家人扯"
+      ]
+    },
+    {
+      "id": "member_jiaran_jiajiaran_v29_t1",
+      "tier": 1,
+      "up_names": [
+        "嘉然",
+        "贝拉",
+        "乃琳",
+        "向晚",
+        "A-SOUL"
+      ],
+      "pattern": "(?:假|贾)家人",
+      "target": "假嘉然",
+      "fts_probes": [
+        "假家人",
+        "贾家人"
+      ]
+    },
+    {
+      "id": "member_jiaran_zhenjiaran_v29_t2",
+      "tier": 2,
+      "up_names": [
+        "嘉然",
+        "贝拉",
+        "乃琳",
+        "向晚",
+        "A-SOUL"
+      ],
+      "pattern": "(?<=干掉了)真家人",
+      "target": "真嘉然",
+      "fts_probes": [
+        "真家人"
+      ]
+    },
+    {
+      "id": "nick_ranbi_renmin_v29_t2",
+      "tier": 2,
+      "pattern": "人民(?=和(?:乃老师|男老师)开始走游戏赛道)",
+      "target": "然比",
+      "fts_probes": [
+        "人民和乃老师",
+        "人民和男老师"
+      ]
+    },
+    {
+      "id": "place_zhijiang_deep_v29_t2",
+      "tier": 2,
+      "pattern": "(?:(?<!仁义之军)(?:(?<=来到)|(?<=来了)|(?<=回到)|(?<=回了)|(?<=初到)|(?<=刚到)|(?<=住在)|(?<=整个)|(?<=全)|(?<=我们这)|(?<=咱们这)|(?<=这是我们)|(?<=我们的))浙江(?!(?:省|卫视|电视|广电|大学|医院|医科|工业|理工|师范|财经|传媒|音乐|美术|科技|人(?![均手])|话|方言|口音|菜|美食|小吃|特产|旅游|地区|一带|沿海|杭州|宁波|温州|绍兴|嘉兴|湖州|金华|义乌|衢州|舟山|台州|丽水|一中|，你怎敢))|(?<=我是)浙江(?=(?:的|独一|口算|胆子|第一|最|唯一|小|大|一普))|(?<=我就是)浙江(?=(?:的|一普|最|唯一|小|大))|(?<=这是)浙江(?=(?:嘉然|贝拉|乃琳|向晚|心宜|思诺|著名大白牙))|(?<=这就是)浙江(?=(?:嘉然|贝拉|乃琳|向晚|心宜|思诺))|(?<=面朝)浙江(?=，春暖)|(?<=都是)浙江(?=培养)|(?<=这个)浙江(?=知名)|(?<=要把)浙江(?=所有)|(?:(?<=我们)|(?<=咱们)|(?<=俺们))浙江(?=人均|人手)|浙江(?=(?:食堂|饮水机|的小吃货|胆子王|游戏之王|快乐担当|没有一个会开车|真的把我们养|的桌板|的这个桌板|的这个电脑|所有的镜头|所有的东西都不是给小然|什么时候能开剧本杀|KTV|之外的朋友|五年以上的工作经验|著名艺人)))",
+      "target": "枝江",
+      "fts_probes": [
+        "来到浙江",
+        "来了浙江",
+        "回到浙江",
+        "回了浙江",
+        "初到浙江",
+        "刚到浙江",
+        "住在浙江",
+        "整个浙江",
+        "全浙江",
+        "这浙江",
+        "们浙江",
+        "的浙江",
+        "我是浙江",
+        "就是浙江",
+        "这是浙江",
+        "面朝浙江",
+        "都是浙江",
+        "这个浙江",
+        "要把浙江",
+        "浙江食堂",
+        "浙江饮水机",
+        "浙江的小吃货",
+        "浙江胆子王",
+        "浙江游戏之王",
+        "浙江快乐担当",
+        "浙江没有一个",
+        "浙江真的把",
+        "浙江的桌板",
+        "浙江的这个",
+        "浙江所有的",
+        "浙江什么时候能开",
+        "浙江KTV",
+        "浙江之外",
+        "浙江五年以上",
+        "浙江著名"
+      ]
+    },
+    {
+      "id": "song_bloom_amoul_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])(?:A\\s+m\\s+o\\s+u\\s+l|M\\s+o\\s+u\\s+l)(?![A-Za-z])",
+      "target": "A-SOUL",
+      "ignore_case": true,
+      "fts_probes": [
+        "m o u l"
+      ]
+    },
+    {
+      "id": "brand_asoul_duizhang_v29_t2",
+      "tier": 2,
+      "pattern": "(?:(?<=这里是)A社(?=队长)|(?<=来到我们)a社(?=的直播间))",
+      "target": "A-SOUL",
+      "ignore_case": true,
+      "fts_probes": [
+        "A社队长",
+        "a社的直播间"
+      ]
+    },
+    {
+      "id": "nick_nailin_newqueen_v29_t2",
+      "tier": 2,
+      "pattern": "(?<=你可是)New\\s+Queen",
+      "target": "乃琳Queen",
+      "ignore_case": true,
+      "fts_probes": [
+        "New Queen"
+      ]
+    },
+    {
+      "id": "merch_pailide_v29_t1",
+      "tier": 1,
+      "pattern": "牌力的|派利的|派利德|拍立的|派丽德|拍立德|派利得",
+      "target": "拍立得",
+      "fts_probes": [
+        "牌力的",
+        "派利的",
+        "派利德",
+        "拍立的",
+        "派丽德",
+        "拍立德",
+        "派利得"
+      ]
+    },
+    {
+      "id": "merch_qinqian_v29_t2",
+      "tier": 2,
+      "pattern": "(?:青铅|亲切)(?=拍立得|派利|色纸|海报|明信片)",
+      "target": "亲签",
+      "fts_probes": [
+        "青铅",
+        "亲切拍",
+        "亲切派"
+      ]
+    },
+    {
+      "id": "vup_shengri_lihui_v29_t1",
+      "tier": 1,
+      "pattern": "生日例会",
+      "target": "生日立绘",
+      "fts_probes": [
+        "生日例会"
+      ]
+    },
+    {
+      "id": "game_ww_suizhu_daixingzhe_v29_t1",
+      "tier": 1,
+      "pattern": "(?:虽著|最著)贤明的代行者",
+      "target": "岁主神明的代行者",
+      "fts_probes": [
+        "贤明的代行者"
+      ]
+    },
+    {
+      "id": "game_ww_fuludelisi_v29_t1",
+      "tier": 1,
+      "pattern": "莱露德丽斯",
+      "target": "芙露德莉斯",
+      "fts_probes": [
+        "莱露德丽斯"
+      ]
+    },
+    {
+      "id": "fan_naiqilin_v29_t1",
+      "tier": 1,
+      "pattern": "奈奇琳|奶奇林",
+      "target": "奶淇琳",
+      "fts_probes": [
+        "奈奇琳",
+        "奶奇林"
+      ]
+    },
+    {
+      "id": "show_jinriyixindong_v29_t1",
+      "tier": 1,
+      "pattern": "静怡心动",
+      "target": "今日宜心动",
+      "fts_probes": [
+        "静怡心动"
+      ]
+    },
+    {
+      "id": "show_youdianyisi_v29_t1",
+      "tier": 1,
+      "pattern": "有点疑思",
+      "target": "有点宜思",
+      "fts_probes": [
+        "有点疑思"
+      ]
+    },
+    {
+      "id": "creator_fanshi_v29_t2",
+      "tier": 2,
+      "pattern": "范是(?=老师)",
+      "target": "泛式",
+      "fts_probes": [
+        "范是老师"
+      ]
+    },
+    {
+      "id": "vup_xiaoxinsi_mengli_v29_t2",
+      "tier": 2,
+      "pattern": "小心死(?=在梦里)",
+      "target": "小心思",
+      "fts_probes": [
+        "小心死在梦里"
+      ]
+    },
+    {
+      "id": "vup_xiangtui_v29_t2",
+      "tier": 2,
+      "pattern": "(?<=大家都是)乡推",
+      "target": "箱推",
+      "fts_probes": [
+        "乡推"
+      ]
+    },
+    {
+      "id": "vup_tongjie_v29_t2",
+      "tier": 2,
+      "pattern": "同姐(?=也这么多)|(?<=没有|会后)同节",
+      "target": "同接",
+      "fts_probes": [
+        "同姐也",
+        "没有同节",
+        "会后同节"
+      ]
+    },
+    {
+      "id": "vup_erchuang_v29_t2",
+      "tier": 2,
+      "pattern": "(?<!十)二床|(?:(?<=自己的)|(?<=刚刚那个))二窗",
+      "target": "二创",
+      "fts_probes": [
+        "二床",
+        "自己的二窗",
+        "那个二窗"
+      ]
+    },
+    {
+      "id": "meme_pofang_v29_t2",
+      "tier": 2,
+      "pattern": "(?:(?<=大)|(?<=没)|(?<=已经)|(?<=整)|(?<=你)|(?<=的)|(?<=因为))破房(?=了|啊|的话|哥)|破房(?=哥)",
+      "target": "破防",
+      "fts_probes": [
+        "破房了",
+        "破房啊",
+        "破房的话",
+        "破房哥"
+      ]
+    },
+    {
+      "id": "meme_haohomie_v29_t2",
+      "tier": 2,
+      "pattern": "(?<=好)homme(?![A-Za-z])",
+      "target": "homie",
+      "ignore_case": true,
+      "fts_probes": [
+        "好homme",
+        "好HOMME"
+      ]
+    },
+    {
+      "id": "tech_obs_ovs_v29_t2",
+      "tier": 2,
+      "pattern": "(?<![A-Za-z])o\\s+vs(?=高手|大王)",
+      "target": "OBS",
+      "ignore_case": true,
+      "fts_probes": [
+        "o vs"
+      ]
+    },
+    {
+      "id": "fmt_r_and_b_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])R\\s+and\\s+B(?![A-Za-z])",
+      "target": "R&B",
+      "ignore_case": true,
+      "fts_probes": [
+        "R and B"
+      ]
+    },
+    {
+      "id": "fmt_q_n_a_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])Q\\s+N\\s+A(?![A-Za-z])",
+      "target": "Q&A",
+      "fts_probes": [
+        "Q N A"
+      ]
+    },
+    {
+      "id": "fmt_spaced_ppd_ppt_v29_t2",
+      "tier": 2,
+      "pattern": "(?<![A-Za-z])(?<!B )P\\s+P(?:\\s+P)?\\s+D(?!\\s+D)(?![A-Za-z])",
+      "target": "PPT",
+      "fts_probes": [
+        "P P D",
+        "P P P D"
+      ]
+    },
+    {
+      "id": "fmt_spaced_vc_a_vcr_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])V\\s+C\\s*啊",
+      "target": "VCR",
+      "fts_probes": [
+        "V C啊",
+        "V C 啊"
+      ]
+    },
+    {
+      "id": "fmt_spaced_acd_acg_v29_t2",
+      "tier": 2,
+      "pattern": "(?<![A-Za-z])A\\s+C\\s+D(?=\\s*赛道)",
+      "target": "ACG",
+      "fts_probes": [
+        "A C D"
+      ]
+    },
+    {
+      "id": "fmt_spaced_ing_v29_t1",
+      "tier": 1,
+      "pattern": "(?:(?<=恋爱)|(?<=恋爱 )|(?<=Happy ))(?:I\\s+N\\s+G|N\\s+N\\s+G)(?![A-Za-z])",
+      "target": "ING",
+      "ignore_case": true,
+      "fts_probes": [
+        "I N G",
+        "N N G"
+      ]
+    },
+    {
+      "id": "fmt_spaced_bd_braindance_v29_t2",
+      "tier": 2,
+      "pattern": "(?<![A-Za-z])B\\s+D(?=\\s*(?:素材|shop|じゃ|には|が|に))",
+      "target": "BD",
+      "fts_probes": [
+        "B D"
+      ]
+    },
+    {
+      "id": "fmt_spaced_she_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])S\\s+H\\s+E(?![A-Za-z])",
+      "target": "SHE",
+      "fts_probes": [
+        "S H E"
+      ]
+    },
+    {
+      "id": "fmt_spaced_tda_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])T\\s+D\\s+A(?![A-Za-z])",
+      "target": "TDA",
+      "fts_probes": [
+        "T D A"
+      ]
+    },
+    {
+      "id": "fmt_spaced_uzi_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])U\\s+Z\\s+I(?![A-Za-z])",
+      "target": "UZI",
+      "fts_probes": [
+        "U Z I"
+      ]
+    },
+    {
+      "id": "fmt_spaced_ymca_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])Y\\s+M\\s+C\\s+A(?![A-Za-z])",
+      "target": "YMCA",
+      "fts_probes": [
+        "Y M C A"
+      ]
+    },
+    {
+      "id": "fmt_spaced_cctv_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])C\\s+C\\s+T\\s+V(?![A-Za-z])",
+      "target": "CCTV",
+      "fts_probes": [
+        "C C T V"
+      ]
+    },
+    {
+      "id": "fmt_spaced_gti_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])G\\s+T\\s+I(?![A-Za-z])",
+      "target": "GTI",
+      "fts_probes": [
+        "G T I"
+      ]
+    },
+    {
+      "id": "fmt_spaced_icu_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])I\\s+C\\s+U(?![A-Za-z])",
+      "target": "ICU",
+      "fts_probes": [
+        "I C U"
+      ]
+    },
+    {
+      "id": "fmt_spaced_aka_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])A\\s+K\\s+A(?![A-Za-z])",
+      "target": "AKA",
+      "fts_probes": [
+        "A K A"
+      ]
+    },
+    {
+      "id": "fmt_spaced_bbq_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])B\\s+B\\s+Q(?![A-Za-z])",
+      "target": "BBQ",
+      "fts_probes": [
+        "B B Q"
+      ]
+    },
+    {
+      "id": "fmt_spaced_mua_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])M\\s+U\\s+A(?![A-Za-z])",
+      "target": "MUA",
+      "fts_probes": [
+        "M U A"
+      ]
+    },
+    {
+      "id": "fmt_spaced_qvq_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])Q\\s+V\\s+Q(?![A-Za-z])",
+      "target": "QVQ",
+      "fts_probes": [
+        "Q V Q"
+      ]
+    },
+    {
+      "id": "fmt_spaced_ovo_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])O\\s+V\\s+O(?![A-Za-z])",
+      "target": "OVO",
+      "fts_probes": [
+        "O V O"
+      ]
+    },
+    {
+      "id": "fmt_spaced_qwq_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])Q\\s+W\\s+Q(?![A-Za-z])",
+      "target": "QWQ",
+      "fts_probes": [
+        "Q W Q"
+      ]
+    },
+    {
+      "id": "fmt_spaced_tat_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])T\\s+A\\s+T(?![A-Za-z])",
+      "target": "TAT",
+      "fts_probes": [
+        "T A T"
+      ]
+    },
+    {
+      "id": "fmt_spaced_bdf_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])B\\s+D\\s+F(?![A-Za-z])",
+      "target": "BDF",
+      "fts_probes": [
+        "B D F"
+      ]
+    },
+    {
+      "id": "fmt_spaced_coc_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])C\\s+O\\s+C(?![A-Za-z])",
+      "target": "COC",
+      "fts_probes": [
+        "C O C"
+      ]
+    },
+    {
+      "id": "fmt_spaced_lck_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])L\\s+C\\s+K(?![A-Za-z])",
+      "target": "LCK",
+      "fts_probes": [
+        "L C K"
+      ]
+    },
+    {
+      "id": "fmt_spaced_lpl_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])L\\s+P\\s+L(?![A-Za-z])",
+      "target": "LPL",
+      "fts_probes": [
+        "L P L"
+      ]
+    },
+    {
+      "id": "fmt_spaced_edg_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])E\\s+D\\s+G(?![A-Za-z])",
+      "target": "EDG",
+      "fts_probes": [
+        "E D G"
+      ]
+    },
+    {
+      "id": "fmt_spaced_abo_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])A\\s+B\\s+O(?![A-Za-z])",
+      "target": "ABO",
+      "fts_probes": [
+        "A B O"
+      ]
+    },
+    {
+      "id": "fmt_spaced_png_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])P\\s+N\\s+G(?![A-Za-z])",
+      "target": "PNG",
+      "fts_probes": [
+        "P N G"
+      ]
+    },
+    {
+      "id": "fmt_spaced_ddl_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])D\\s+D\\s+L(?![A-Za-z])",
+      "target": "DDL",
+      "fts_probes": [
+        "D D L"
+      ]
+    },
+    {
+      "id": "fmt_spaced_led_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])L\\s+E\\s+D(?![A-Za-z])",
+      "target": "LED",
+      "fts_probes": [
+        "L E D"
+      ]
+    },
+    {
+      "id": "fmt_spaced_akb_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])A\\s+K\\s+B(?![A-Za-z])",
+      "target": "AKB",
+      "fts_probes": [
+        "A K B"
+      ]
+    },
+    {
+      "id": "fmt_spaced_bsaa_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])B\\s+S\\s+A\\s+A(?![A-Za-z])",
+      "target": "BSAA",
+      "fts_probes": [
+        "B S A A"
+      ]
+    },
+    {
+      "id": "fmt_spaced_ootd_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])O\\s+O\\s+T\\s+D(?![A-Za-z])",
+      "target": "OOTD",
+      "fts_probes": [
+        "O O T D"
+      ]
+    },
+    {
+      "id": "fmt_spaced_gpt_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])G\\s+P\\s+T(?![A-Za-z])",
+      "target": "GPT",
+      "fts_probes": [
+        "G P T"
+      ]
+    },
+    {
+      "id": "fmt_spaced_ufo_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])U\\s+F\\s+O(?![A-Za-z])",
+      "target": "UFO",
+      "fts_probes": [
+        "U F O"
+      ]
+    },
+    {
+      "id": "fmt_spaced_pvz_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])P\\s+V\\s+Z(?![A-Za-z])",
+      "target": "PVZ",
+      "fts_probes": [
+        "P V Z"
+      ]
+    },
+    {
+      "id": "fmt_spaced_diy_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])D\\s+I\\s+Y(?![A-Za-z])",
+      "target": "DIY",
+      "fts_probes": [
+        "D I Y"
+      ]
+    },
+    {
+      "id": "fmt_spaced_sns_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])S\\s+N\\s+S(?![A-Za-z])",
+      "target": "SNS",
+      "fts_probes": [
+        "S N S"
+      ]
+    },
+    {
+      "id": "fmt_spaced_mad_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])M\\s+A\\s+D(?![A-Za-z])",
+      "target": "MAD",
+      "fts_probes": [
+        "M A D"
+      ]
+    },
+    {
+      "id": "fmt_spaced_usb_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])U\\s+S\\s+B(?![A-Za-z])",
+      "target": "USB",
+      "fts_probes": [
+        "U S B"
+      ]
+    },
+    {
+      "id": "fmt_spaced_mtv_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])M\\s+T\\s+V(?![A-Za-z])",
+      "target": "MTV",
+      "fts_probes": [
+        "M T V"
+      ]
+    },
+    {
+      "id": "fmt_spaced_pve_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])P\\s+V\\s+E(?![A-Za-z])",
+      "target": "PVE",
+      "fts_probes": [
+        "P V E"
+      ]
+    },
+    {
+      "id": "fmt_spaced_ccg_v29_t1",
+      "tier": 1,
+      "pattern": "(?<![A-Za-z])C\\s+C\\s+G(?![A-Za-z])",
+      "target": "CCG",
+      "fts_probes": [
+        "C C G"
+      ]
+    },
+    {
+      "id": "fmt_spaced_2l_mc_v29_t1",
+      "tier": 1,
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff])M\\s+C(?![A-Za-z])|(?<![A-Za-z])M\\s+C(?=[\\u4e00-\\u9fff0-9]))",
+      "target": "MC",
+      "fts_probes": [
+        "M C"
+      ]
+    },
+    {
+      "id": "fmt_spaced_2l_td_v29_t1",
+      "tier": 1,
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff])T\\s+D(?![A-Za-z])|(?<![A-Za-z])T\\s+D(?=[\\u4e00-\\u9fff0-9]))",
+      "target": "TD",
+      "fts_probes": [
+        "T D"
+      ]
+    },
+    {
+      "id": "fmt_spaced_2l_oa_v29_t1",
+      "tier": 1,
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff])O\\s+A(?![A-Za-z])|(?<![A-Za-z])O\\s+A(?=[\\u4e00-\\u9fff0-9]))",
+      "target": "OA",
+      "fts_probes": [
+        "O A"
+      ]
+    },
+    {
+      "id": "fmt_spaced_2l_ak_v29_t1",
+      "tier": 1,
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff])A\\s+K(?![A-Za-z])|(?<![A-Za-z])A\\s+K(?=[\\u4e00-\\u9fff0-9]))",
+      "target": "AK",
+      "fts_probes": [
+        "A K"
+      ]
+    },
+    {
+      "id": "fmt_spaced_2l_hp_v29_t1",
+      "tier": 1,
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff])H\\s+P(?![A-Za-z])|(?<![A-Za-z])H\\s+P(?=[\\u4e00-\\u9fff0-9]))",
+      "target": "HP",
+      "fts_probes": [
+        "H P"
+      ]
+    },
+    {
+      "id": "fmt_spaced_2l_fm_v29_t1",
+      "tier": 1,
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff])F\\s+M(?![A-Za-z])|(?<![A-Za-z])F\\s+M(?=[\\u4e00-\\u9fff0-9]))",
+      "target": "FM",
+      "fts_probes": [
+        "F M"
+      ]
+    },
+    {
+      "id": "fmt_spaced_2l_ns_v29_t1",
+      "tier": 1,
+      "pattern": "(?:(?<=[\\u4e00-\\u9fff])N\\s+S(?![A-Za-z])|(?<![A-Za-z])N\\s+S(?=[\\u4e00-\\u9fff0-9]))",
+      "target": "NS",
+      "fts_probes": [
+        "N S"
+      ]
     }
   ],
   "fuzzy_groups": [
@@ -15663,7 +16547,8 @@
     ],
     [
       "R&B",
-      "RnB"
+      "RnB",
+      "R and B"
     ],
     [
       "延毕",
@@ -15699,6 +16584,22 @@
     [
       "碎铠",
       "隧铠"
+    ],
+    [
+      "耍牛排",
+      "耍牛牌"
+    ],
+    [
+      "月兔回旋",
+      "玉兔回旋"
+    ],
+    [
+      "SHE",
+      "S.H.E"
+    ],
+    [
+      "Q&A",
+      "QNA"
     ]
   ]
 }

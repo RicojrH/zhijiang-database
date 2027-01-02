@@ -53,6 +53,10 @@ def _is_japanese_text(text: str) -> bool:
 
 
 _VARIANT_YAO_ME_RE = re.compile(r"([什怎那这多])幺")
+_VARIANT_SHAKE_YAO_RE = re.compile(r"揺(?=荡|动|晃|摆|头|篮|滚)|(?<=动)揺")
+_VARIANT_ZHE_PARTICLE_RE = re.compile(
+    r"(?<=[缠吻问绵随送迎祷碰满费怀舞盖经复荡扯])著(?![名作称书述录文者手眼力重实意急迷恋相])"
+)
 
 
 def clean_subtitle_text(
@@ -75,6 +79,8 @@ def clean_subtitle_text(
             text = _zhconv.convert(text, "zh-cn")
         # 修正港澳台异体字「什幺/怎幺/那幺/这幺/多幺」（zhconv 不会把 U+5E7A 幺转成 么）
         text = _VARIANT_YAO_ME_RE.sub(r"\1么", text)
+        text = _VARIANT_SHAKE_YAO_RE.sub("摇", text)
+        text = _VARIANT_ZHE_PARTICLE_RE.sub("着", text)
     if apply_corrections and text:
         from .normalizer import apply_domain_corrections
 
